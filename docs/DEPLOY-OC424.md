@@ -176,6 +176,35 @@ container, roster and 16 probe rows matched. Thirteen Agents reported v1.8.7
 (eleven staged, two registered on it), six v1.8.2; no targets were pending.
 No other Agent, panel service, release or GitHub Latest pointer changed.
 
+### QWRT and PZYC single-Agent upgrades (2026-11-28, UTC)
+
+QWRT (arm64, procd) and PZYC (amd64, systemd) were upgraded separately from
+v1.8.2 to v1.8.7. Neither needed a new registration. Each host's kernel, CPU
+model and count, and RAM matched exactly one inventory row; the kernel boot
+time independently matched only that row among 19 fresh uptime series. Both
+proofs were repeated immediately before replacement. The old process matched
+the published v1.8.2 binary and the new download matched the v1.8.7 release
+workflow attestation for that architecture. Only the Agent service was restarted.
+
+| Host | Verified old executable retained locally | Post-restart windows (all four metrics, 19/19 each) |
+|---|---|---|
+| QWRT | `/usr/bin/.rollback-v187-20261128T134721Z-209_8fx1/komari-agent` | 13:47:33–13:49:04 and 13:50:21–13:51:03 |
+| PZYC | `/opt/nekomari-agent/.rollback-v187-20261128T135243Z-9w6trf5b/komari-agent-linux-amd64` | 13:52:53–13:54:00 and 13:55:17–13:56:11 |
+
+At 14:07 both new PIDs, executable hashes, rollback copies and service and
+credential fingerprints still matched. All 19 nodes had fresh CPU, memory,
+ping latency and loss. The panel container and start time, roster and 16 probe
+rows were unchanged; fifteen Agents reported v1.8.7 and four v1.8.2. No
+fleet target, release or moving alias was changed.
+
+The other four were not updated. MAC Server's hardware and uptime identified
+the registration and its root system unit was active, but noninteractive sudo
+for the restart was not available. A writable executable is not a substitute
+for authorized service control. TW Hinet's configured jump was reachable;
+the destination timed out during the SSH banner exchange, and the direct
+attempt also failed before authentication. No independently verified management
+route was established for Mkcloud IPLC or DAL01 from the available inventory.
+
 ## v1.8.10 panel cutover (2026-11-27, UTC)
 
 The 17-node gate stopped before the first switch: GLBB and JPSB2 registered at
