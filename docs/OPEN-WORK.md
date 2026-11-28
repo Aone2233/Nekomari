@@ -15,18 +15,20 @@ What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit 
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
 **v1.8.11 production (2026-11-28):** OC424 runs the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
-Of 19 registrations, eleven passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
+Of 19 registrations, thirteen passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
 [Po0](./DEPLOY-OC424.md#po0-single-agent-canary-2026-11-28-utc),
-[SB01](./DEPLOY-OC424.md#sb01-single-agent-canary-2026-11-28-utc) and
-[Windows-WAN](./DEPLOY-OC424.md#windows-wan-protected-directory-canary-2026-11-28-utc)),
-two registered on v1.8.7, and six remain on v1.8.2. The operator accepted
+[SB01](./DEPLOY-OC424.md#sb01-single-agent-canary-2026-11-28-utc),
+[Windows-WAN](./DEPLOY-OC424.md#windows-wan-protected-directory-canary-2026-11-28-utc),
+and [QWRT and PZYC](./DEPLOY-OC424.md#qwrt-and-pzyc-single-agent-upgrades-2026-11-28-utc)).
+Two registered on v1.8.7, and four remain on v1.8.2. The operator accepted
 the uncertainty about the [previous stops](https://github.com/Aone2233/Nekomari/issues/208) and authorized
 continuing; this does not identify the Docker caller. The panel-only cutover
-and off-host recovery passed. Keep Windows-WAN's original v1.8.2 installation
-and task export for rollback. Next: read-only preflight on one of the six
-remaining nodes; match its running Agent to the registration and verify its
-local rollback path before changing it. Require two fresh telemetry windows
-per node; the Windows task procedure is not a fleet-wide update method.
+and off-host recovery passed. Retain all local rollback copies and the Windows
+task export. Before resuming, establish an authorized system-service restart
+and rollback path for **MAC Server**, restore the pinned SSH path to **TW Hinet**,
+or provide a verified management alias and host-key fingerprint for **Mkcloud
+IPLC** or **DAL01**. For each, confirm host identity and rollback independently,
+upgrade only that Agent, and require two fresh telemetry windows.
 No pending targets or fleet-wide rollout; GitHub Latest remains v1.8.2.
 Recheck unexpected changes to the panel's start
 time rather than relying on its restart counter alone.
