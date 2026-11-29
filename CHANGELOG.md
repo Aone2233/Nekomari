@@ -8,9 +8,11 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.12] — 2026-11-29 (opt-in Agent release)
+
 - The Agent no longer treats a completed WebSocket write as a busy connection.
   A fast pinned probe could otherwise discard its result and close a healthy
-  socket just after sending its permit response.
+  socket just after sending its permit response. No panel upgrade is required.
 
 ## [1.8.11] — 2026-11-27 (opt-in panel release)
 

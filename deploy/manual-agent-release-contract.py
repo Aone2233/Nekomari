@@ -29,7 +29,7 @@ def run(script, cwd, env=None, success=True):
 
 
 metadata = step(DOCKER["jobs"]["build-and-push"], "Derive image metadata")["with"]["tags"]
-staged_tags = tuple(f"v1.8.{patch}" for patch in range(2, 12))
+staged_tags = tuple(f"v1.8.{patch}" for patch in range(2, 13))
 for moving_tag in ("type=raw,value=latest", "type=semver,pattern={{major}}.{{minor}}"):
     line = next(line for line in metadata.splitlines() if line.startswith(moving_tag))
     for tag in ("v1.8.1", *staged_tags):
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for tag in staged_tags[1:]:
         run(stage, root, dict(env, RELEASE_TAG=tag))
         assert output.read_text().splitlines()[-1] == "prefix=" and sorted(p.name for p in dist.iterdir()) == sorted(names)
-    run(stage, root, dict(env, RELEASE_TAG="v1.8.12"), success=False)
+    run(stage, root, dict(env, RELEASE_TAG="v1.8.13"), success=False)
     run(stage, root, dict(env, RELEASE_TAG="v1.8.1"))
     assert output.read_text().splitlines()[-1] == "prefix=manual-"
     assert sorted(p.name for p in dist.iterdir()) == sorted("manual-" + n for n in names)
