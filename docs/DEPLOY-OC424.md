@@ -3,6 +3,46 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.12 Agent canary and panel database hold (2026-11-29, UTC)
+
+TW Hinet was the only production canary for the [opt-in Agent writer fix](./RELEASING.md#cut-a-release).
+Its existing IPv4/TCP task 32 exercised the pinned probe path; no task was
+created or edited. Preflight rechecked the SSH host key, registration ID,
+hardware and boot time, running v1.8.7 digest and the 21-node baseline. Only
+TW's Agent was restarted, with a verified old executable retained under
+`/opt/nekomari-agent/.rollback-v1812-20261129T115939Z-uq8qr6d1/`.
+
+The running executable matched the attested v1.8.12 download. By 12:04:27
+all four metrics had fresh data for 21/21 nodes, including new task-32 IPv4/TCP
+latency and loss on TW. However, the independently opened panel database still
+reported v1.8.7. The first acceptance window failed. Automatic rollback restored
+the verified v1.8.7 process; by 12:06:05 the post-rollback window passed for
+all four metrics and task 32. No other Agent, panel, target or probe was changed.
+
+The panel and the verifier used the same main database inode, **but not the
+same WAL and shared-memory inodes**. The running panel's `komari.db-wal` and
+`komari.db-shm` descriptors had link count zero. Its `metrics.db` sidecars
+still matched the named files. This invalidates a version comparison based
+solely on reopening the main database path; it does not prove the candidate
+failed to upload. The time and cause of the unlink are unknown.
+
+Before any panel restart, the open main database and both sidecars were copied
+from the running process into a root-only directory on OC424,
+`/var/backups/nekomari-live-wal-20261129T120737Z-mthhzg2b/`. The source sizes,
+inodes and modification/change times were stable across the copy. The raw files
+were checksummed. SQLite recovered a **separate** copy with the captured WAL;
+its backup passed `quick_check` and matched the accepted 21 registrations,
+16 probe rows and zero targets. It showed 19 v1.8.7 and two v1.8.11 Agents.
+Its newest basic-info timestamp was 12:07:19, while the later named-path read
+had only reached 12:05:47. This is a recovery point for the main database, not
+an atomic backup of metrics or a live repair. The panel was not restarted.
+
+The checksummed raw copy and recovered database were also encrypted to the
+existing backup recipients and transferred to MAC-WAN's private recovery
+store (`manual/main-wal-hold-NIIs2uyK/main.tar.gz.age`). At 12:09:31 the
+decrypted database stream there matched the SHA-256 of the local quick-checked
+copy. MAC-WAN retained the ciphertext, not a plaintext extraction.
+
 ## v1.8.11 panel cutover (2026-11-28, UTC)
 
 The operator attributed the two earlier stops to likely node-enrollment

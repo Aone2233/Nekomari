@@ -14,6 +14,17 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**Production hold (2026-11-29):** [v1.8.12 was published as an opt-in Agent release](./RELEASING.md#cut-a-release).
+The [TW Hinet trial rolled back](./DEPLOY-OC424.md#v1812-agent-canary-and-panel-database-hold-2026-11-29-utc);
+no v1.8.12 Agent was accepted. OC424's running panel has the unlinked WAL and
+shared-memory files for `komari.db` open. A separately opened database at the
+normal path lagged the running panel. Do not restart the panel, delete SQLite
+sidecars, restore a live database or use that path alone to approve upgrades.
+Preserve the recovery copies. Arrange a maintenance window to quiesce writers,
+take a final verified copy, reconcile the database under a single owner, and
+prove a new Agent basic-info write is visible to both the panel and the
+read-only verifier. Only then repeat TW's canary with two fresh telemetry windows.
+
 **v1.8.11 production (2026-11-29):** OC424 runs the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
 Of 21 registrations, seventeen passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
 [Po0](./DEPLOY-OC424.md#po0-single-agent-canary-2026-11-28-utc),

@@ -2,6 +2,28 @@
 
 ## Cut a release
 
+**v1.8.12 Agent WebSocket writer (2026-11-29, 11:51 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.12)
+from `46b02c6173ab85645bb29edcd4a544ba6a7cee32`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46257235905) and
+[exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/46258114707) passed 8/8 each;
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46258933787)
+passed 10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46259396724) passed 2/2.
+Nine published checksums and eight release-workflow binary attestations verified.
+Both packages' Linux amd64 and arm64 image binaries matched the downloads. Panel index
+`sha256:78b5379bb4c70505d3e64ee513f26ff60b92a1c004cd412dfacb6329855e6294`;
+Agent index `sha256:da17b1ce61198cb7f593b5908b8370ef0845f614461acebefd66fe8ba96dcfa4`.
+GitHub Latest stayed on v1.8.2; neither package's `latest` or `1.8` alias changed.
+
+The Agent now unlocks the WebSocket writer before publishing completion; a
+fast sequential caller could previously discard its result as a busy write.
+Thirty race-enabled runs of the WebSocket package, the hermetic Agent suite
+and the real pinned-transport test passed on the candidate. The downloaded
+linux-amd64 Agent then passed the actual-executable DNS/pinned-probe fixture
+in three fresh network namespaces and databases. An earlier repetition reused
+the same database and hit a duplicate fixture credential before probe startup;
+that attempt was not counted. This is artifact acceptance, not fleet rollout.
+The fix does not require a panel restart or an upgrade of the v1.8.11 panel.
+
 **v1.8.11 on-demand install version (2026-11-27, 20:01 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.11)
 from `cad50142b10611ab4214f000ede0c89edfe65c80`.
 [PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46057858533) and
