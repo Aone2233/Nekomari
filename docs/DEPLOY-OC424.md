@@ -205,6 +205,115 @@ the destination timed out during the SSH banner exchange, and the direct
 attempt also failed before authentication. No independently verified management
 route was established for Mkcloud IPLC or DAL01 from the available inventory.
 
+### MAC Server single-Agent upgrade and fleet recheck (2026-11-28, UTC)
+
+MAC Server's pinned SSH host, hardware tuple and boot time identified exactly
+one of the 19 registrations before replacement. The authorized system service
+was the only running Agent. Its v1.8.2 executable matched the published hash;
+the v1.8.7 linux-amd64 replacement matched the release workflow attestation.
+Only the system Agent was restarted. Its executable owner, mode, extended
+attributes, arguments, credential and system unit were preserved. The system
+watchdog timer remained active. The old executable was copied and hash-checked
+before the swap in the root-only directory
+`/var/backups/nekomari-mac-v187-c292605e187b5342/` on MAC-WAN. The rollback
+copy was verified; no live rollback was needed or rehearsed on this host.
+
+The 14:45:56–14:47:03 and 14:48:20–14:49:02 windows each had fresh CPU,
+memory, ping latency and loss for 19/19. At 14:49:13 the new PID, rollback
+copy, panel instance and original registration/probe fingerprint still matched.
+Sixteen Agents reported v1.8.7 and three v1.8.2. No fleet target was set.
+
+**Later change, after acceptance.** A twentieth registration was created at
+15:00:28 and reported v1.8.11 at recheck. The panel container and start time
+still matched. A five-minute freshness check passed for all four metrics on
+20/20. The original 19 registrations retained their IDs, names, credentials
+and target settings; no targets were pending. Default-on tasks 1 and 3 gained
+only the new node. However, removing the new node from task 10 did **not**
+reproduce its prior assignment list. Task 28 gained that node and changed its
+probe spacing, HTTP mode, expected HTTP status and IP-version preference.
+These are stored-field differences, not a finding that probe results are
+wrong. No task or registration was edited or reverted by this rollout.
+
+From MAC-WAN, TW Hinet's static SSH endpoint failed, but the documented
+dynamic mapping worked with its **existing** host key. Its local registration,
+hardware and boot time all matched the TW panel row; its running root service
+still used the published v1.8.2 executable. Nothing was staged or restarted
+on TW. The rollout paused before the next write pending confirmation of the
+task changes. The MAC-WAN aliases mentioning the Mkcloud transit service were
+not evidence of a management login to the Mkcloud node; no verified alias
+was established for Mkcloud IPLC or DAL01. No GitHub release or moving alias
+was changed.
+
+### TW Hinet single-Agent rollout (2026-11-29, UTC)
+
+The operator confirmed the previous changes to tasks 10 and 28 should be kept.
+At preflight, a 21st node had registered at 07:26:08 and reported v1.8.11.
+Compared with the accepted 20-node state, every original registration's ID,
+name, version, credential and target settings matched. All 16 task rows were
+accounted for: removing just the new node reproduced the prior assignments on
+tasks 1, 3, 17, 18, 19 and 33. The only other field change was the pinned
+generation on task 33, consistent with an assignment change. Tasks 10 and 28
+matched the approved state exactly. No probe fields were edited by the rollout.
+
+The static TW alias still failed before authentication. The last dynamic IP
+announcement was more than a day old, so it was not accepted as proof of
+identity. A fresh SSH connection from MAC-WAN verified TW's **existing**
+host key at the documented mapped endpoint. TW's registration ID, hardware
+tuple and boot time each matched its panel row among 21 nodes. The same
+endpoint, key, process, boot and registration were checked again before the
+switch. The root systemd service, its drop-in, working directory and explicit
+credential file were identified independently of the alias.
+
+Only TW's Agent was restarted. The downloaded Linux amd64 binary matched the
+v1.8.7 release-workflow attestation and was hash-checked on TW before the swap.
+The verified original executable was retained on TW at
+`/opt/nekomari-agent/.rollback-v187-20261129T095344Z-8flp4nkx/komari-agent-linux-amd64`.
+No live rollback was needed. The 09:54:06–09:55:50 and 09:57:07–09:58:01
+windows each had fresh CPU, memory, ping latency and ping loss for all 21
+registrations. The 10:13 recheck found the same new PID, running binary,
+unit, drop-in, registration, credential and rollback copy. The panel instance,
+its start time and all 16 probe rows still matched the pre-upgrade baseline.
+
+Seventeen Agents reported v1.8.7, two v1.8.11 and two v1.8.2. The last two,
+Mkcloud IPLC and DAL01, were not changed: neither had a verified management
+endpoint in the available MAC-WAN inventory. No fleet target was pending;
+the newer Agents, panel and GitHub Latest were left alone.
+
+### Mkcloud IPLC and DAL01 single-Agent upgrades (2026-11-29, UTC)
+
+The operator added separate management aliases on MAC-WAN. Strict SSH
+host-key checks passed on both connections. For each host, the local
+registration ID, hardware tuple and boot time independently identified the
+expected panel row among 21 registrations. Both running executables matched
+the published v1.8.2 Linux amd64 digest. The Mkcloud transit aliases from the
+previous investigation were not used.
+
+Mkcloud IPLC uses an explicit credential file and disables periodic updates.
+DAL01 instead reads its existing private auto-discovery registration, and
+periodic updates were enabled. Its updater checks eligible stable releases,
+not just the GitHub Latest pointer. The release feed had no eligible newer
+stable Linux amd64 asset; the v1.8.7 candidate was a GitHub prerelease. No
+unit, update policy or credential change was needed to stage the binary.
+
+Mkcloud IPLC passed both windows before DAL01 was staged. Each host's staged
+executable matched the attested v1.8.7 amd64 download, and only its Agent
+was restarted. The running executable, new PID and original rollback copy
+were checked again after both windows; neither host needed a live rollback.
+
+| Host | Old executable retained in this local directory | Fresh CPU, memory, ping latency and loss (21/21 each) |
+|---|---|---|
+| Mkcloud IPLC | `/opt/nekomari-agent/.rollback-v187-20261129T110500Z-gss13bqx/` | 11:05:11–11:06:05 and 11:07:22–11:08:04 |
+| DAL01 | `/opt/nekomari-agent/.rollback-v187-20261129T111009Z-ldqq36_g/` | 11:10:21–11:14:09 and 11:15:27–11:16:08 |
+
+DAL01's panel row temporarily still reported v1.8.2 after its new executable
+and fresh metrics had been observed. Its existing registration credential
+matched only DAL01's row. The gate waited for the panel to report v1.8.7;
+no database edit, second restart or re-enrollment was used. At 11:16:33 the
+panel reported **19 v1.8.7 and two v1.8.11; none remained on v1.8.2**. The
+same panel container and start time, all 21 registrations, all 16 probe rows
+(including tasks 10 and 28), and zero pending targets matched the baseline
+apart from the intended Agent versions. GitHub Latest remained v1.8.2.
+
 ## v1.8.10 panel cutover (2026-11-27, UTC)
 
 The 17-node gate stopped before the first switch: GLBB and JPSB2 registered at
