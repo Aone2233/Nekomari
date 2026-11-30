@@ -69,10 +69,17 @@ stops background node-list polling. The old/new signed downloads reproduced
 This reduces background traffic; it does not meet or measure the signed-in
 first-open request budget: [the two signed downloads each fetched 69 JS files
 in three cold fixture visits](https://github.com/Aone2233/Nekomari/issues/187#issuecomment-7222246966).
-The production guest smoke also saw one 8.29 s login
-outlier that three fresh-browser timing traces did not reproduce. Collect
-navigation and resource timings on the next slow visit before attributing it
-to the CDN, backend or JS.
+The [November 30 guest checks](./DEPLOY-OC424.md#guest-opening-times-after-maintenance)
+again saw an intermittent slow homepage, up to 10.57 s to the login form;
+direct `/admin` avoids the redirect. The instrumented visits showed variable
+document and API response waits but did not reproduce that tail. Correlate a
+slow browser waterfall with same-request origin timing before attributing
+the delay to JavaScript, the panel or the public network. The unreleased panel
+now emits `Server-Timing: nekomari-app` on non-cacheable opening responses;
+the installed-browser fixture sees it on the private redirect and both login
+bootstrap reads. Production v1.8.11 does not have it. Capture a slow visit
+after deployment; do not count instrumentation as a speedup or as progress
+on the separate signed-in request budget.
 
 **v1.8.3 panel slice (2026-11-26, historical):** OC424 ran the [verified execution-history
 panel](./DEPLOY-OC424.md#v183-panel-cutover-2026-11-26-utc). All 17 registered

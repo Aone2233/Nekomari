@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import sqlite3
@@ -196,6 +197,11 @@ def run(binary, root, admin_chart):
                             expect(anon.locator('input[type=password]:visible')).to_be_visible()
                             redirect = response.request.redirected_from
                             assert redirect and redirect.url == origin + '/' and redirect.response().status == 302
+                            redirect_timing = redirect.response().header_value('server-timing') or ''
+                            assert re.fullmatch(r'nekomari-app;dur=\d+\.\d{3}', redirect_timing), 'missing private redirect timing'
+                            anon.wait_for_function('''() => ['/api/me', '/api/public'].every(path =>
+                                performance.getEntriesByName(location.origin + path).some(entry =>
+                                    entry.serverTiming.some(metric => metric.name === 'nekomari-app' && metric.duration >= 0)))''')
                             assert not activity, 'private home started protected work before sign-in'
                             target = origin + '/admin/servers/' + entity + '/charts?window=1h#chart'
                             anon.route('**/api/me', lambda route: route.fulfill(status=503, body='unavailable'))

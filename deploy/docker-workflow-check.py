@@ -56,7 +56,7 @@ EXPECTED_REPOSITORY = "Aone2233/Nekomari"
 # The policy, verbatim from docs/RELEASING.md: latest requires a non-prerelease
 # tag AND a verified release run. The `== 'true'` comparison is load-bearing --
 # GitHub treats any non-empty string as true, and the string "false" is not empty.
-OPT_IN_TAGS = tuple(f"v1.8.{patch}" for patch in range(1, 13))
+OPT_IN_TAGS = tuple(f"v1.8.{patch}" for patch in range(1, 14))
 EXPECTED_MINOR_ENABLE = "matrix.package == 'nekomari' && " + " && ".join(f"steps.tag.outputs.tag != '{tag}'" for tag in OPT_IN_TAGS)
 EXPECTED_LATEST_ENABLE = "!contains(steps.tag.outputs.tag, '-') && steps.tag.outputs.release_verified == 'true' && " + EXPECTED_MINOR_ENABLE
 
@@ -210,6 +210,7 @@ CASES = [
     Case("v1.8.10 polling keeps moving tags", "workflow_run", "success", "v1.8.10", True, "true", False),
     Case("v1.8.11 installer keeps moving tags", "workflow_run", "success", "v1.8.11", True, "true", False),
     Case("v1.8.12 writer fix keeps moving tags", "workflow_run", "success", "v1.8.12", True, "true", False),
+    Case("v1.8.13 panel timing keeps moving tags", "workflow_run", "success", "v1.8.13", True, "true", False),
     Case("workflow_run failure", "workflow_run", "failure", "v1.6.9", True, "false", False),
     Case("workflow_run timed_out", "workflow_run", "timed_out", "v1.6.9", True, "false", False),
     Case("workflow_run action_required", "workflow_run", "action_required", "v1.6.9", True, "false", False),
