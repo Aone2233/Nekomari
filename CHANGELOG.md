@@ -8,6 +8,13 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.13] — 2026-11-30 (opt-in panel release)
+
+- The panel now reports its time to start a non-cacheable login response in
+  `Server-Timing`. A slow private-home redirect or login bootstrap API call
+  can be compared with the browser's wait for that same request. Cache policy,
+  login behavior and Agent versions are unchanged.
+
 ## [1.8.12] — 2026-11-29 (opt-in Agent release)
 
 - The Agent no longer treats a completed WebSocket write as a busy connection.

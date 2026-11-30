@@ -14,7 +14,26 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**v1.8.11 production (2026-11-29):** OC424 runs the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
+**Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
+closed the stale-reader hold on OC424. Keep the verified recovery points;
+do not reinsert missing history from old snapshots. Before further upgrades,
+compare the running database and sidecar inodes with the named files and
+require a fresh basic-info write visible to both the API and a read-only
+connection. A healthy container or a successful `quick_check` alone did not
+detect the previous split. The cause of the unlink is still unknown.
+
+**Agent rollout (2026-11-30):** [TW Hinet passed the v1.8.12 retry](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
+including two independent fresh telemetry windows. This is a single-node
+acceptance: one Agent runs v1.8.12, two v1.8.11 and eighteen v1.8.7. The panel
+remains v1.8.11. Keep the [release opt-in](./RELEASING.md#cut-a-release), GitHub
+Latest at v1.8.2 and fleet targets empty. Select the next named canary before
+expanding; verify its service, rollback copy, registration and probe coverage
+against current production data, not a historical fleet roster.
+TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
+a fresh authenticated route, reverify the host and identify the retry's
+staging file before removing it; keep the verified service and rollback copy.
+
+**v1.8.11 production (2026-11-29, historical):** OC424 ran the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
 Of 21 registrations, seventeen passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
 [Po0](./DEPLOY-OC424.md#po0-single-agent-canary-2026-11-28-utc),
 [SB01](./DEPLOY-OC424.md#sb01-single-agent-canary-2026-11-28-utc),
@@ -50,10 +69,17 @@ stops background node-list polling. The old/new signed downloads reproduced
 This reduces background traffic; it does not meet or measure the signed-in
 first-open request budget: [the two signed downloads each fetched 69 JS files
 in three cold fixture visits](https://github.com/Aone2233/Nekomari/issues/187#issuecomment-7222246966).
-The production guest smoke also saw one 8.29 s login
-outlier that three fresh-browser timing traces did not reproduce. Collect
-navigation and resource timings on the next slow visit before attributing it
-to the CDN, backend or JS.
+The [November 30 guest checks](./DEPLOY-OC424.md#guest-opening-times-after-maintenance)
+again saw an intermittent slow homepage, up to 10.57 s to the login form;
+direct `/admin` avoids the redirect. The instrumented visits showed variable
+document and API response waits but did not reproduce that tail. Correlate a
+slow browser waterfall with same-request origin timing before attributing
+the delay to JavaScript, the panel or the public network. The unreleased panel
+now emits `Server-Timing: nekomari-app` on non-cacheable opening responses;
+the installed-browser fixture sees it on the private redirect and both login
+bootstrap reads. Production v1.8.11 does not have it. Capture a slow visit
+after deployment; do not count instrumentation as a speedup or as progress
+on the separate signed-in request budget.
 
 **v1.8.3 panel slice (2026-11-26, historical):** OC424 ran the [verified execution-history
 panel](./DEPLOY-OC424.md#v183-panel-cutover-2026-11-26-utc). All 17 registered

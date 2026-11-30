@@ -120,7 +120,7 @@ func configureTrustedProxies(engine *gin.Engine) {
 func (a *App) BuildRouter() error {
 	r := gin.New()
 	configureTrustedProxies(r)
-	r.Use(api.TrackWebSocketHandlers(), logger.GinLogger(), logger.GinRecovery())
+	r.Use(timePanelOpening, api.TrackWebSocketHandlers(), logger.GinLogger(), logger.GinRecovery())
 	cors := security.NewCorsController(a.settings.CorsOriginCheckEnabled, a.settings.CorsAllowedOrigins)
 	r.Use(cors.Middleware(), api.ControlBodyLimit(), api.IdentityMiddleware(), api.PrivateSiteMiddleware(), noStoreAPIResponses())
 

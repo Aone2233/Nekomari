@@ -3,6 +3,161 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## Main database reconciliation (2026-11-30, UTC)
+
+The operator chose the table contents at clean shutdown as authoritative. A
+brief freeze made a consistent rehearsal copy; the panel was unfrozen for the
+drill. The maintenance process held the active main database, WAL and shared
+memory descriptors open across graceful shutdown, with no forced-kill timeout.
+Shutdown began at 08:36:55. The panel exited normally and the final descriptor
+copy was durable by 08:36:56. It included an additional log row not present in
+the rehearsal. No earlier snapshot or index-only history was inserted.
+
+On a **separate copy of the final state**, rebuilding the history index and
+compacting the database removed the two known integrity errors. The schema,
+rowids and typed values of all 22 tables matched full table scans of the final
+source, including all 162,199 task results and the original sequence rows.
+`integrity_check` returned `ok`; the pre-existing foreign-key violation set
+was identical, not fixed. The nine unmatched index entries remain available
+in the forensic evidence; neither the reason for those entries nor the cause
+of the detached files was established. The stopped metrics files were backed
+up, not replaced. The newer registrations and probe memberships were retained.
+
+Only the main database was atomically replaced. OC424 started the same pinned
+v1.8.11 container at 08:37:08; by 08:37:14 it was healthy, with zero Docker
+restarts. All six open database files (both main files and both pairs of
+sidecars) matched their directory entries by device and inode, link count one.
+The scoped panel API and an independent read-only database connection agreed
+on the identity, version and nanosecond timestamp of four **post-start** basic
+info writes, newer than the final shutdown snapshot. The production checks
+passed 9/9, including `quick_check` and zero logged errors since restart.
+
+The root-only `/var/backups/nekomari-current-main-qShEj5BY/` retains the final
+raw files, detached-file evidence, repaired copy and original named files.
+MAC-WAN retains `manual/main-current-AL3CUKMi/main.age`; streaming decryption
+there matched all five source checksums (raw main/WAL/SHM, their checksum
+manifest and the repaired database), without extracting plaintext. These
+are recovery points, not a reason to overwrite subsequent production writes.
+
+### TW Hinet retry (v1.8.12)
+
+The [November 29 attempt](#v1812-agent-canary-and-panel-database-hold-2026-11-29-utc)
+remains a rollback, not a pass. The retry used the roster, registrations and
+probe rows from the final repaired database, not yesterday's fingerprint.
+The pinned SSH route, registration, hardware, boot, service, old executable
+and rollback copy were verified before replacing **only TW's Agent**. The
+basic-info report interval was ten minutes. Version registration was checked
+separately from fresh telemetry so old samples could not satisfy either window.
+
+The swap began at 08:44:29. Both the scoped API and independent database read
+observed TW on v1.8.12 with a matching fresh timestamp. In the 08:45:45–08:47:05
+and 08:48:22–08:50:11 windows, all 21 registrations produced new CPU, memory,
+ping latency and loss samples. TW's IPv4/TCP task 32 produced both metrics at
+08:46:10 and again at 08:49:10. The final check verified the same new PID,
+the attested executable, unchanged service policy and backup, and matching
+post-start basic-info writes for all 21 registrations. No rollback was needed.
+The fleet then had 18 Agents on v1.8.7, two on v1.8.11 and one on v1.8.12;
+all 16 probe definitions were unchanged, with zero Agent rollout targets.
+Neither GitHub Latest nor any other Agent was upgraded.
+
+After acceptance at 08:51:22, the staging cleanup could not reconfirm the
+SSH route: its last authenticated address update exceeded the existing
+48-hour limit. The staging directory may still contain the public installer
+binary. This did not undo the verified service or its private rollback copy.
+Do not extend the route lifetime or guess a destination to remove a temporary
+file; recheck identity on a freshly authenticated route first.
+
+### Guest opening times after maintenance
+
+Six anonymous cold browser contexts reached a visible login form without a
+page exception. Starting at `/` took 1.88, 6.55 and 10.57 s (sorted); direct
+`/admin` took 2.23, 2.34 and 3.09 s. Each had fetched 19 JavaScript resources
+by that point. The slow observation had no request waterfall attached. Six
+further instrumented visits took 1.07–3.70 s. One public homepage request
+waited 2.54 s for the redirect response; on a different visit one API request
+waited 1.23 s. The corresponding six **loopback document requests**, using
+browser navigation headers, returned the expected 302 to `/admin` or 200 in
+0.9–2.8 ms. Those are headers only, not page-ready timings or simultaneous
+measurements of the slow requests. Direct `/admin` avoids the guest redirect;
+these samples do not establish the cause of the 10.57 s visit or measure
+the signed-in dashboard. No cache policy or frontend bundle was changed.
+
+## Main database maintenance preflight (2026-11-30, UTC)
+
+Before stopping OC424, the same healthy v1.8.11 container and original start
+time were verified. Its `komari.db` WAL and shared-memory descriptors still had
+no directory links; the metrics database descriptors matched their paths.
+The scoped panel API returned 21 registrations. The live-descriptor capture
+at 08:13 was stable across the copy, but unlike the November 29 recovery
+point it **failed** `quick_check`. No production pause, restart or restore was
+attempted. The capture is forensic evidence, not a validated restore image.
+
+On the isolated snapshot, `integrity_check` found an unused, all-zero page
+and an entry-count mismatch in `idx_task_results_history_identity`. A table
+scan returned 161,947 task results; the covering index had nine additional
+rowid/identity pairs with no corresponding table rows. Six matched rows
+in the previous verified snapshot. All six referred to a registration no
+longer present; inserting them in a scratch database added six foreign-key
+violations. Three had no matching body in the checked snapshots. Their
+identities were found only on index pages in the captured main file and not
+in the captured WAL. This does not establish whether the rows were lost or
+intentionally deleted, or what caused the divergence.
+
+A second scratch repair rebuilt the index and compacted the database **without
+reinserting any history**. Full integrity passed. The schema, every rowid and
+typed field across all 22 tables, including `sqlite_sequence`, matched the
+morning capture. The existing foreign-key violation set was unchanged; it
+was not claimed repaired. One registration had left and a different one had
+joined since November 29. Tasks 1, 3 and 10 had membership changes, so the
+previous fleet fingerprint must not be used to overwrite the new state.
+
+OC424 retained the original capture in the root-only directory
+`/var/backups/nekomari-live-wal-20261130T081328Z-w9l1ceyp/`. The database,
+WAL and shared-memory file were also encrypted to the existing backup
+recipients. At 08:19:32 each decrypted file from MAC-WAN's private
+`manual/main-wal-forensic-cp4WEdvA/raw.age` matched its source checksum.
+The November 29 known-good snapshot and its ciphertext were retained separately.
+
+## v1.8.12 Agent canary and panel database hold (2026-11-29, UTC)
+
+TW Hinet was the only production canary for the [opt-in Agent writer fix](./RELEASING.md#cut-a-release).
+Its existing IPv4/TCP task 32 exercised the pinned probe path; no task was
+created or edited. Preflight rechecked the SSH host key, registration ID,
+hardware and boot time, running v1.8.7 digest and the 21-node baseline. Only
+TW's Agent was restarted, with a verified old executable retained under
+`/opt/nekomari-agent/.rollback-v1812-20261129T115939Z-uq8qr6d1/`.
+
+The running executable matched the attested v1.8.12 download. By 12:04:27
+all four metrics had fresh data for 21/21 nodes, including new task-32 IPv4/TCP
+latency and loss on TW. However, the independently opened panel database still
+reported v1.8.7. The first acceptance window failed. Automatic rollback restored
+the verified v1.8.7 process; by 12:06:05 the post-rollback window passed for
+all four metrics and task 32. No other Agent, panel, target or probe was changed.
+
+The panel and the verifier used the same main database inode, **but not the
+same WAL and shared-memory inodes**. The running panel's `komari.db-wal` and
+`komari.db-shm` descriptors had link count zero. Its `metrics.db` sidecars
+still matched the named files. This invalidates a version comparison based
+solely on reopening the main database path; it does not prove the candidate
+failed to upload. The time and cause of the unlink are unknown.
+
+Before any panel restart, the open main database and both sidecars were copied
+from the running process into a root-only directory on OC424,
+`/var/backups/nekomari-live-wal-20261129T120737Z-mthhzg2b/`. The source sizes,
+inodes and modification/change times were stable across the copy. The raw files
+were checksummed. SQLite recovered a **separate** copy with the captured WAL;
+its backup passed `quick_check` and matched the accepted 21 registrations,
+16 probe rows and zero targets. It showed 19 v1.8.7 and two v1.8.11 Agents.
+Its newest basic-info timestamp was 12:07:19, while the later named-path read
+had only reached 12:05:47. This is a recovery point for the main database, not
+an atomic backup of metrics or a live repair. The panel was not restarted.
+
+The checksummed raw copy and recovered database were also encrypted to the
+existing backup recipients and transferred to MAC-WAN's private recovery
+store (`manual/main-wal-hold-NIIs2uyK/main.tar.gz.age`). At 12:09:31 the
+decrypted database stream there matched the SHA-256 of the local quick-checked
+copy. MAC-WAN retained the ciphertext, not a plaintext extraction.
+
 ## v1.8.11 panel cutover (2026-11-28, UTC)
 
 The operator attributed the two earlier stops to likely node-enrollment

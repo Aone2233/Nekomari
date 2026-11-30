@@ -100,6 +100,12 @@ without starting protected requests. No bundled copy of Emerald or production
 credentials are required. `TestPrivateEmeraldHomeNavigation` covers probes,
 deep links, share credentials and cache policy for both response variants.
 
+The same installed-browser check inspects the private 302 itself (not just
+the final document), then reads `nekomari-app` from Chromium's Resource
+Timing entries for `/api/me` and `/api/public`. The router tests check that
+cacheable responses are not annotated and the duration stops at first header
+commit, including implicit writes, status-only responses and flushes.
+
 The admin-chart run also supplies a synthetic newer release. On the real node
 list, neither the accepted legal notice nor the unopened release notes may be
 requested. The update button must open the notes with Enter and regain focus on
