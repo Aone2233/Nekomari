@@ -14,18 +14,26 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production hold (2026-11-29):** [v1.8.12 was published as an opt-in Agent release](./RELEASING.md#cut-a-release).
-The [TW Hinet trial rolled back](./DEPLOY-OC424.md#v1812-agent-canary-and-panel-database-hold-2026-11-29-utc);
-no v1.8.12 Agent was accepted. OC424's running panel has the unlinked WAL and
-shared-memory files for `komari.db` open. A separately opened database at the
-normal path lagged the running panel. Do not restart the panel, delete SQLite
-sidecars, restore a live database or use that path alone to approve upgrades.
-Preserve the recovery copies. Arrange a maintenance window to quiesce writers,
-take a final verified copy, reconcile the database under a single owner, and
-prove a new Agent basic-info write is visible to both the panel and the
-read-only verifier. Only then repeat TW's canary with two fresh telemetry windows.
+**Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
+closed the stale-reader hold on OC424. Keep the verified recovery points;
+do not reinsert missing history from old snapshots. Before further upgrades,
+compare the running database and sidecar inodes with the named files and
+require a fresh basic-info write visible to both the API and a read-only
+connection. A healthy container or a successful `quick_check` alone did not
+detect the previous split. The cause of the unlink is still unknown.
 
-**v1.8.11 production (2026-11-29):** OC424 runs the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
+**Agent rollout (2026-11-30):** [TW Hinet passed the v1.8.12 retry](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
+including two independent fresh telemetry windows. This is a single-node
+acceptance: one Agent runs v1.8.12, two v1.8.11 and eighteen v1.8.7. The panel
+remains v1.8.11. Keep the [release opt-in](./RELEASING.md#cut-a-release), GitHub
+Latest at v1.8.2 and fleet targets empty. Select the next named canary before
+expanding; verify its service, rollback copy, registration and probe coverage
+against current production data, not a historical fleet roster.
+TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
+a fresh authenticated route, reverify the host and identify the retry's
+staging file before removing it; keep the verified service and rollback copy.
+
+**v1.8.11 production (2026-11-29, historical):** OC424 ran the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
 Of 21 registrations, seventeen passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
 [Po0](./DEPLOY-OC424.md#po0-single-agent-canary-2026-11-28-utc),
 [SB01](./DEPLOY-OC424.md#sb01-single-agent-canary-2026-11-28-utc),
