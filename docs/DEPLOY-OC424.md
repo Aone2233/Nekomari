@@ -3,6 +3,76 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.13 panel cutover (2026-12-01, UTC)
+
+The operator confirmed DAL01 had been sold and removed. Both its old registration
+ID and its name were absent from the live roster; no connection to the retired
+host was attempted. At 11:43 the new baseline was 20 registrations, 14 probe
+definitions, zero rollout targets, and 16/3/1 Agents on v1.8.7/v1.8.11/v1.8.12.
+All four five-minute telemetry checks passed for 20/20. The scoped API and an
+independent database read agreed on 20 recent basic-info writes before cutover.
+The 05:57 container start was stable throughout preflight; its cause is unknown.
+
+MAC-WAN restored the **same** 11:44:31 encrypted backup with each digest-pinned
+image, v1.8.11 and v1.8.13, with networking disabled. After confirming all six
+live SQLite descriptors still matched their named files, OC424 stopped the old
+panel gracefully and replaced only the Compose image. The new container started
+at **11:48:52** on the [released v1.8.13 image](./RELEASING.md#cut-a-release),
+reported `b5cd5f4`, and matched the attested arm64 binary. The local Agent PID
+did not change. The prior Compose file is retained for image-only rollback;
+neither database was replaced.
+
+At 11:51 the new panel passed **9/9** checks with zero restarts. All 20 nodes
+produced fresh CPU, memory, ping latency and loss **after** health was established;
+TW's pinned task 32 reported both latency and loss. The main database passed
+`integrity_check`; the six descriptors, roster, credentials, Agent versions,
+probe definitions and empty targets matched the pre-cut checks. The full scans
+counted 13,144 tasks and 156,415 results. Eight post-start basic-info writes
+matched between the scoped API and independent reader, down to the nanosecond.
+MAC-WAN restored the new 11:52:23 encrypted backup with v1.8.13 in isolation.
+GitHub Latest and the moving image aliases were not promoted.
+
+### Public login timing
+
+Three cold guest visits from one browser location reached the visible login form
+in 1.57–2.04 s via `/`; three direct `/admin` visits took 1.88–1.91 s. No protected
+request, socket, 401 or browser exception occurred. The three real private-home
+302s and all twelve bootstrap API responses were uncached and carried the new
+application timing. On the slowest observed `/api/me` request, the browser waited
+566.4 ms for the response and the panel reported 0.072 ms to start it. This
+distinguishes those parts of *that request*; it does not localize the remaining
+time or explain the previous 10.57 s first open. These were guest visits, not
+measurements of signed-in startup. No latency improvement is claimed.
+
+### MegaBox Agent canary (v1.8.12)
+
+MegaBox, unlike the panel host's Agent, has an active IPv4/TCP pinned task
+(33) exercising the v1.8.12 writer fix. The management route, current Agent
+credential, CPU count and running kernel independently matched the expected
+registration. Both old and candidate amd64 binaries matched their signed tags.
+A basic-info upload received HTTP 502 at 11:48:57, during the panel restart.
+Fresh telemetry alone was not enough to start: the next ten-minute basic-info
+upload had to reach both the scoped API and the independent database reader.
+
+The first **single-node** attempt at 12:01 rolled back. The service check
+included systemd's rendered `ExecStart`, which contains the process PID and
+exit state, in a configuration hash. It therefore rejected a normal restart,
+including the rollback restart. An independent check found v1.8.7 active
+again, with the original executable digest, file capabilities and registration.
+The retry compares unit and drop-in contents, effective policy and actual
+process arguments separately from the PID, which is expected to change.
+
+The retry started at 12:05:58. Both the scoped API and an independent database
+read saw MegaBox on v1.8.12 with the same post-swap basic-info timestamp. In
+**12:06:24–12:08:11** and **12:08:29–12:10:05**, all 20 registrations produced
+new CPU, memory, latency and loss samples. MegaBox task 33 recorded both pinned
+metrics at 12:07:02 and 12:09:02; TW task 32 also produced both in each window.
+At 12:11 the host acknowledged acceptance with the same new PID, attested
+binary, `cap_net_raw=ep`, disabled periodic updater and private rollback copy.
+The panel container did not restart. Only MegaBox advanced: 15 Agents on
+v1.8.7, three on v1.8.11 and two on v1.8.12. All 14 probe definitions were
+unchanged and no update target was set.
+
 ## v1.8.13 panel preflight stopped before cutover (2026-12-01, UTC)
 
 At 10:17 the production container still used the pinned v1.8.11 image and

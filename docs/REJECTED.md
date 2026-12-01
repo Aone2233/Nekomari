@@ -68,6 +68,12 @@ somewhere in this repository, and the evidence column says where.
 | Suppress btop-terminal's periodic node-list updates to retain socket metrics | A temporary modified archive displayed the synthetic CPU, memory and network rates | After node-list requests were blocked for 12 seconds it still showed the previous online state and metrics; it also lacks verified repeated polling, offline transitions and reconnection. Plausible stale data is not a safe compatibility fix | [`V1.8.1-THEME-SMOKE.md`](./V1.8.1-THEME-SMOKE.md) |
 | Clear selected btop-terminal values to zero on socket close | A temporary variant changed the host list to offline and restored fixture values on reconnect | Its monitor displayed zero used and 100% available memory and retained disk values during the simulated disconnect. Those numbers look measured even though the data is unknown | [`V1.8.1-THEME-SMOKE.md`](./V1.8.1-THEME-SMOKE.md) |
 
+## Deployment verification
+
+| Closed path | Best case for it | Why it is closed | Evidence |
+|---|---|---|---|
+| Compare the entire `systemctl show -p ExecStart` value across an Agent restart | A single property appears to prove that the same command started both binaries | It includes runtime PID and exit state. A correct swap and its rollback both failed this comparison. Compare unit and drop-in contents, effective policy and the live argument vector; check the PID separately | [MegaBox canary](./DEPLOY-OC424.md#megabox-agent-canary-v1812) |
+
 ## Documentation and process
 
 | Closed path | Best case for it | Why it is closed | Evidence |
