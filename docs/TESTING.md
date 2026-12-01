@@ -24,6 +24,12 @@ a `-run` allowlist, which silently excluded every test not named in it — 552 r
 tests down to 79 — and it hid two `agent/unlock` tests that had been failing since
 the commit that added them.
 
+The theme prewarm tests check the disk after the worker signals completion.
+They require a single `.complete` in the expected archive-hash directory; a
+marker in a staging directory or a fallback to memory does not pass. They are
+correctness tests, not a 30-second disk-speed benchmark: on a Windows runner
+the marker was published after the old polling deadline.
+
 Frontend checks run from `frontend` after `npm ci`: `npm test`, `npm run lint`
 and `npm run build`. A separate CI job starts Vite on loopback and drives
 Chromium against the mounted fixtures listed below. To run them locally:

@@ -14,6 +14,11 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**Production panel (2026-12-01):** [OC424 passed the v1.8.13 cutover and off-host recovery](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc).
+DAL01 was sold and its registration removed; do not contact or re-register it.
+Use the 20 live registrations and 14 current probe definitions, not an older
+inventory. Keep the prior pinned image and pre/post recovery points.
+
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
 do not reinsert missing history from old snapshots. Before further upgrades,
@@ -22,13 +27,14 @@ require a fresh basic-info write visible to both the API and a read-only
 connection. A healthy container or a successful `quick_check` alone did not
 detect the previous split. The cause of the unlink is still unknown.
 
-**Agent rollout (2026-11-30):** [TW Hinet passed the v1.8.12 retry](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
-including two independent fresh telemetry windows. This is a single-node
-acceptance: one Agent runs v1.8.12, two v1.8.11 and eighteen v1.8.7. The panel
-remains v1.8.11. Keep the [release opt-in](./RELEASING.md#cut-a-release), GitHub
-Latest at v1.8.2 and fleet targets empty. Select the next named canary before
-expanding; verify its service, rollback copy, registration and probe coverage
-against current production data, not a historical fleet roster.
+**Agent rollout (2026-12-01):** [TW Hinet](./DEPLOY-OC424.md#tw-hinet-retry-v1812)
+and [MegaBox](./DEPLOY-OC424.md#megabox-agent-canary-v1812) passed v1.8.12,
+each with two independent telemetry windows. Two Agents now report v1.8.12,
+three v1.8.11 and fifteen v1.8.7. Keep the [release opt-in](./RELEASING.md#cut-a-release),
+GitHub Latest at v1.8.2 and fleet targets empty. Lightlayer SJ1 is a next
+candidate: it reported v1.8.7 and recent pinned task 33 samples. Verify its
+management route, service, registration, update policy and rollback executable
+against live state before changing it. Do not infer fleet-wide acceptance.
 TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
 a fresh authenticated route, reverify the host and identify the retry's
 staging file before removing it; keep the verified service and rollback copy.
@@ -74,12 +80,13 @@ again saw an intermittent slow homepage, up to 10.57 s to the login form;
 direct `/admin` avoids the redirect. The instrumented visits showed variable
 document and API response waits but did not reproduce that tail. Correlate a
 slow browser waterfall with same-request origin timing before attributing
-the delay to JavaScript, the panel or the public network. The unreleased panel
+the delay to JavaScript, the panel or the public network. The published v1.8.13 panel
 now emits `Server-Timing: nekomari-app` on non-cacheable opening responses;
 the installed-browser fixture sees it on the private redirect and both login
-bootstrap reads. Production v1.8.11 does not have it. Capture a slow visit
-after deployment; do not count instrumentation as a speedup or as progress
-on the separate signed-in request budget.
+bootstrap reads. [Six production guest visits](./DEPLOY-OC424.md#public-login-timing)
+confirmed same-request timing, but did not reproduce the long tail. Capture a
+slow visit on an affected connection; do not count instrumentation as a speedup
+or as progress on the separate signed-in request budget.
 
 **v1.8.3 panel slice (2026-11-26, historical):** OC424 ran the [verified execution-history
 panel](./DEPLOY-OC424.md#v183-panel-cutover-2026-11-26-utc). All 17 registered
