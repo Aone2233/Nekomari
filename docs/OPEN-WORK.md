@@ -27,12 +27,13 @@ require a fresh basic-info write visible to both the API and a read-only
 connection. A healthy container or a successful `quick_check` alone did not
 detect the previous split. The cause of the unlink is still unknown.
 
-**Agent rollout (2026-12-01):** [TW Hinet](./DEPLOY-OC424.md#tw-hinet-retry-v1812)
-and [MegaBox](./DEPLOY-OC424.md#megabox-agent-canary-v1812) passed v1.8.12,
-each with two independent telemetry windows. Two Agents now report v1.8.12,
-three v1.8.11 and fifteen v1.8.7. Keep the [release opt-in](./RELEASING.md#cut-a-release),
-GitHub Latest at v1.8.2 and fleet targets empty. Lightlayer SJ1 is a next
-candidate: it reported v1.8.7 and recent pinned task 33 samples. Verify its
+**Agent rollout (2026-12-01):** [TW Hinet](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
+[MegaBox](./DEPLOY-OC424.md#megabox-agent-canary-v1812) and
+[Lightlayer SJ1](./DEPLOY-OC424.md#lightlayer-sj1-agent-canary-v1812) passed
+v1.8.12, each with two independent telemetry windows. Three Agents now report
+v1.8.12, three v1.8.11 and fourteen v1.8.7. Keep the [release opt-in](./RELEASING.md#cut-a-release),
+GitHub Latest at v1.8.2 and fleet targets empty. AKKO Frankfurt is a next
+candidate: it reported v1.8.7 and recent pinned task 33 latency and loss. Verify its
 management route, service, registration, update policy and rollback executable
 against live state before changing it. Do not infer fleet-wide acceptance.
 TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
