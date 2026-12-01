@@ -2,6 +2,21 @@
 
 ## Cut a release
 
+**v1.8.13 panel opening diagnostics (2026-11-30, 10:06 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.13)
+from `b5cd5f4953e108e19a45ba308b801d3e3d64b202` (release ID `463187276`).
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46392662471) and
+[exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/46394398145) passed 8/8 each;
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46395852562)
+passed 10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46397051008) passed 2/2.
+All nine checksums, the eight binary attestations and the Linux amd64/arm64
+image-to-download comparisons passed. Neither package's moving aliases changed;
+GitHub Latest remained v1.8.2. The panel image index is
+`sha256:124ef17a63a5099480e9f1014994124679e4f2b53dec2df7eb52652ba8e9dcc4`.
+On December 1 the published amd64 binary passed the loopback-only installed
+Chromium fixture: the private 302 and both login APIs exposed the timing, login
+and chart navigation worked, and both CSV downloads passed. This is artifact
+acceptance, not a production cutover or a demonstrated latency improvement.
+
 **v1.8.12 Agent WebSocket writer (2026-11-29, 11:51 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.12)
 from `46b02c6173ab85645bb29edcd4a544ba6a7cee32`.
 [PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46257235905) and

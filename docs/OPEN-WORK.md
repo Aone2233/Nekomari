@@ -14,6 +14,14 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**v1.8.13 panel cutover held (2026-12-01):** The [opt-in release passed artifact acceptance](./RELEASING.md#cut-a-release),
+but [production preflight found DAL01 stale](./DEPLOY-OC424.md#v1813-panel-preflight-stopped-before-cutover-2026-12-01-utc).
+OC424 remains on v1.8.11. Restore DAL01 reporting or obtain an explicit
+operator decision on its status; do not silently reduce 21/21 to 20/21.
+Reconcile the changed container start and today's 21 registrations, 14 probes
+and zero targets before freezing a new baseline. Preserve the live state;
+require a fresh off-host restore drill with both pinned images before cutover.
+
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
 do not reinsert missing history from old snapshots. Before further upgrades,
@@ -22,9 +30,9 @@ require a fresh basic-info write visible to both the API and a read-only
 connection. A healthy container or a successful `quick_check` alone did not
 detect the previous split. The cause of the unlink is still unknown.
 
-**Agent rollout (2026-11-30):** [TW Hinet passed the v1.8.12 retry](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
-including two independent fresh telemetry windows. This is a single-node
-acceptance: one Agent runs v1.8.12, two v1.8.11 and eighteen v1.8.7. The panel
+**Agent rollout (2026-12-01):** [TW Hinet passed the v1.8.12 retry](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
+including two independent fresh telemetry windows. This remains a single-node
+acceptance: one Agent reports v1.8.12, three v1.8.11 and seventeen v1.8.7. The panel
 remains v1.8.11. Keep the [release opt-in](./RELEASING.md#cut-a-release), GitHub
 Latest at v1.8.2 and fleet targets empty. Select the next named canary before
 expanding; verify its service, rollback copy, registration and probe coverage
@@ -74,7 +82,7 @@ again saw an intermittent slow homepage, up to 10.57 s to the login form;
 direct `/admin` avoids the redirect. The instrumented visits showed variable
 document and API response waits but did not reproduce that tail. Correlate a
 slow browser waterfall with same-request origin timing before attributing
-the delay to JavaScript, the panel or the public network. The unreleased panel
+the delay to JavaScript, the panel or the public network. The published v1.8.13 panel
 now emits `Server-Timing: nekomari-app` on non-cacheable opening responses;
 the installed-browser fixture sees it on the private redirect and both login
 bootstrap reads. Production v1.8.11 does not have it. Capture a slow visit

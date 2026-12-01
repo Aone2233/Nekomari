@@ -3,6 +3,37 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.13 panel preflight stopped before cutover (2026-12-01, UTC)
+
+At 10:17 the production container still used the pinned v1.8.11 image and
+reported `cad5014`, healthy, zero Docker restarts. Its ID matched the last
+acceptance but its start time did not: the host booted at 12:50:47 on November
+30, and the container started again at 05:57:32 on December 1. The latter
+start cannot be attributed to that host boot; its caller was not established.
+All six SQLite descriptors matched their named files, link count one. The
+live main database passed `integrity_check`. No database was restored.
+
+The total of 21 registrations masked one departure and one new v1.8.11
+registration since the November 30 shutdown snapshot. Tasks 6 and 7 were
+absent; eight other probe definitions differed. The 14 live tasks, zero
+rollout targets and current registration data were left unchanged, not
+replaced by the earlier 16-task baseline. The scoped panel API and independent
+database read agreed on the 17/3/1 split (v1.8.7/v1.8.11/v1.8.12).
+The current table scan counted 13,087 tasks and 155,453 results compared with
+12,788 and 162,199 at the previous maintenance snapshot. Neither integrity
+success nor these counts establish why rows disappeared; none were reinserted.
+
+Only **20/21** registrations supplied CPU, memory, latency and loss within
+five minutes. DAL01 was also missing from each longer window up to an hour.
+Its last basic-info timestamp was 08:30:24.851271287 in both API and database;
+CPU/memory ended at 08:30:40 and latency/loss at 08:30:34. It was still
+registered on v1.8.7 with two assigned probes. TW still had fresh IPv4/TCP
+task-32 samples. The read-only SSH attempt using MAC-WAN's explicit, pinned
+DAL01 alias returned `connection closed`; this does not establish the state
+of DAL01's service or the reason it stopped reporting. No panel switch,
+Agent restart, re-enrollment, or change to the assignment or freshness gate
+was attempted. The [release evidence](./RELEASING.md#cut-a-release) is separate.
+
 ## Main database reconciliation (2026-11-30, UTC)
 
 The operator chose the table contents at clean shutdown as authoritative. A
