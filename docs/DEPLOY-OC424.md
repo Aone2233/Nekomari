@@ -73,6 +73,38 @@ The panel container did not restart. Only MegaBox advanced: 15 Agents on
 v1.8.7, three on v1.8.11 and two on v1.8.12. All 14 probe definitions were
 unchanged and no update target was set.
 
+### Lightlayer SJ1 Agent canary (v1.8.12)
+
+Before changing SJ1, the pinned management route reached the enabled systemd
+service, its running executable matched the signed v1.8.7 amd64 release, and
+its private credential matched exactly one live registration. CPU count and
+kernel agreed with that row. The scoped API and independent database reader
+agreed on a recent basic-info write. Task 33 was assigned to SJ1 and had fresh
+IPv4/TCP latency and loss; all 20 nodes were reporting all four fleet metrics.
+
+Only SJ1 restarted, at 13:10 UTC, with a host-local rollback guard. Its prior
+executable was retained and verified before the swap. Both signed binaries
+were checked against their release workflow and tag. SJ1's original executable
+had **no file capabilities**, unlike MegaBox's; the swap preserved that state,
+ownership, mode, unit configuration, arguments and disabled automatic updates.
+The scoped API and independent reader agreed on SJ1's v1.8.12 registration
+and its post-swap basic-info timestamp.
+
+| Independent window (UTC) | Nodes with new CPU, memory, latency and loss | SJ1 task 33 (latency and loss) |
+|---|---|---|
+| 13:11:01–13:12:13 | 20/20 for each metric | 13:11:02 |
+| 13:12:29–13:14:06 | 20/20 for each metric | 13:13:02 |
+
+MegaBox task 33 and TW task 32 also produced both pinned metrics in each
+window. At 13:15 SJ1 acknowledged acceptance with the same new PID and the
+verified rollback copy still present. The panel stayed on the same v1.8.13
+container; main database integrity, all six live SQLite files, registration
+identities and all 14 probe definitions passed the closing check. Fleet versions
+were 14 on v1.8.7, three on v1.8.11 and three on v1.8.12, with zero targets.
+A subsequent scoped API read returned a network error; the repeat agreed with
+the independent database reader and all four metrics were still fresh for 20/20.
+The error did not establish a cause or trigger another restart.
+
 ## v1.8.13 panel preflight stopped before cutover (2026-12-01, UTC)
 
 At 10:17 the production container still used the pinned v1.8.11 image and
