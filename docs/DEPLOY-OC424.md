@@ -105,6 +105,86 @@ A subsequent scoped API read returned a network error; the repeat agreed with
 the independent database reader and all four metrics were still fresh for 20/20.
 The error did not establish a cause or trigger another restart.
 
+### v1.8.12 fleet rollout and roster reconciliation
+
+On December 1, AKKO Frankfurt (15:19), HK04 (15:31), BERO (15:39) and the
+ATT residential server (15:57) each passed two disjoint post-restart 20/20
+telemetry windows. ATT's first transaction actually restored v1.8.7: two good
+windows did not substitute for the final host acknowledgement. Its running
+digest, configuration and rollback copy were verified before retry; the retry
+published the PID acknowledgement atomically. The exact failing predicate in
+the first host check was not isolated. No other Agent was advanced on that basis.
+
+Po0's 15:59 attempt did not pass: MAC Server stopped reporting all four metrics
+in the observation window. On December 2 the host transaction log confirmed
+rollback; Po0 was active on the original signed v1.8.7 executable, and the
+only difference from its pre-swap service fingerprint was the expected new PID.
+MAC Server had resumed reporting. No panel restart or database restore was
+performed to clear the hold.
+
+Before the retry, a read-only check established why the old gate no longer
+matched. KRKT registered on v1.8.7 at 16:17 on December 1. Removing only that
+row and its memberships in the two default tasks (1 and 3) **in memory** exactly
+reproduced the previous configuration fingerprint. No stored rows were removed
+or rewritten. The same digest-pinned v1.8.13 container started again at 16:27;
+Docker recorded a manual stop, but the caller was not established. This was
+not the host boot. All six live SQLite descriptors matched their named files
+and the main database passed `integrity_check`. At 01:09 on December 2, 21/21
+registrations had fresh CPU, memory, latency and loss; the scoped API and an
+independent database reader agreed on all 21 versions and recent basic-info
+timestamps. The new baseline was seven Agents on v1.8.12, three on v1.8.11 and
+eleven on v1.8.7, with 14 probe definitions and no pending targets. DAL01 was
+still absent. Subsequent windows must use 21, not yesterday's 20.
+
+The following Agents passed with their previous signed executables retained.
+Each window contained new CPU, memory, latency and
+loss for **21/21**, plus both latency and loss for the pinned probes and the
+target's previously active tasks. Times below are UTC on December 2.
+
+| Agent | First window | Second window | Host acknowledgement |
+|---|---|---|---|
+| Po0 | 01:15:57–01:17:09 | 01:17:25–01:19:01 | 01:20:06 |
+| RFC | 01:22:21–01:24:08 | 01:24:26–01:26:01 | 01:27:15 |
+| Mkcloud IPLC | 01:29:15–01:31:02 | 01:31:19–01:33:05 | 01:34:11 |
+| GreenCloud-9950X | 01:36:27–01:38:02 | 01:38:20–01:42:03 | 01:43:14 |
+| PPF LIFT S3+ (retry) | 02:21:18–02:23:05 | 02:23:23–02:25:10 | 02:26:22 |
+| ATT Austin | 02:28:48–02:30:11 | 02:30:30–02:32:06 | 02:33:24 |
+| SB01 | 02:35:49–02:37:01 | 02:37:21–02:39:07 | 02:40:27 |
+| QWRT | 02:42:28–02:44:03 | 02:44:20–02:46:07 | 02:47:10 |
+| GLBB | 02:49:36–02:52:10 | 02:52:28–02:54:04 | 02:55:21 |
+| JPSB2 | 02:57:45–02:59:09 | 02:59:27–03:01:03 | 03:02:22 |
+| OC424 (Agent only) | 03:03:25–03:05:01 | 03:05:13–03:06:02 | 03:06:39 |
+| KRKT | 03:09:12–03:11:11 | 03:11:31–03:13:06 | 03:14:29 |
+| MAC Server | 03:16:40–03:18:04 | 03:18:20–03:20:08 | 03:21:15 |
+
+PPF first reported the new version, but Windows-WAN stopped contributing
+fresh samples to all four fleet metrics. Its basic-info updates continued;
+its running task and open connection were not evidence of fresh metrics.
+PPF rolled back. Its running signed v1.8.11 executable, service fingerprint,
+retained rollback copy and API/database version were verified independently.
+Windows-WAN resumed all four metrics under its original PID and signed
+v1.8.7 binary by 02:02. A same-version restart request was not confirmed to
+have executed. Neither observation establishes why reporting paused.
+
+Windows-WAN did **not** upgrade. The first transfer timed out before the
+candidate arrived; the pinned SFTP retry delivered the full release file
+and its digest matched. The temporary SYSTEM rollback task then exited before
+creating the previous-binary copy or a swap marker. A read-only check under
+that principal found effective PowerShell policy `Restricted`, unlike the
+interactive operator's `RemoteSigned`; the staged script parsed successfully.
+The failed verification task was removed after rechecking the original PID,
+executable and task fingerprint. No policy or production task was changed.
+
+At 03:22 the scoped API and an independent SQLite reader agreed on versions
+and fresh basic-info timestamps for all 21 registrations: **20 on v1.8.12,
+Windows-WAN on v1.8.7**. All 21 had fresh CPU, memory, latency and loss. The
+14 probe definitions and registration fingerprint matched the reconciled
+baseline; no rollout or pending-clear target was set. The same pinned v1.8.13
+panel, container start time and six live SQLite files were verified. The main
+database passed `integrity_check`; `deploy/panel-upgrade-check.sh` passed
+9/9 on the origin (no skips). GitHub Latest remained v1.8.2; no release
+pointer or Docker alias was promoted.
+
 ## v1.8.13 panel preflight stopped before cutover (2026-12-01, UTC)
 
 At 10:17 the production container still used the pinned v1.8.11 image and

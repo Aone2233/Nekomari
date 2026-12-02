@@ -14,10 +14,12 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-01):** [OC424 passed the v1.8.13 cutover and off-host recovery](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc).
-DAL01 was sold and its registration removed; do not contact or re-register it.
-Use the 20 live registrations and 14 current probe definitions, not an older
-inventory. Keep the prior pinned image and pre/post recovery points.
+**Production panel (2026-12-02):** OC424 runs the pinned v1.8.13 panel (`b5cd5f4`);
+the [cutover and off-host recovery](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc) passed.
+The [December 2 reconciliation](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation)
+verified the later start of that same container and KRKT's registration. Use
+**21 live registrations and 14 probe definitions**. DAL01 was sold; do not
+contact or re-register it. Keep the prior pinned image and recovery points.
 
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
@@ -27,15 +29,16 @@ require a fresh basic-info write visible to both the API and a read-only
 connection. A healthy container or a successful `quick_check` alone did not
 detect the previous split. The cause of the unlink is still unknown.
 
-**Agent rollout (2026-12-01):** [TW Hinet](./DEPLOY-OC424.md#tw-hinet-retry-v1812),
-[MegaBox](./DEPLOY-OC424.md#megabox-agent-canary-v1812) and
-[Lightlayer SJ1](./DEPLOY-OC424.md#lightlayer-sj1-agent-canary-v1812) passed
-v1.8.12, each with two independent telemetry windows. Three Agents now report
-v1.8.12, three v1.8.11 and fourteen v1.8.7. Keep the [release opt-in](./RELEASING.md#cut-a-release),
-GitHub Latest at v1.8.2 and fleet targets empty. AKKO Frankfurt is a next
-candidate: it reported v1.8.7 and recent pinned task 33 latency and loss. Verify its
-management route, service, registration, update policy and rollback executable
-against live state before changing it. Do not infer fleet-wide acceptance.
+**Agent rollout (2026-12-02):** [20 of 21 passed v1.8.12](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation),
+each with two disjoint telemetry windows and a host acknowledgement. At
+03:22 UTC all four fleet metrics were fresh for 21/21; the API and an
+independent database reader agreed. **Windows-WAN is the only hold**, still on
+its verified v1.8.7 executable. Its SYSTEM account's effective PowerShell
+policy is `Restricted`; the temporary rollback task exited before the swap.
+Use an operator-approved, policy-compatible rollback procedure and rehearse
+it before retrying. Do not weaken policy or count staging as acceptance.
+Keep rollback copies, the [release opt-in](./RELEASING.md#cut-a-release),
+GitHub Latest at v1.8.2 and fleet targets empty.
 TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
 a fresh authenticated route, reverify the host and identify the retry's
 staging file before removing it; keep the verified service and rollback copy.
