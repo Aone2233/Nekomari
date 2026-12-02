@@ -78,6 +78,12 @@ try {
         Write-Output "PASS: $scenario (SYSTEM task, running release, verified previous executable)"
     }
     Write-Output "Rehearsed guard SHA-256: $((Get-FileHash $build).Hash)"
+} catch {
+    if ($job -and (Test-Path "$job\diagnostic.txt")) { Get-Content "$job\diagnostic.txt" | Write-Output }
+    if ($job) {
+        Write-Output "Fixture markers: $((Get-ChildItem -LiteralPath $job -File).Name -join ', '); guard result: $((Get-ScheduledTaskInfo -TaskName $guardTask -ErrorAction SilentlyContinue).LastTaskResult)"
+    }
+    throw
 } finally {
     foreach ($name in $guardTask,$agentTask) {
         if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskName $name -Confirm:$false }

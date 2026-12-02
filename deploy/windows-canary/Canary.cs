@@ -55,6 +55,11 @@ internal static class Canary {
 
     static bool SamePath(string left, string right) { return String.Equals(left, right, StringComparison.OrdinalIgnoreCase); }
 
+    static void Diagnostic(string phase, Exception error) {
+        try { File.AppendAllText(InJob("diagnostic.txt"), phase + ": " + error.GetType().Name + ": " + error.Message + Environment.NewLine); }
+        catch (IOException) { Console.Error.WriteLine("Could not write diagnostic"); }
+    }
+
     static string Definition() {
         dynamic definition = task.Definition;
         string user = definition.Principal.UserId;
@@ -112,7 +117,8 @@ internal static class Canary {
                 Require(clock.Elapsed.TotalSeconds < seconds && !File.Exists(InJob("abort")) && File.ReadAllText(InJob("accept")) == next.ToString(), "no valid acceptance");
                 Require((int)task.State == 4 && Pid() == next && Definition() == config && Digest(Live) == New && Digest(previous) == Old, "acknowledgement mismatch");
                 Mark("accepted", next.ToString()); return 0;
-            } catch {
+            } catch (Exception error) {
+                Diagnostic("transaction", error);
                 string live = Digest(Live);
                 Require((live == New || live == Old) && Digest(previous) == Old && Definition() == config, "unsafe rollback state");
                 if (live == New) {
@@ -131,6 +137,12 @@ internal static class Canary {
         int pid, seconds;
         if (args.Length != 3 || (args[0] != "probe" && args[0] != "run") || !Int32.TryParse(args[1], out pid) || pid < 1 || !Int32.TryParse(args[2], out seconds) || seconds < 8 || seconds > 900) return 64;
         try { return Run(pid, seconds, args[0] == "probe"); }
-        catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        catch (Exception error) {
+            Console.Error.WriteLine(error.Message);
+            if (SamePath(Path.GetDirectoryName(Job), Base) && Regex.IsMatch(Path.GetFileName(Job), @"^\.canary-v1812-[0-9a-f]{16}$")) {
+                Private(Base, true); Private(Job); Diagnostic("guard", error);
+            }
+            return 1;
+        }
     }
 }
