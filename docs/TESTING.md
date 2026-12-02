@@ -2,6 +2,15 @@
 
 ## Running the suite
 
+The Windows Agent rollback rehearsal runs on a disposable Windows runner with
+no production credentials. It starts the two digest-pinned release binaries
+against loopback under a SYSTEM scheduled task. With no acknowledgement the
+native guard must restore the previous executable and restart it; the second
+run must keep the new PID after a matching acknowledgement. Both runs check
+the task definition and retained rollback digest. Only the guard executable
+that passed both cases is uploaded. This fixture does not test production
+telemetry or grant permission to change a host's execution policy.
+
 ```bash
 # server + shared packages
 go test ./...
