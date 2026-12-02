@@ -2,9 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -69,11 +71,16 @@ internal static class Canary {
         return (string)task.Xml + "\n" + (string)task.GetSecurityDescriptor(7);
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+
     static int Pid() {
         var items = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Live));
         try {
             if (items.Length == 0) return 0;
-            Require(items.Length == 1 && SamePath(items[0].MainModule.FileName, Live), "unexpected Agent process");
+            Require(items.Length == 1, "ambiguous Agent process");
+            var path = new StringBuilder(32768); int size = path.Capacity;
+            Require(QueryFullProcessImageName(items[0].Handle, 0, path, ref size) && SamePath(path.ToString(), Live), "unexpected Agent executable");
             return items[0].Id;
         } finally { foreach (var item in items) item.Dispose(); }
     }
@@ -85,7 +92,11 @@ internal static class Canary {
 
     static void Stop() {
         if ((int)task.State != 3) task.Stop(0);
-        Wait(() => (int)task.State == 3 && Pid() == 0, "Agent stop deadline");
+        Wait(() => {
+            if ((int)task.State != 3) return false;
+            var items = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Live));
+            try { return items.Length == 0; } finally { foreach (var item in items) item.Dispose(); }
+        }, "Agent stop deadline");
     }
 
     static int Start() {

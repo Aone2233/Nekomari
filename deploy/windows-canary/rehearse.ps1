@@ -50,7 +50,7 @@ try {
     $config = Export-ScheduledTask -TaskName $agentTask
     Start-ScheduledTask -TaskName $agentTask
     Wait-Until { (AgentPid) -gt 0 } 'initial Agent'
-    foreach ($scenario in 'timeout','accept') {
+    foreach ($scenario in 'timeout','timeout','timeout','accept') {
         $job = Join-Path $base ('.canary-v1812-' + [Guid]::NewGuid().ToString('N').Substring(0,16))
         $null = New-Item $job -ItemType Directory
         Copy-Item $build "$job\guard.exe"
