@@ -17,6 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  windows-canary:
+    name: Windows Agent rollback rehearsal
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rehearse timeout rollback and acknowledged swap
+        run: ./deploy/windows-canary/rehearse.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rehearsed-windows-canary
+          path: ${{ runner.temp }}/nekomari-canary.exe
+          if-no-files-found: error
+          retention-days: 3
+
   frontend-browser:
     name: frontend browser (ubuntu)
     # Keep this in step with the pinned Playwright release's supported hosts.
