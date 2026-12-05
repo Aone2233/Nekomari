@@ -168,6 +168,14 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        // Accounts and roles. Admin-only on the server and hidden from the menu
+        // for lower tiers; the page itself explains the refusal if reached.
+        path: "users",
+        element: React.createElement(
+          lazy(() => import("./pages/admin/users"))
+        ),
+      },
+      {
         path: "settings",
         element: React.createElement(
           lazy(() => import("./pages/admin/settings/_layout"))

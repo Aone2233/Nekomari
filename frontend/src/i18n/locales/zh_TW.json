@@ -507,7 +507,7 @@
     "close": "關閉歷史",
     "warning": "命令與輸出可能包含敏感資訊。結果可能在 30 天後清理，命令記錄不會隨結果自動刪除；請勿分享給未授權者。",
     "ordering": "依記錄的資料庫插入順序顯示，並非執行時間；翻頁期間或資料庫維護後歷史可能改變。",
-"output": "輸出",
+    "output": "輸出",
     "loading": "正在載入歷史…",
     "error": "無法讀取歷史，請重試。",
     "unsupportedField": "此命令或輸出的格式不受支援，無法檢視。儲存的資料未被修改。",
@@ -525,7 +525,7 @@
     "command": "命令",
     "showCommand": "顯示命令",
     "showOutput": "顯示輸出",
-"skippedMalformed": "{{count}} 筆紀錄無法讀取，未顯示。",
+    "skippedMalformed": "{{count}} 筆紀錄無法讀取，未顯示。",
     "noResults": "此任務沒有保留的結果。",
     "pending": "未完成／狀態未知",
     "success": "成功",
@@ -2023,5 +2023,24 @@
     "interval": "取樣間隔",
     "unknown": "未知欄位",
     "mounts": "掛載點"
+  },
+  "roles": {
+    "menu": "帳號",
+    "title": "帳號",
+    "username": "使用者名稱",
+    "password": "密碼",
+    "role": "角色",
+    "you": "你",
+    "admin": "管理員",
+    "operator": "維運",
+    "viewer": "唯讀",
+    "create": "新增帳號",
+    "created": "帳號已建立。",
+    "changed": "角色已修改。",
+    "demoted": "角色已修改；該帳號已被登出。",
+    "deleted": "帳號已刪除。",
+    "adminOnly": "只有管理員可以管理帳號。",
+    "lastAdmin": "不能移除最後一個管理員；請先提升另一個帳號。",
+    "lastAdminHint": "最後一個管理員不能被刪除或降級。請先建立另一個管理員。"
   }
 }

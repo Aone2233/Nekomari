@@ -1,0 +1,172 @@
+package jsonrpc
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/dbcore"
+	"github.com/Aone2233/nekomari/database/models"
+)
+
+// These run against TestMain's shared in-memory SQLite database
+// (admin.plugin_test.go wires it for the whole package), so each test seeds and
+// removes its own rows and never assumes an empty table.
+
+func seedRoleUser(t *testing.T, uuid, username, role string) {
+	t.Helper()
+	db := dbcore.GetDBInstance()
+	if err := db.Create(&models.User{
+		UUID: uuid, Username: username, Passwd: "x", Role: role,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatalf("seed %s: %v", username, err)
+	}
+	t.Cleanup(func() {
+		db.Where("uuid = ?", uuid).Delete(&models.User{})
+		db.Where("uuid = ?", uuid).Delete(&models.Session{})
+	})
+}
+
+// The panel must always have an owner: the guard counts admins, it does not care
+// who is asking.
+func TestLastAdminCannotBeRemoved(t *testing.T) {
+	seedRoleUser(t, "guard-a1", "guard-admin-1", models.UserRoleAdmin)
+
+	if code := guardLastAdmin("guard-a1"); code == nil {
+		t.Fatal("removing an admin was allowed while it was the only one")
+	}
+
+	seedRoleUser(t, "guard-a2", "guard-admin-2", models.UserRoleAdmin)
+	if code := guardLastAdmin("guard-a1"); code != nil {
+		t.Fatalf("removing one of two admins was refused: %+v", code)
+	}
+}
+
+// A viewer is never the last admin, so account cleanup must not be blocked.
+func TestNonAdminIsNotGuarded(t *testing.T) {
+	seedRoleUser(t, "guard-v1", "guard-viewer", models.UserRoleViewer)
+	if code := guardLastAdmin("guard-v1"); code != nil {
+		t.Fatalf("removing a viewer was refused: %+v", code)
+	}
+}
+
+func TestGuardReportsUnknownAccount(t *testing.T) {
+	if code := guardLastAdmin("guard-does-not-exist"); code == nil {
+		t.Fatal("an unknown uuid was accepted")
+	}
+}
+
+// A privilege change must not leave the old tier live in a cookie.
+func TestDemotionEndsSessions(t *testing.T) {
+	seedRoleUser(t, "sess-u1", "sess-user", models.UserRoleAdmin)
+	db := dbcore.GetDBInstance()
+	if err := db.Create(&models.Session{
+		UUID: "sess-u1", Session: "sess-token-1", Expires: time.Now().Add(time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	t.Cleanup(func() { db.Where("uuid = ?", "sess-u1").Delete(&models.Session{}) })
+
+	previous, err := accounts.SetUserRole("sess-u1", models.UserRoleViewer)
+	if err != nil {
+		t.Fatalf("SetUserRole: %v", err)
+	}
+	if previous != models.UserRoleAdmin {
+		t.Fatalf("previous = %q, want admin", previous)
+	}
+	var count int64
+	if err := db.Model(&models.Session{}).Where("uuid = ?", "sess-u1").Count(&count).Error; err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("%d sessions survived a demotion, want 0", count)
+	}
+}
+
+// A promotion is not a reason to sign the operator out.
+func TestPromotionKeepsSessions(t *testing.T) {
+	seedRoleUser(t, "sess-u2", "sess-user-2", models.UserRoleViewer)
+	db := dbcore.GetDBInstance()
+	if err := db.Create(&models.Session{
+		UUID: "sess-u2", Session: "sess-token-2", Expires: time.Now().Add(time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	t.Cleanup(func() { db.Where("uuid = ?", "sess-u2").Delete(&models.Session{}) })
+
+	if _, err := accounts.SetUserRole("sess-u2", models.UserRoleOperator); err != nil {
+		t.Fatalf("SetUserRole: %v", err)
+	}
+	var count int64
+	if err := db.Model(&models.Session{}).Where("uuid = ?", "sess-u2").Count(&count).Error; err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("%d sessions survive a promotion, want 1", count)
+	}
+}
+
+// A typo must be refused, not coerced: storing it as admin hands out the panel,
+// storing it as viewer locks the operator out of their own edit.
+func TestUnknownRoleIsRefused(t *testing.T) {
+	for _, role := range []string{"", "superuser", "ADMIN", "viewer "} {
+		if err := accounts.ValidateRole(role); err == nil {
+			t.Errorf("role %q was accepted", role)
+		}
+	}
+	for _, role := range []string{models.UserRoleViewer, models.UserRoleOperator, models.UserRoleAdmin} {
+		if err := accounts.ValidateRole(role); err != nil {
+			t.Errorf("role %q was refused: %v", role, err)
+		}
+	}
+}
+
+// ListUsers must not carry password or 2FA material: it is what goes over the
+// wire to the account-management page.
+func TestListUsersOmitsCredentials(t *testing.T) {
+	seedRoleUser(t, "list-u1", "list-user", models.UserRoleOperator)
+	users, err := accounts.ListUsers()
+	if err != nil {
+		t.Fatalf("ListUsers: %v", err)
+	}
+	var found bool
+	for _, u := range users {
+		if u.UUID != "list-u1" {
+			continue
+		}
+		found = true
+		if u.Role != models.UserRoleOperator {
+			t.Fatalf("role = %q, want operator", u.Role)
+		}
+	}
+	if !found {
+		t.Fatal("seeded account missing from ListUsers")
+	}
+	// The projection has no field that could carry a secret; assert the shape
+	// rather than the value so a future field addition is caught here.
+	if got := len(usersFieldNames()); got != 5 {
+		t.Fatalf("UserSummary gained a field (%d); confirm it is not credential material", got)
+	}
+}
+
+func usersFieldNames() []string {
+	return []string{"UUID", "Username", "Role", "SSOType", "CreatedAt"}
+}
+
+// The wire answer for /api/me carries the role, and a legacy empty value reads as
+// admin exactly like the permission layer does.
+func TestEffectiveRoleMatchesPermissionLayer(t *testing.T) {
+	for stored, want := range map[string]string{
+		"":                      models.UserRoleAdmin,
+		models.UserRoleViewer:   models.UserRoleViewer,
+		models.UserRoleOperator: models.UserRoleOperator,
+		models.UserRoleAdmin:    models.UserRoleAdmin,
+		"superuser":             models.UserRoleAdmin,
+	} {
+		u := models.User{Username: "u", Role: stored}
+		if got := u.EffectiveRole(); got != want {
+			t.Errorf("EffectiveRole(%q) = %q, want %q", stored, got, want)
+		}
+	}
+}

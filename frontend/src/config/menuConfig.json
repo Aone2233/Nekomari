@@ -3,18 +3,21 @@
     {
       "labelKey": "common.dashboard",
       "path": "/admin/dashboard",
-      "icon": "LayoutDashboard"
+      "icon": "LayoutDashboard",
+      "minRole": "viewer"
     },
     {
       "labelKey": "common.serverList",
       "path": "/admin/servers",
-      "icon": "Server"
+      "icon": "Server",
+      "minRole": "viewer"
     },
     {
       "labelKey": "operations.workbench",
       "path": "/terminal",
       "icon": "SquareTerminal",
-      "newTab": true
+      "newTab": true,
+      "minRole": "admin"
     },
     {
       "labelKey": "operations.title",
@@ -66,7 +69,8 @@
           "path": "/admin/forecast",
           "icon": "TrendingUp"
         }
-      ]
+      ],
+      "minRole": "operator"
     },
     {
       "labelKey": "notification.title",
@@ -93,7 +97,8 @@
           "path": "/admin/notification/load",
           "icon": "TrendingUp"
         }
-      ]
+      ],
+      "minRole": "operator"
     },
     {
       "labelKey": "theme.menu",
@@ -110,7 +115,8 @@
           "path": "/admin/market/themes",
           "icon": "Store"
         }
-      ]
+      ],
+      "minRole": "admin"
     },
     {
       "labelKey": "plugin.title",
@@ -132,7 +138,8 @@
           "path": "/admin/plugins/config",
           "icon": "Settings2"
         }
-      ]
+      ],
+      "minRole": "admin"
     },
     {
       "labelKey": "system.title",
@@ -179,7 +186,8 @@
           "path": "/admin/probe-quality",
           "icon": "Activity"
         }
-      ]
+      ],
+      "minRole": "admin"
     },
     {
       "labelKey": "account.menu",
@@ -192,11 +200,18 @@
           "icon": "UserCircle"
         },
         {
+          "labelKey": "roles.menu",
+          "path": "/admin/users",
+          "icon": "Users",
+          "minRole": "admin"
+        },
+        {
           "labelKey": "common.about",
           "path": "/admin/about",
           "icon": "AtSign"
         }
-      ]
+      ],
+      "minRole": "operator"
     },
     {
       "labelKey": "common.documentation",

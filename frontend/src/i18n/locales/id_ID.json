@@ -507,7 +507,7 @@
     "close": "Tutup riwayat",
     "warning": "Perintah dan keluaran dapat berisi rahasia. Hasil dapat dibersihkan setelah 30 hari; catatan perintah tidak otomatis dihapus bersama hasil. Jangan bagikan kepada pihak yang tidak berwenang.",
     "ordering": "Diurutkan menurut penyisipan database yang dicatat, bukan waktu eksekusi; riwayat dapat berubah saat berpindah halaman atau setelah pemeliharaan database.",
-"output": "Keluaran",
+    "output": "Keluaran",
     "loading": "Memuat riwayat…",
     "error": "Riwayat tidak dapat dibaca. Coba lagi.",
     "unsupportedField": "Format perintah atau keluaran ini tidak didukung dan tidak dapat ditampilkan. Data yang tersimpan tidak diubah.",
@@ -525,7 +525,7 @@
     "command": "Perintah",
     "showCommand": "Tampilkan perintah",
     "showOutput": "Tampilkan keluaran",
-"skippedMalformed": "{{count}} entri tidak dapat dibaca dan tidak ditampilkan.",
+    "skippedMalformed": "{{count}} entri tidak dapat dibaca dan tidak ditampilkan.",
     "noResults": "Tugas ini tidak memiliki hasil tersimpan.",
     "pending": "Tertunda / tidak diketahui",
     "success": "Berhasil",
@@ -2023,5 +2023,24 @@
     "interval": "Interval",
     "unknown": "Field tidak diketahui",
     "mounts": "Mount point"
+  },
+  "roles": {
+    "menu": "Akun",
+    "title": "Akun",
+    "username": "Nama pengguna",
+    "password": "Kata sandi",
+    "role": "Peran",
+    "you": "Anda",
+    "admin": "Admin",
+    "operator": "Operator",
+    "viewer": "Pengamat",
+    "create": "Akun baru",
+    "created": "Akun dibuat.",
+    "changed": "Peran diubah.",
+    "demoted": "Peran diubah; akun tersebut telah dikeluarkan.",
+    "deleted": "Akun dihapus.",
+    "adminOnly": "Hanya admin yang dapat mengelola akun.",
+    "lastAdmin": "Tidak dapat menghapus admin terakhir; naikkan akun lain terlebih dahulu.",
+    "lastAdminHint": "Admin terakhir tidak dapat dihapus atau diturunkan. Buat admin lain terlebih dahulu."
   }
 }

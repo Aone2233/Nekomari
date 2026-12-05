@@ -166,3 +166,123 @@ func UpdateUser(uuid string, name, password, sso_type *string) error {
 	}
 	return nil
 }
+
+// ListUsers returns every account, without password or 2FA material.
+//
+// Deliberately not a `models.User` slice: that struct carries `Passwd` and
+// `TwoFactor`, and a caller that serialises it would ship both. This is the only
+// projection the account-management UI needs.
+type UserSummary struct {
+	UUID      string    `json:"uuid"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role"`
+	SSOType   string    `json:"sso_type"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func ListUsers() ([]UserSummary, error) {
+	db := dbcore.GetDBInstance()
+	var users []models.User
+	if err := db.Order("created_at asc").Find(&users).Error; err != nil {
+		return nil, err
+	}
+	out := make([]UserSummary, 0, len(users))
+	for _, u := range users {
+		out = append(out, UserSummary{
+			UUID: u.UUID, Username: u.Username, Role: u.EffectiveRole(),
+			SSOType: u.SSOType, CreatedAt: u.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// CreateAccountWithRole creates a second account at an explicit tier.
+func CreateAccountWithRole(username, passwd, role string) (models.User, error) {
+	if err := ValidateRole(role); err != nil {
+		return models.User{}, err
+	}
+	hashed, err := hashPassword(passwd)
+	if err != nil {
+		return models.User{}, err
+	}
+	user := models.User{
+		UUID:     uuid.New().String(),
+		Username: username,
+		Passwd:   hashed,
+		Role:     role,
+	}
+	if err := dbcore.GetDBInstance().Create(&user).Error; err != nil {
+		return models.User{}, err
+	}
+	return user, nil
+}
+
+// SetUserRole changes one account's tier and returns the previous value.
+func SetUserRole(uuid, role string) (previous string, err error) {
+	if err := ValidateRole(role); err != nil {
+		return "", err
+	}
+	db := dbcore.GetDBInstance()
+	user, err := GetUserByUUID(uuid)
+	if err != nil {
+		return "", err
+	}
+	previous = user.EffectiveRole()
+	if err := db.Model(&models.User{}).Where("uuid = ?", uuid).Update("role", role).Error; err != nil {
+		return "", err
+	}
+	// A demotion must not leave a live session holding the old tier: the role is
+	// read per request, but a stale cookie would still be an admin cookie until
+	// it expired. Dropping the sessions turns "changed their role" into "sign in
+	// again", which is the only honest result of a privilege change.
+	if levelOfRole(previous) > levelOfRole(role) {
+		if err := db.Where("uuid = ?", uuid).Delete(&models.Session{}).Error; err != nil {
+			return previous, err
+		}
+		forgetAllSessions()
+	}
+	return previous, nil
+}
+
+// DeleteAccountByUUID removes one account and its sessions.
+func DeleteAccountByUUID(uuid string) error {
+	db := dbcore.GetDBInstance()
+	if err := db.Where("uuid = ?", uuid).Delete(&models.User{}).Error; err != nil {
+		return err
+	}
+	return db.Where("uuid = ?", uuid).Delete(&models.Session{}).Error
+}
+
+// CountAdmins counts accounts that can still manage the panel.
+func CountAdmins() (int64, error) {
+	var n int64
+	err := dbcore.GetDBInstance().Model(&models.User{}).
+		Where("role = ? OR role = ? OR role IS NULL", models.UserRoleAdmin, "").
+		Count(&n).Error
+	return n, err
+}
+
+// ValidateRole rejects anything that is not one of the three tiers. Refused
+// rather than coerced: silently storing a typo as admin would hand out the
+// panel, and storing it as viewer would lock the operator out of their own edit.
+func ValidateRole(role string) error {
+	switch role {
+	case models.UserRoleAdmin, models.UserRoleOperator, models.UserRoleViewer:
+		return nil
+	default:
+		return fmt.Errorf("unknown role %q", role)
+	}
+}
+
+func levelOfRole(role string) int {
+	switch role {
+	case models.UserRoleAdmin:
+		return 3
+	case models.UserRoleOperator:
+		return 2
+	case models.UserRoleViewer:
+		return 1
+	default:
+		return 3
+	}
+}

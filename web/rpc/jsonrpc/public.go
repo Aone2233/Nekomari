@@ -167,6 +167,9 @@ func publicGetMe(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcE
 		"sso_type":    u.SSOType,
 		"sso_id":      u.SSOID,
 		"2fa_enabled": u.TwoFactor != "",
+		// The role is what the panel uses to hide controls it will refuse anyway.
+		// Treating a legacy empty value as admin matches the permission layer.
+		"role": u.EffectiveRole(),
 	}, nil
 }
 

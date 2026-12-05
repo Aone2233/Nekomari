@@ -26,6 +26,7 @@ import { TablerMenu2 } from "../Icones/Tabler";
 import InlineSvgIcon from "../InlineSvgIcon";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
+import { useAccount, hasRoleAtLeast } from "@/contexts/AccountContext";
 import { CircleFadingArrowUp } from "lucide-react";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { invalidateSettingsCache } from "@/lib/api";
@@ -91,6 +92,10 @@ function isMenuActive(item: ExtendedMenuItem, pathname: string): boolean {
 
 const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
   const { call } = useRPC2Call();
+  // The menu is filtered by the account's tier. The server enforces the same
+  // tiers (web/rpc/jsonrpc/admin.tiers.go); this only keeps an operator from
+  // clicking into a page whose every request answers `Permission denied`.
+  const { account } = useAccount();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
   const [previousMobile, setPreviousMobile] = useState(isMobile);
@@ -298,7 +303,22 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
 
   // 主题配置和插件注入页面分别作为“主题”“插件”主菜单的二级菜单。
   const mergedBaseMenuItems: ExtendedMenuItem[] = useMemo(() => {
-    return baseMenuItems.map((item) => {
+    // Filter children first, then drop a parent that lost every child it had:
+    // /admin/account is visible to an operator but its "Accounts" entry is not.
+    const visible = baseMenuItems
+      .map((item) =>
+        item.children
+          ? {
+              ...item,
+              children: item.children.filter((child) =>
+                hasRoleAtLeast(account, child.minRole ?? item.minRole ?? "admin"),
+              ),
+            }
+          : item,
+      )
+      .filter((item) => hasRoleAtLeast(account, item.minRole ?? "admin"))
+      .filter((item) => !item.children || item.children.length > 0);
+    return visible.map((item) => {
       if (item.labelKey === "theme.menu" && extraMenuItems.length > 0) {
         return {
           ...item,
@@ -313,7 +333,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
       }
       return item;
     });
-  }, [extraMenuItems, pluginMenuItems]);
+  }, [extraMenuItems, pluginMenuItems, account]);
   const bottomStartPath = mergedBaseMenuItems.find(
     (item) => item.bottom,
   )?.path;

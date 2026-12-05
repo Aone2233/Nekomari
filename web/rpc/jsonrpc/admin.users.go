@@ -1,0 +1,148 @@
+package jsonrpc
+
+import (
+	"context"
+
+	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/pkg/rpc"
+)
+
+// admin.users.go
+//
+// Account management for the three tiers. Everything here is admin-only by
+// omission from admin.tiers.go, which is deliberate: an operator who could mint
+// accounts could mint an admin account, so the privilege stays where it is.
+//
+// Two invariants are enforced here rather than in the UI, because the UI is the
+// part that can be bypassed with curl:
+//
+//   - the last admin cannot be deleted or demoted, or the panel has no owner;
+//   - a demotion drops the account's sessions, so a stale cookie cannot keep
+//     admin power after the role changed.
+
+func init() {
+	RegisterWithGroupAndMeta("listUsers", rpc.RoleAdmin, adminListUsers, &rpc.MethodMeta{
+		Name:    "admin:listUsers",
+		Summary: "List accounts and their roles",
+		Returns: "{ users: {uuid, username, role, sso_type, created_at}[] }",
+	})
+	RegisterWithGroupAndMeta("createUser", rpc.RoleAdmin, adminCreateUser, &rpc.MethodMeta{
+		Name:    "admin:createUser",
+		Summary: "Create an account at an explicit role",
+		Params: []rpc.ParamMeta{
+			{Name: "username", Type: "string", Required: true},
+			{Name: "password", Type: "string", Required: true},
+			{Name: "role", Type: "string", Required: true, Description: "viewer|operator|admin"},
+		},
+	})
+	RegisterWithGroupAndMeta("setUserRole", rpc.RoleAdmin, adminSetUserRole, &rpc.MethodMeta{
+		Name:    "admin:setUserRole",
+		Summary: "Change an account's role; a demotion ends its sessions",
+		Params: []rpc.ParamMeta{
+			{Name: "uuid", Type: "string", Required: true},
+			{Name: "role", Type: "string", Required: true, Description: "viewer|operator|admin"},
+		},
+		Returns: "{ previous: string, role: string }",
+	})
+	RegisterWithGroupAndMeta("deleteUser", rpc.RoleAdmin, adminDeleteUser, &rpc.MethodMeta{
+		Name:    "admin:deleteUser",
+		Summary: "Delete an account; the last admin cannot be deleted",
+		Params: []rpc.ParamMeta{
+			{Name: "uuid", Type: "string", Required: true, Description: "Account UUID"},
+		},
+	})
+}
+
+func adminListUsers(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+	users, err := accounts.ListUsers()
+	if err != nil {
+		return nil, rpc.MakeError(rpc.InternalError, "Failed to list accounts: "+err.Error(), nil)
+	}
+	return map[string]any{"users": users}, nil
+}
+
+func adminCreateUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+	var params struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+	}
+	if err := req.BindParams(&params); err != nil {
+		return nil, rpc.MakeError(rpc.InvalidParams, "Invalid request body: "+err.Error(), nil)
+	}
+	if params.Username == "" || params.Password == "" {
+		return nil, rpc.MakeError(rpc.InvalidParams, "username and password are required", nil)
+	}
+	user, err := accounts.CreateAccountWithRole(params.Username, params.Password, params.Role)
+	if err != nil {
+		// A duplicate username is a user error, not a server fault.
+		return nil, rpc.MakeError(rpc.InvalidParams, "Failed to create account: "+err.Error(), nil)
+	}
+	return map[string]any{"uuid": user.UUID, "username": user.Username, "role": user.Role}, nil
+}
+
+func adminSetUserRole(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+	var params struct {
+		UUID string `json:"uuid"`
+		Role string `json:"role"`
+	}
+	if err := req.BindParams(&params); err != nil {
+		return nil, rpc.MakeError(rpc.InvalidParams, "Invalid request body: "+err.Error(), nil)
+	}
+	if params.UUID == "" {
+		return nil, rpc.MakeError(rpc.InvalidParams, "uuid is required", nil)
+	}
+	// Refuse to leave the panel without an admin. Deleting the acting account is
+	// a separate guard; this one is about the tier itself.
+	if params.Role != models.UserRoleAdmin {
+		if code := guardLastAdmin(params.UUID); code != nil {
+			return nil, code
+		}
+	}
+	previous, err := accounts.SetUserRole(params.UUID, params.Role)
+	if err != nil {
+		return nil, rpc.MakeError(rpc.InvalidParams, "Failed to set role: "+err.Error(), nil)
+	}
+	return map[string]any{"previous": previous, "role": params.Role}, nil
+}
+
+func adminDeleteUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+	var params struct {
+		UUID string `json:"uuid"`
+	}
+	if err := req.BindParams(&params); err != nil {
+		return nil, rpc.MakeError(rpc.InvalidParams, "Invalid request body: "+err.Error(), nil)
+	}
+	if params.UUID == "" {
+		return nil, rpc.MakeError(rpc.InvalidParams, "uuid is required", nil)
+	}
+	if code := guardLastAdmin(params.UUID); code != nil {
+		return nil, code
+	}
+	if err := accounts.DeleteAccountByUUID(params.UUID); err != nil {
+		return nil, rpc.MakeError(rpc.InternalError, "Failed to delete account: "+err.Error(), nil)
+	}
+	return map[string]any{"deleted": params.UUID}, nil
+}
+
+// guardLastAdmin refuses to act when the target is the only account that can
+// still administer the panel.
+func guardLastAdmin(uuid string) *rpc.JsonRpcError {
+	target, err := accounts.GetUserByUUID(uuid)
+	if err != nil {
+		return rpc.MakeError(rpc.InvalidParams, "Account not found", nil)
+	}
+	if target.EffectiveRole() != models.UserRoleAdmin {
+		return nil // not an admin, so not the last one
+	}
+	n, err := accounts.CountAdmins()
+	if err != nil {
+		return rpc.MakeError(rpc.InternalError, "Failed to count admins: "+err.Error(), nil)
+	}
+	if n <= 1 {
+		return rpc.MakeError(rpc.InvalidParams,
+			"Refusing to remove the last admin; promote another account first", nil)
+	}
+	return nil
+}
