@@ -760,7 +760,7 @@ changelog and retained exact-source CI.
 
 ### P2 — operator features (v1.9)
 - cost forecast (blocked on the owner's sanitized tariff semantics).
-- roles (viewer/operator/admin) — backend and UI delivered; the scoped API-keys UI remains.
+- roles (viewer/operator/admin) — delivered end to end. The scoped API-keys UI was already shipped and had been mis-listed as outstanding.
 - frontend budgets (entry gzip is over target; no request-count assertion exists), raw-HTML locale hardening, screen-reader pass.
 - Shipped and no longer P2 work: metric/record CSV export, exec-result history, timezone labels, TerminalDialog focus trap.
 
