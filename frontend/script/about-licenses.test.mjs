@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 /**
  * The admin "about" page prints a licence list. That list had drifted from the
@@ -20,7 +21,9 @@ import test from 'node:test';
  * not, and tree-shaking is the bundle budget's job.
  */
 
-const root = new URL('..', import.meta.url).pathname;
+// fileURLToPath, not `.pathname`: on Windows the latter yields
+// `/D:/a/...`, and joining it produces `D:\D:\a\...`.
+const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (relative) => readFileSync(path.join(root, relative), 'utf8');
 
 const pkg = JSON.parse(read('package.json'));
