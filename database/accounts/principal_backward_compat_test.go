@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -180,5 +181,46 @@ func TestDeletedAccountStopsResolving(t *testing.T) {
 	}
 	if _, err := GetSessionPrincipal(token); err == nil {
 		t.Fatal("a session of a deleted account still resolved")
+	}
+}
+
+// Two admins demoting each other at the same moment must not leave the panel with
+// none. The check and the write are in one transaction for exactly this reason;
+// a read-then-write guard would let both see "2 admins" and both proceed.
+func TestConcurrentDemotionsKeepOneAdmin(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	for _, uuid := range []string{"race-a", "race-b"} {
+		if err := db.Create(&models.User{
+			UUID: uuid, Username: uuid, Passwd: "x", Role: models.UserRoleAdmin,
+			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		}).Error; err != nil {
+			t.Fatalf("create %s: %v", uuid, err)
+		}
+		t.Cleanup(func() { db.Where("uuid = ?", uuid).Delete(&models.User{}) })
+	}
+
+	// Both target the other admin, so both are demotions of an admin while the
+	// count is what decides.
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, target := range []string{"race-b", "race-a"} {
+		wg.Add(1)
+		go func(index int, uuid string) {
+			defer wg.Done()
+			_, errs[index] = SetUserRole(uuid, models.UserRoleViewer)
+		}(i, target)
+	}
+	wg.Wait()
+
+	var admins int64
+	if err := db.Model(&models.User{}).
+		Where("uuid IN ? AND role = ?", []string{"race-a", "race-b"}, models.UserRoleAdmin).
+		Count(&admins).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if admins < 1 {
+		t.Fatalf("both demotions succeeded and left %d admins; errors = %v", admins, errs)
 	}
 }

@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -167,6 +168,10 @@ func UpdateUser(uuid string, name, password, sso_type *string) error {
 	return nil
 }
 
+// ErrLastAdmin is returned when an operation would leave the panel with no
+// account able to administer it.
+var ErrLastAdmin = errors.New("refusing to remove the last admin; promote another account first")
+
 // ListUsers returns every account, without password or 2FA material.
 //
 // Deliberately not a `models.User` slice: that struct carries `Passwd` and
@@ -218,17 +223,38 @@ func CreateAccountWithRole(username, passwd, role string) (models.User, error) {
 }
 
 // SetUserRole changes one account's tier and returns the previous value.
+//
+// The "keep at least one admin" decision is made inside this transaction, not by
+// the caller: guarding it separately is a read-then-write race, and two admins
+// demoting each other at the same moment would both read the old count and leave
+// the panel with none. SQLite serialises writers anyway, but MySQL and
+// PostgreSQL do not, and the invariant is not allowed to depend on the driver.
 func SetUserRole(uuid, role string) (previous string, err error) {
 	if err := ValidateRole(role); err != nil {
 		return "", err
 	}
 	db := dbcore.GetDBInstance()
-	user, err := GetUserByUUID(uuid)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Where("uuid = ?", uuid).First(&user).Error; err != nil {
+			return err
+		}
+		previous = user.EffectiveRole()
+
+		if role != models.UserRoleAdmin && previous == models.UserRoleAdmin {
+			var admins int64
+			if err := tx.Model(&models.User{}).
+				Where("role = ? OR role = ? OR role IS NULL", models.UserRoleAdmin, "").
+				Count(&admins).Error; err != nil {
+				return err
+			}
+			if admins <= 1 {
+				return ErrLastAdmin
+			}
+		}
+		return tx.Model(&models.User{}).Where("uuid = ?", uuid).Update("role", role).Error
+	})
 	if err != nil {
-		return "", err
-	}
-	previous = user.EffectiveRole()
-	if err := db.Model(&models.User{}).Where("uuid = ?", uuid).Update("role", role).Error; err != nil {
 		return "", err
 	}
 	// A demotion must not leave a live session holding the old tier: the role is
@@ -245,12 +271,32 @@ func SetUserRole(uuid, role string) (previous string, err error) {
 }
 
 // DeleteAccountByUUID removes one account and its sessions.
+//
+// The last-admin check is in the same transaction as the delete, for the same
+// reason SetUserRole keeps its own: a separate check is a race.
 func DeleteAccountByUUID(uuid string) error {
 	db := dbcore.GetDBInstance()
-	if err := db.Where("uuid = ?", uuid).Delete(&models.User{}).Error; err != nil {
-		return err
-	}
-	return db.Where("uuid = ?", uuid).Delete(&models.Session{}).Error
+	return db.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Where("uuid = ?", uuid).First(&user).Error; err != nil {
+			return err
+		}
+		if user.EffectiveRole() == models.UserRoleAdmin {
+			var admins int64
+			if err := tx.Model(&models.User{}).
+				Where("role = ? OR role = ? OR role IS NULL", models.UserRoleAdmin, "").
+				Count(&admins).Error; err != nil {
+				return err
+			}
+			if admins <= 1 {
+				return ErrLastAdmin
+			}
+		}
+		if err := tx.Where("uuid = ?", uuid).Delete(&models.User{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("uuid = ?", uuid).Delete(&models.Session{}).Error
+	})
 }
 
 // CountAdmins counts accounts that can still manage the panel.

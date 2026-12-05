@@ -2,10 +2,13 @@ package jsonrpc
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/Aone2233/nekomari/database/accounts"
-	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	"gorm.io/gorm"
 )
 
 // admin.users.go
@@ -62,7 +65,7 @@ func adminListUsers(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 	return map[string]any{"users": users}, nil
 }
 
-func adminCreateUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminCreateUser(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -79,10 +82,11 @@ func adminCreateUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Json
 		// A duplicate username is a user error, not a server fault.
 		return nil, rpc.MakeError(rpc.InvalidParams, "Failed to create account: "+err.Error(), nil)
 	}
+	auditUserChange(ctx, "create account %q (%s)", user.Username, user.Role)
 	return map[string]any{"uuid": user.UUID, "username": user.Username, "role": user.Role}, nil
 }
 
-func adminSetUserRole(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminSetUserRole(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		UUID string `json:"uuid"`
 		Role string `json:"role"`
@@ -93,21 +97,20 @@ func adminSetUserRole(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Jso
 	if params.UUID == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "uuid is required", nil)
 	}
-	// Refuse to leave the panel without an admin. Deleting the acting account is
-	// a separate guard; this one is about the tier itself.
-	if params.Role != models.UserRoleAdmin {
-		if code := guardLastAdmin(params.UUID); code != nil {
-			return nil, code
-		}
-	}
+	// The last-admin rule is enforced inside SetUserRole's transaction, so it
+	// cannot race another demotion. This only translates the refusal.
 	previous, err := accounts.SetUserRole(params.UUID, params.Role)
 	if err != nil {
-		return nil, rpc.MakeError(rpc.InvalidParams, "Failed to set role: "+err.Error(), nil)
+		return nil, roleError("Failed to set role: ", err)
 	}
+	// A role change is the most privilege-relevant action in this file; the
+	// panel's other credential operations (API keys, agent updates) are audited
+	// and this one must not be the exception.
+	auditUserChange(ctx, "set role %s -> %s on %s", previous, params.Role, params.UUID)
 	return map[string]any{"previous": previous, "role": params.Role}, nil
 }
 
-func adminDeleteUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminDeleteUser(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		UUID string `json:"uuid"`
 	}
@@ -117,32 +120,28 @@ func adminDeleteUser(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Json
 	if params.UUID == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "uuid is required", nil)
 	}
-	if code := guardLastAdmin(params.UUID); code != nil {
-		return nil, code
-	}
 	if err := accounts.DeleteAccountByUUID(params.UUID); err != nil {
-		return nil, rpc.MakeError(rpc.InternalError, "Failed to delete account: "+err.Error(), nil)
+		return nil, roleError("Failed to delete account: ", err)
 	}
+	auditUserChange(ctx, "delete account %s", params.UUID)
 	return map[string]any{"deleted": params.UUID}, nil
 }
 
-// guardLastAdmin refuses to act when the target is the only account that can
-// still administer the panel.
-func guardLastAdmin(uuid string) *rpc.JsonRpcError {
-	target, err := accounts.GetUserByUUID(uuid)
-	if err != nil {
+// auditUserChange records an account mutation with the acting identity. Written
+// as one helper so no future account method can forget the audit line.
+func auditUserChange(ctx context.Context, format string, args ...any) {
+	actor, ip := auditActor(ctx)
+	auditlog.Log(ip, actor, "user: "+fmt.Sprintf(format, args...), "warn")
+}
+
+// roleError maps a data-layer refusal onto the RPC error a caller can act on.
+// "Last admin" is a user error (promote someone first), not a server fault.
+func roleError(prefix string, err error) *rpc.JsonRpcError {
+	if errors.Is(err, accounts.ErrLastAdmin) {
+		return rpc.MakeError(rpc.InvalidParams, err.Error(), nil)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return rpc.MakeError(rpc.InvalidParams, "Account not found", nil)
 	}
-	if target.EffectiveRole() != models.UserRoleAdmin {
-		return nil // not an admin, so not the last one
-	}
-	n, err := accounts.CountAdmins()
-	if err != nil {
-		return rpc.MakeError(rpc.InternalError, "Failed to count admins: "+err.Error(), nil)
-	}
-	if n <= 1 {
-		return rpc.MakeError(rpc.InvalidParams,
-			"Refusing to remove the last admin; promote another account first", nil)
-	}
-	return nil
+	return rpc.MakeError(rpc.InvalidParams, prefix+err.Error(), nil)
 }

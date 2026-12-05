@@ -1,12 +1,16 @@
 package jsonrpc
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"gorm.io/gorm"
 )
 
 // These run against TestMain's shared in-memory SQLite database
@@ -28,37 +32,47 @@ func seedRoleUser(t *testing.T, uuid, username, role string) {
 	})
 }
 
-// The panel must always have an owner: the guard counts admins, it does not care
-// who is asking.
+// The panel must always have an owner. The rule lives in the data layer now —
+// inside SetUserRole's and DeleteAccountByUUID's own transaction — so a
+// concurrent demotion cannot slip past it, and this asserts through the layer
+// the RPC handler actually calls.
 func TestLastAdminCannotBeRemoved(t *testing.T) {
 	seedRoleUser(t, "guard-a1", "guard-admin-1", models.UserRoleAdmin)
 
-	if code := guardLastAdmin("guard-a1"); code == nil {
-		t.Fatal("removing an admin was allowed while it was the only one")
+	if err := accounts.DeleteAccountByUUID("guard-a1"); !errors.Is(err, accounts.ErrLastAdmin) {
+		t.Fatalf("deleting the only admin: err = %v, want ErrLastAdmin", err)
+	}
+	if _, err := accounts.SetUserRole("guard-a1", models.UserRoleViewer); !errors.Is(err, accounts.ErrLastAdmin) {
+		t.Fatalf("demoting the only admin: err = %v, want ErrLastAdmin", err)
 	}
 
 	seedRoleUser(t, "guard-a2", "guard-admin-2", models.UserRoleAdmin)
-	if code := guardLastAdmin("guard-a1"); code != nil {
-		t.Fatalf("removing one of two admins was refused: %+v", code)
+	if err := accounts.DeleteAccountByUUID("guard-a1"); err != nil {
+		t.Fatalf("deleting one of two admins was refused: %v", err)
 	}
 }
 
-// A viewer is never the last admin, so account cleanup must not be blocked.
+// A viewer is never the last admin, so ordinary cleanup must not be blocked.
 func TestNonAdminIsNotGuarded(t *testing.T) {
-	seedRoleUser(t, "guard-v1", "guard-viewer", models.UserRoleViewer)
-	if code := guardLastAdmin("guard-v1"); code != nil {
-		t.Fatalf("removing a viewer was refused: %+v", code)
+	seedRoleUser(t, "guard-a1", "admin", models.UserRoleAdmin)
+	seedRoleUser(t, "guard-v1", "viewer", models.UserRoleViewer)
+	if err := accounts.DeleteAccountByUUID("guard-v1"); err != nil {
+		t.Fatalf("deleting a viewer was refused: %v", err)
 	}
 }
 
-func TestGuardReportsUnknownAccount(t *testing.T) {
-	if code := guardLastAdmin("guard-does-not-exist"); code == nil {
+// An unknown uuid is a bad request, not a silent success.
+func TestDeleteReportsUnknownAccount(t *testing.T) {
+	if err := accounts.DeleteAccountByUUID("guard-does-not-exist"); err == nil {
 		t.Fatal("an unknown uuid was accepted")
 	}
 }
 
 // A privilege change must not leave the old tier live in a cookie.
 func TestDemotionEndsSessions(t *testing.T) {
+	// A second admin, because demoting the only one is now refused outright —
+	// which is the behaviour TestLastAdminCannotBeRemoved pins.
+	seedRoleUser(t, "sess-other", "sess-other-admin", models.UserRoleAdmin)
 	seedRoleUser(t, "sess-u1", "sess-user", models.UserRoleAdmin)
 	db := dbcore.GetDBInstance()
 	if err := db.Create(&models.Session{
@@ -169,4 +183,37 @@ func TestEffectiveRoleMatchesPermissionLayer(t *testing.T) {
 			t.Errorf("EffectiveRole(%q) = %q, want %q", stored, got, want)
 		}
 	}
+}
+
+// A credential-shaped action must leave a trace: the panel's other privileged
+// operations (API keys, agent updates) are audited, and an account mutation that
+// silently changes who can administer the panel is the one an incident review
+// reaches for first.
+func TestAccountMutationsAreAudited(t *testing.T) {
+	seedRoleUser(t, "audit-admin", "audit-admin", models.UserRoleAdmin)
+	db := dbcore.GetDBInstance()
+
+	before := countAuditRows(db, "user: ")
+	auditUserChange(context.Background(), "set role %s -> %s on %s", "admin", "viewer", "audit-target")
+	if got := countAuditRows(db, "user: "); got != before+1 {
+		t.Fatalf("audit rows went %d -> %d, want one new row", before, got)
+	}
+
+	var entry models.Log
+	if err := db.Where("message LIKE ?", "user: set role %").Order("time desc").First(&entry).Error; err != nil {
+		t.Fatalf("audit row missing: %v", err)
+	}
+	if entry.MsgType != "warn" {
+		t.Fatalf("msg_type = %q, want warn", entry.MsgType)
+	}
+	if !strings.Contains(entry.Message, "admin -> viewer") {
+		t.Fatalf("audit message lost the transition: %q", entry.Message)
+	}
+	t.Cleanup(func() { db.Where("message LIKE ?", "user: %").Delete(&models.Log{}) })
+}
+
+func countAuditRows(db *gorm.DB, prefix string) int64 {
+	var n int64
+	_ = db.Model(&models.Log{}).Where("message LIKE ?", prefix+"%").Count(&n).Error
+	return n
 }
