@@ -78,3 +78,21 @@ func TestUserPrincipalWithoutRoleKeepsAdmin(t *testing.T) {
 		t.Fatalf("implicit=%v explicit=%v, want both admin", implicit.PrimaryRole(), explicit.PrimaryRole())
 	}
 }
+
+// `PrimaryRole` is what `IdentityMiddleware` writes into the legacy
+// `c.Set("role")` key, and several REST middlewares compare that string
+// directly (`/api/admin` among them). If it ever disagreed with the principal's
+// single role, a staff tier would silently lose its own routes.
+func TestPrimaryRoleMatchesTheSingleRole(t *testing.T) {
+	for _, role := range []string{RoleViewer, RoleOperator, RoleAdmin} {
+		p := NewUserPrincipalWithRole("u", role)
+		if got := p.PrimaryRole(); got != role {
+			t.Errorf("PrimaryRole() = %q for a %q principal", got, role)
+		}
+	}
+	// And the rank ordering the middleware and the tier table both rely on.
+	if !(levelOf(RoleViewer) < levelOf(RoleOperator) && levelOf(RoleOperator) < levelOf(RoleAdmin)) {
+		t.Fatalf("staff ranks are not ordered: viewer=%d operator=%d admin=%d",
+			levelOf(RoleViewer), levelOf(RoleOperator), levelOf(RoleAdmin))
+	}
+}
