@@ -66,7 +66,7 @@ func CreateSession(uuid string, expires int, userAgent, ip, login_method string)
 
 // GetSession 根据会话 ID 获取 UUID
 func GetSession(session string) (uuid string, err error) {
-	sessionRecord, err := loadSession(session)
+	sessionRecord, _, err := loadSession(session)
 	if err != nil {
 		return "", err
 	}
@@ -78,6 +78,37 @@ func GetSession(session string) (uuid string, err error) {
 	}
 
 	return sessionRecord.UUID, nil
+}
+
+// SessionPrincipal is one authenticated request's identity: the account and the
+// tier it holds right now.
+//
+// It exists so the request path can answer "who is this and what may they do"
+// without a second query. loadSession already JOINs `users` (so a deleted
+// account stops resolving immediately), and the role is one more column on that
+// same JOIN; fetching the account separately per request would be a new query on
+// every authenticated call for data the session lookup had already touched.
+type SessionPrincipal struct {
+	UUID string
+	Role string
+}
+
+// GetSessionPrincipal resolves a token to its account and effective role.
+func GetSessionPrincipal(session string) (SessionPrincipal, error) {
+	record, role, err := loadSession(session)
+	if err != nil {
+		return SessionPrincipal{}, err
+	}
+	if time.Now().UTC().After(record.Expires) {
+		_ = DeleteSession(session)
+		return SessionPrincipal{}, errors.New("session expired")
+	}
+	return SessionPrincipal{
+		UUID: record.UUID,
+		// An empty role means the row predates roles and could do everything;
+		// EffectiveRole is the single place that decides so.
+		Role: models.User{Role: role}.EffectiveRole(),
+	}, nil
 }
 
 func GetUserBySession(session string) (models.User, error) {

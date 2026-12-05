@@ -27,7 +27,11 @@ const (
 
 type cachedSession struct {
 	record models.Session
-	until  time.Time
+	// userRole carries `users.role` from the same JOIN that resolves the session,
+	// so the request path gets the tier without a second query. Cached with the
+	// record for the same reason: it belongs to the row the JOIN returned.
+	userRole string
+	until    time.Time
 	// valid 区分「查到了这个会话」与「查过、没有」：负缓存要能返回
 	// gorm.ErrRecordNotFound，而不是一个零值 Session 加 nil error。
 	valid bool
@@ -43,7 +47,7 @@ var sessionActivity = struct {
 	times map[string]time.Time
 }{times: make(map[string]time.Time)}
 
-func loadSession(token string) (models.Session, error) {
+func loadSession(token string) (models.Session, string, error) {
 	db := dbcore.GetDBInstance()
 
 	now := time.Now()
@@ -63,20 +67,32 @@ func loadSession(token string) (models.Session, error) {
 		sessionCache.userRevision = userRevision
 	}
 	if entry, ok := sessionCache.entries[token]; ok && now.Before(entry.until) {
-		record, valid := entry.record, entry.valid
+		record, role, valid := entry.record, entry.userRole, entry.valid
 		sessionCache.Unlock()
 		if valid {
-			return record, nil
+			return record, role, nil
 		}
-		return models.Session{}, gorm.ErrRecordNotFound
+		return models.Session{}, "", gorm.ErrRecordNotFound
 	}
 	sessionCache.Unlock()
 
 	// 查询在锁外进行。以前这条 JOIN 是在那把全局锁里跑的，而 token 完全由调用方
 	// 控制（任意 session_token cookie，见 web/api/principal.go），于是一串伪造或
 	// 过期的 cookie 会让每条请求都查一次库，并且把所有其它会话查找串行化在它后面。
-	var record models.Session
-	err := db.Select("sessions.*").Joins("JOIN users ON users.uuid = sessions.uuid").Where("sessions.session = ?", token).First(&record).Error
+	// `users.role` rides along on the JOIN the lookup already performs; a separate
+	// SELECT to read it would be a second query on every authenticated request.
+	// `First` (not `Scan`) so this stays on the normal Query path, where the
+	// query-count assertions and DBStats already look.
+	var joined struct {
+		models.Session
+		UserRole string `gorm:"column:user_role"`
+	}
+	err := db.Model(&models.Session{}).
+		Select("sessions.*, users.role AS user_role").
+		Joins("JOIN users ON users.uuid = sessions.uuid").
+		Where("sessions.session = ?", token).
+		First(&joined).Error
+	record, userRole := joined.Session, joined.UserRole
 
 	sessionCache.Lock()
 	defer sessionCache.Unlock()
@@ -88,14 +104,14 @@ func loadSession(token string) (models.Session, error) {
 	pruneSessionCacheLocked(now)
 	switch {
 	case err == nil:
-		sessionCache.entries[token] = cachedSession{record: record, until: now.Add(30 * time.Second), valid: true}
+		sessionCache.entries[token] = cachedSession{record: record, userRole: userRole, until: now.Add(30 * time.Second), valid: true}
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		// 负缓存。「没有这个会话」和「有这个会话」一样值得记住：没有它，洪泛伪造
 		// cookie 的每一条请求都会落到数据库上。TTL 比正缓存短，这样一条刚刚建好的
 		// 会话不会被一个陈旧的否定答案挡住。
 		sessionCache.entries[token] = cachedSession{until: now.Add(sessionNegativeCacheTTL)}
 	}
-	return record, err
+	return record, userRole, err
 }
 
 // forgetSession drops one cached session so a revocation takes effect immediately.

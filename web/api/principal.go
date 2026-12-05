@@ -37,15 +37,11 @@ func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
 	// invalid, revoked or less privileged. Agent bearer compatibility stays below.
 	// 2. Session(登录用户)
 	//
-	// 角色从账号行读取，不再假定 admin：GetUserBySession 命中 session 缓存后
-	// 才查库，所以这条多读的是一行已经要读的用户记录，而不是每个请求多一次查询。
+	// 角色来自会话查找已经做过的那个 JOIN(`users.role`),所以这条比原来不多查一次库:
+	// 早先的版本先 GetSession 再 GetUserByUUID,是每个已认证请求两次 SELECT。
 	if session, err := c.Cookie("session_token"); authorization == "" && err == nil && session != "" {
-		if uuid, err := accounts.GetSession(session); err == nil && uuid != "" {
-			role := rpc.RoleAdmin
-			if user, err := accounts.GetUserByUUID(uuid); err == nil {
-				role = user.EffectiveRole()
-			}
-			return rpc.NewUserPrincipalWithRole(uuid, role)
+		if principal, err := accounts.GetSessionPrincipal(session); err == nil && principal.UUID != "" {
+			return rpc.NewUserPrincipalWithRole(principal.UUID, principal.Role)
 		}
 	}
 
