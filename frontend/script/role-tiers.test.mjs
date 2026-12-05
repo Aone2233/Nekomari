@@ -203,12 +203,21 @@ const GATED_CONTROLS = [
   ["DeleteButton", "src/pages/admin/nodeTable/NodeActions.tsx", "removeClient"],
   ["RotateTokenButton", "src/pages/admin/nodeTable/NodeActions.tsx", "rotateClientToken"],
   ["AutoDiscoverySection", "src/pages/admin/autoDiscovery/Header.tsx", "addClient"],
+  // Selection feeds the bulk editor, whose own methods are operator-level.
+  ["RowSelectCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
+  ["SelectAllCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
 ];
 
 /** Radix/React primitives that appear inside any block and own no RPC call. */
+//
+// Radix/React primitives are the *inside* of a gated control, not a control with
+// an identity of its own: `NodeSelection` is the thing that has a tier, and it
+// wraps a `Checkbox`. So primitives are skipped here and the gated control around
+// them is what must appear in GATED_CONTROLS.
 const UI_PRIMITIVES = new Set([
   "Button", "Dialog", "Flex", "Text", "TextField", "Plus", "Suspense", "IconButton",
-  "Badge", "Table", "Select", "Link", "TextArea", "Checkbox", "Tooltip", "IconButton",
+  "Badge", "Table", "Select", "Link", "TextArea", "Checkbox", "Tooltip", "TableHead",
+  "TableCell", "TableRow", "TableHeader", "label",
 ]);
 
 test('every control wrapped in RequireRole is listed in GATED_CONTROLS', () => {

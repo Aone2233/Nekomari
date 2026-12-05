@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Checkbox, Flex, IconButton, Text } from "@radix-ui/themes";
+import { Flex, IconButton, Text } from "@radix-ui/themes";
+import { RequireRole } from "@/components/admin/RequireRole";
+import { RowSelectCheckbox, SelectAllCheckbox } from "./NodeSelection";
 import { Copy, MenuIcon } from "lucide-react";
 import {
   DndContext,
@@ -90,10 +92,15 @@ const SortableRow = ({
         </div>
       </TableCell>
       <TableCell>
-        <Checkbox
-          checked={selectedNodes.includes(node.uuid)}
-          onCheckedChange={(checked) => handleSelectNode(node.uuid, !!checked)}
-        />
+        {/* Selection exists to feed the bulk editor, which is operator-level.
+            A viewer who could tick a box would only reach a page that refuses
+            them, so the column renders empty for them. */}
+        <RequireRole minRole="operator">
+          <RowSelectCheckbox
+            checked={selectedNodes.includes(node.uuid)}
+            onCheckedChange={(checked) => handleSelectNode(node.uuid, checked)}
+          />
+        </RequireRole>
       </TableCell>
       <TableCell>
         <DetailView node={node} />
@@ -306,14 +313,15 @@ export const NodeTable = ({
             <TableRow>
               <TableHead></TableHead>
               <TableHead>
-                <Checkbox
-                  data-testid="select-all"
-                  checked={
-                    selectedNodes.length === localNodes.length &&
-                    localNodes.length > 0
-                  }
-                  onCheckedChange={handleSelectAll}
-                />
+                <RequireRole minRole="operator">
+                  <SelectAllCheckbox
+                    checked={
+                      selectedNodes.length === localNodes.length &&
+                      localNodes.length > 0
+                    }
+                    onCheckedChange={handleSelectAll}
+                  />
+                </RequireRole>
               </TableHead>
               <TableHead>{t("admin.nodeTable.name")}</TableHead>
               <TableHead>{t("admin.nodeDetail.ipAddress")}</TableHead>
