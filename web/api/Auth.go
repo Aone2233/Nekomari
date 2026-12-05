@@ -24,9 +24,11 @@ import (
 )
 
 const (
-	RoleAdmin  = "admin"
-	RoleClient = "client"
-	RoleGuest  = "guest"
+	RoleAdmin    = "admin"
+	RoleOperator = "operator"
+	RoleViewer   = "viewer"
+	RoleClient   = "client"
+	RoleGuest    = "guest"
 )
 
 // IdentityMiddleware 统一身份识别中间件，在路由栈最外层运行。
@@ -65,6 +67,54 @@ func IdentityMiddleware() gin.HandlerFunc {
 }
 
 // RequireRole 声明式权限校验中间件，仅允许指定角色通过。
+// RequireStaffTier lets any staff role enter a route group, leaving the decision
+// to each endpoint's own method-level rule.
+//
+// A group-level check can only see the role, not which method the route binds
+// to, so widening `/api/admin` to the staff tiers must not happen on its own: the
+// routes under it include plain handlers (theme install, backup download, 2FA,
+// GeoIP refresh) whose only gate is this middleware. `staffRoutes` is therefore
+// an allowlist of the routes that a non-admin staff tier may reach, keyed by verb
+// and Gin's route pattern; anything unlisted keeps the old admin-only answer.
+func RequireStaffTier() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role := GetRole(c)
+		if role == RoleAdmin {
+			c.Next()
+			return
+		}
+		if role != RoleOperator && role != RoleViewer {
+			RespondError(c, http.StatusUnauthorized, "Unauthorized.")
+			c.Abort()
+			return
+		}
+		if !staffRouteAllowed(role, c.Request.Method, c.FullPath()) {
+			RespondError(c, http.StatusForbidden, "This route requires an administrator session.")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// staffRoutes maps a route to the lowest tier that may use it. It exists for the
+// REST routes that a viewer or operator legitimately needs — the node list and a
+// node's detail are what the panel shows them — and every entry mirrors the
+// method tier in `web/rpc/jsonrpc/admin.tiers.go`.
+var staffRoutes = map[string]string{
+	"GET /api/admin/client/list":  "viewer",
+	"GET /api/admin/client/:uuid": "viewer",
+}
+
+func staffRouteAllowed(role, verb, route string) bool {
+	min, ok := staffRoutes[verb+" "+route]
+	if !ok {
+		return false
+	}
+	rank := map[string]int{RoleViewer: 1, RoleOperator: 2, RoleAdmin: 3}
+	return rank[role] >= rank[min]
+}
+
 func RequireRole(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		current := GetRole(c)

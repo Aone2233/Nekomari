@@ -92,7 +92,11 @@ func registerAgentRoutes(r *gin.Engine) {
 
 // registerAdminRoutes 管理员路由。除二进制/流类外全部经 Bind 绑定到 admin: 命名空间方法。
 func registerAdminRoutes(r *gin.Engine) {
-	g := r.Group("/api/admin", api.RequireRole(api.RoleAdmin))
+	// Staff tiers may enter only the routes on `api.staffRoutes`; everything else
+	// under /api/admin stays admin-only. Widening the whole group would have
+	// opened theme install, backup download, 2FA and GeoIP refresh to a viewer,
+	// because those are plain handlers whose only gate is this middleware.
+	g := r.Group("/api/admin", api.RequireStaffTier())
 	admin.RegisterPprofRoutes(g)
 	keys := g.Group("/api-keys", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
