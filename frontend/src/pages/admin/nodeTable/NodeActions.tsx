@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Button, IconButton } from "@radix-ui/themes";
+import { RequireRole } from "@/components/admin/RequireRole";
 import { Link } from "react-router-dom";
 import { Terminal } from "lucide-react";
 import type { NodeDetail } from "@/contexts/NodeDetailsContext";
@@ -21,6 +22,8 @@ export const ActionButtons = ({
       <Button asChild size="1" variant="soft">
         <Link to={`/admin/servers/${encodeURIComponent(node.uuid)}/charts`}>{t("chart.historyExport")}</Link>
       </Button>
+      {/* Generating an install command only reads the panel's own settings and
+          mints nothing, so every tier may open it. */}
       <GenerateCommandButton
         node={node}
         settings={settings}
@@ -34,10 +37,15 @@ export const ActionButtons = ({
       >
         <Terminal size="18" />
       </IconButton>
-      <EditButton node={node} />
-      <RotateTokenButton node={node} />
-      <BillingButton node={node} />
-      <DeleteButton node={node} />
+      <RequireRole minRole="operator">
+        <EditButton node={node} />
+        <BillingButton node={node} />
+        <DeleteButton node={node} />
+      </RequireRole>
+      {/* Token rotation is admin-only: it mints a credential. */}
+      <RequireRole minRole="admin">
+        <RotateTokenButton node={node} />
+      </RequireRole>
     </div>
   );
 };

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 /**
@@ -18,6 +20,9 @@ import test from 'node:test';
  * languages cannot share a value.
  */
 
+// fileURLToPath, not `.pathname`: on Windows the latter is `/D:/a/...` and
+// path.join turns it into `D:\D:\a\...` (this bit the licence test too).
+const root = fileURLToPath(new URL('../', import.meta.url));
 const source = (relative) => readFileSync(new URL('../' + relative, import.meta.url), 'utf8');
 
 /** Method names the server pins at a given tier, from admin.tiers.go. */
@@ -170,4 +175,94 @@ test('the account-management page is admin-only in the menu', () => {
   const entry = menuTiers().find((candidate) => candidate.path === '/admin/users');
   assert.ok(entry, '/admin/users is missing from the menu');
   assert.equal(entry.role, 'admin');
+});
+
+/**
+ * Control-level gating.
+ *
+ * A page can be reachable by a viewer while individual controls on it are not:
+ * `/admin/servers` is viewer-visible, but its edit and delete buttons call
+ * operator methods. The menu filter cannot express that, so those buttons are
+ * wrapped in `<RequireRole minRole="...">`.
+ *
+ * Reading the rendered block is not enough — the button component it wraps calls
+ * the server from a handler defined outside that block (`DeleteButton`'s
+ * `handleDelete` is above its `<Dialog>`), so a text scan of the block finds
+ * nothing and passes vacuously. Instead each gated control names itself, and this
+ * table says which server method it ends up calling; the test checks that the
+ * declared tier satisfies that method's tier on the server.
+ *
+ * Adding a gated control without a row here fails the test, which is the point:
+ * the alternative is a table that silently stops covering new code.
+ */
+const GATED_CONTROLS = [
+  // control, file that renders it, method the control calls
+  // Rendered by NodeActions, defined in NodeDialogs/RotateTokenButton.
+  ["EditButton", "src/pages/admin/nodeTable/NodeActions.tsx", "editClient"],
+  ["BillingButton", "src/pages/admin/nodeTable/NodeActions.tsx", "editClient"],
+  ["DeleteButton", "src/pages/admin/nodeTable/NodeActions.tsx", "removeClient"],
+  ["RotateTokenButton", "src/pages/admin/nodeTable/NodeActions.tsx", "rotateClientToken"],
+  ["AutoDiscoverySection", "src/pages/admin/autoDiscovery/Header.tsx", "addClient"],
+];
+
+/** Radix/React primitives that appear inside any block and own no RPC call. */
+const UI_PRIMITIVES = new Set([
+  "Button", "Dialog", "Flex", "Text", "TextField", "Plus", "Suspense", "IconButton",
+  "Badge", "Table", "Select", "Link", "TextArea", "Checkbox", "Tooltip", "IconButton",
+]);
+
+test('every control wrapped in RequireRole is listed in GATED_CONTROLS', () => {
+  const wrapped = new Set();
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        if (entry !== "node_modules") walk(full);
+        continue;
+      }
+      if (!/\.tsx$/.test(entry)) continue;
+      const text = readFileSync(full, "utf8");
+      for (const block of text.matchAll(/<RequireRole\s+minRole="[^"]+"\s*>([\s\S]*?)<\/RequireRole>/g)) {
+        for (const component of block[1].matchAll(/<([A-Z][A-Za-z0-9]+)/g)) {
+          // Layout primitives are not controls; a gated control is a component
+          // that ends up calling the server.
+          if (!UI_PRIMITIVES.has(component[1])) wrapped.add(component[1]);
+        }
+      }
+    }
+  };
+  walk(path.join(root, "src"));
+
+  const declared = new Set(GATED_CONTROLS.map(([control]) => control));
+  const undeclared = [...wrapped].filter((control) => !declared.has(control)).sort();
+  assert.deepEqual(
+    undeclared,
+    [],
+    "these controls are gated but missing from GATED_CONTROLS, so nothing checks their tier: " +
+      undeclared.join(", "),
+  );
+});
+
+test('a role-gated control is never weaker than the method behind it', () => {
+  const problems = [];
+  for (const [control, file, method] of GATED_CONTROLS) {
+    const required = TIERS.admin.has(method)
+      ? "admin"
+      : TIERS.operator.has(method)
+        ? "operator"
+        : "viewer";
+    const text = readFileSync(path.join(root, file), "utf8");
+    // The tier the control is actually wrapped with, from any RequireRole block
+    // that renders it.
+    const blocks = [...text.matchAll(/<RequireRole\s+minRole="([^"]+)"\s*>([\s\S]*?)<\/RequireRole>/g)]
+      .filter((block) => block[2].includes(control));
+    assert.ok(blocks.length > 0, `${control} is in GATED_CONTROLS but not wrapped in ${file}`);
+    for (const block of blocks) {
+      if (RANK[block[1]] < RANK[required]) {
+        problems.push(`${file}: ${control} is gated at ${block[1]} but calls ${method}, which needs ${required}`);
+      }
+    }
+  }
+  assert.ok(GATED_CONTROLS.length > 0, "GATED_CONTROLS is empty");
+  assert.deepEqual(problems, [], problems.join("\n"));
 });

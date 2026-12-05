@@ -1,6 +1,7 @@
 import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Dialog, Flex, Text, TextField } from "@radix-ui/themes";
+import { RequireRole } from "@/components/admin/RequireRole";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useNodeDetails } from "@/contexts/NodeDetailsContext";
@@ -69,6 +70,9 @@ export const Header = ({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
         />
+        {/* Creating a node is admin:addClient, which is an operator-tier method,
+            so a viewer must not see the button at all. */}
+        <RequireRole minRole="operator">
         <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
           <Dialog.Trigger>
             <Button onClick={() => setDialogOpen(true)}>
@@ -95,6 +99,7 @@ export const Header = ({
             </Suspense>
           </Dialog.Content>
         </Dialog.Root>
+        </RequireRole>
       </Flex>
     </Flex>
   );
