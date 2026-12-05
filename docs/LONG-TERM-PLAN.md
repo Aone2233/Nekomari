@@ -193,6 +193,24 @@ a passing gate. The largest single chunks are
 `chunk-encoding-indexes` (189 KB). A size fix has to start from what the entry
 actually imports; see [`OPEN-WORK.md`](./OPEN-WORK.md) for the open list.
 
+**What the entry is made of (2026-12-05).** The public entry gzips to 180,181 B
+and is 81 % third-party code; the routes are already fully lazy (52 `lazy()` /
+`import()` sites in `src/routes.ts`), so there is no page left to defer. Inside
+the entry: `react-dom` 114 KB, the static `en.json` 30.8 KB, `react-router`
+20.7 KB, `i18next` 18.7 KB, `sonner` 14.5 KB, `@radix-ui/themes` 7.6 KB.
+
+Three candidate fixes were measured and all three were closed rather than half-
+applied; each is recorded with its numbers in
+[`REJECTED.md`](./REJECTED.md#frontend-payload-budget). In short: making `en`
+lazy does reach the target (176 KB → 147 KB) but costs the no-flash first frame
+and the contract in `script/i18n-lazy.test.mjs`; `sonner` cannot leave the entry
+while `src/lib/api.ts` imports `toast` statically for 269 call sites; and the
+`react-router` development-vs-production build switch is worth 6 bytes. **So the
+160 KB target is not reachable from the current architecture without giving up
+behaviour the panel already promises** — either the target moves, or the next
+attempt has to start at `react-dom`/`i18next`, which are core framework and not
+deferable. Recording this is cheaper than someone re-measuring it next quarter.
+
 ## Previous Delivery Checkpoint (2026-11-04, CSV gate)
 
 **Release gate at that time:** v1.7.28/`545d3ac` was published at 05:44 UTC but
