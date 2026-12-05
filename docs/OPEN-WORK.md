@@ -519,11 +519,14 @@ ICMP tasks 17/18/19 (observed at 11:01 UTC); this was a probe permission
 failure, not an actual network-loss measurement. The later system/root handover
 and its observed successful samples are recorded above.
 
-**Current phase, updated 2026-11-05:** OC424 runs `v1.7.29/94e1973`.
-`v1.7.28` was published but skipped for deployment; its CSV correctness
-fixes were released in v1.7.29. OC424 checks pass 9/9 and fresh MAC-WAN
-pre/post encrypted backups pass isolated restore drills. The owner still needs
-to verify chart and history-bucket CSV downloads in the signed-in UI.
+**Phase as of 2026-11-05 (historical — superseded):** OC424 ran
+`v1.7.29/94e1973` at that time. `v1.7.28` was published but skipped for
+deployment; its CSV correctness fixes were released in v1.7.29. OC424 checks
+passed 9/9 and fresh MAC-WAN pre/post encrypted backups passed isolated restore
+drills. The owner still needed to verify chart and history-bucket CSV downloads
+in the signed-in UI — that gate closed 2026-11-26 and the current production
+state is the v1.8.13 entry at the top of this file. The release list below is
+kept as the record of what was planned then, not as the current queue.
 The next bounded releases and operational gates, in order:
 
 1. **v1.7.24 SLA window coverage — done (2026-11-03).** `window_coverage`,

@@ -73,17 +73,24 @@ release ships the server and the agent for `linux/amd64`, `linux/arm64` and
 
 ```bash
 ./nekomari-linux-amd64 server          # open http://localhost:25774 to install
-./manual-komari-agent-linux-amd64 -e https://your-panel -t <token>
+./komari-agent-linux-amd64 -e https://your-panel -t <token>
 ```
 
-The v1.7.30, v1.8.0 and planned v1.8.1 releases name Agent assets
-`manual-komari-agent-*`: verify the release checksums and explicitly install the
-binary after reviewing the node. The Agent self-updater searches for
-`komari-agent-*` and will not automatically install these manual assets. GitHub
-Latest remains on the previous installer release. For v1.8.1, Docker moving
-tags remain unchanged; use the versioned panel image after publication. Deploy
-the new panel before a new Agent so unknown probe results are not read as loss
-by an old panel. See [docs/RELEASING.md](./docs/RELEASING.md).
+Agent asset names changed after v1.8.1. `v1.7.30`, `v1.8.0` and `v1.8.1`
+published them as `manual-komari-agent-*`; **v1.8.2 through v1.8.13 publish
+`komari-agent-*`**, which is what the command above installs. Use the name the
+release you downloaded actually contains — the older spelling is absent from
+the newer releases and vice versa. The Agent self-updater searches for
+`komari-agent-*`, so it can update a node installed by the command above but
+cannot update one installed from a `manual-` prefixed release; those still
+require an explicit install. Releases from v1.8.2 onward are published as
+prereleases and do not move GitHub Latest (still `v1.8.2`) or either Docker
+moving tag, so pick the versioned panel image. Deploy the new panel before a
+new Agent so unknown probe results are not read as loss by an old panel. Every
+tag from v1.8.2 onward must also be added to the allowlist in
+`.github/workflows/release.yml` before it can be published; a tag that is not
+listed fails the release job instead of producing assets. See
+[docs/RELEASING.md](./docs/RELEASING.md).
 
 ### Docker
 
