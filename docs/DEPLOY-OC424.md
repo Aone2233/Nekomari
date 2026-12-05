@@ -3,9 +3,1093 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.13 panel cutover (2026-12-01, UTC)
+
+The operator confirmed DAL01 had been sold and removed. Both its old registration
+ID and its name were absent from the live roster; no connection to the retired
+host was attempted. At 11:43 the new baseline was 20 registrations, 14 probe
+definitions, zero rollout targets, and 16/3/1 Agents on v1.8.7/v1.8.11/v1.8.12.
+All four five-minute telemetry checks passed for 20/20. The scoped API and an
+independent database read agreed on 20 recent basic-info writes before cutover.
+The 05:57 container start was stable throughout preflight; its cause is unknown.
+
+MAC-WAN restored the **same** 11:44:31 encrypted backup with each digest-pinned
+image, v1.8.11 and v1.8.13, with networking disabled. After confirming all six
+live SQLite descriptors still matched their named files, OC424 stopped the old
+panel gracefully and replaced only the Compose image. The new container started
+at **11:48:52** on the [released v1.8.13 image](./RELEASING.md#cut-a-release),
+reported `b5cd5f4`, and matched the attested arm64 binary. The local Agent PID
+did not change. The prior Compose file is retained for image-only rollback;
+neither database was replaced.
+
+At 11:51 the new panel passed **9/9** checks with zero restarts. All 20 nodes
+produced fresh CPU, memory, ping latency and loss **after** health was established;
+TW's pinned task 32 reported both latency and loss. The main database passed
+`integrity_check`; the six descriptors, roster, credentials, Agent versions,
+probe definitions and empty targets matched the pre-cut checks. The full scans
+counted 13,144 tasks and 156,415 results. Eight post-start basic-info writes
+matched between the scoped API and independent reader, down to the nanosecond.
+MAC-WAN restored the new 11:52:23 encrypted backup with v1.8.13 in isolation.
+GitHub Latest and the moving image aliases were not promoted.
+
+### Public login timing
+
+Three cold guest visits from one browser location reached the visible login form
+in 1.57–2.04 s via `/`; three direct `/admin` visits took 1.88–1.91 s. No protected
+request, socket, 401 or browser exception occurred. The three real private-home
+302s and all twelve bootstrap API responses were uncached and carried the new
+application timing. On the slowest observed `/api/me` request, the browser waited
+566.4 ms for the response and the panel reported 0.072 ms to start it. This
+distinguishes those parts of *that request*; it does not localize the remaining
+time or explain the previous 10.57 s first open. These were guest visits, not
+measurements of signed-in startup. No latency improvement is claimed.
+
+### MegaBox Agent canary (v1.8.12)
+
+MegaBox, unlike the panel host's Agent, has an active IPv4/TCP pinned task
+(33) exercising the v1.8.12 writer fix. The management route, current Agent
+credential, CPU count and running kernel independently matched the expected
+registration. Both old and candidate amd64 binaries matched their signed tags.
+A basic-info upload received HTTP 502 at 11:48:57, during the panel restart.
+Fresh telemetry alone was not enough to start: the next ten-minute basic-info
+upload had to reach both the scoped API and the independent database reader.
+
+The first **single-node** attempt at 12:01 rolled back. The service check
+included systemd's rendered `ExecStart`, which contains the process PID and
+exit state, in a configuration hash. It therefore rejected a normal restart,
+including the rollback restart. An independent check found v1.8.7 active
+again, with the original executable digest, file capabilities and registration.
+The retry compares unit and drop-in contents, effective policy and actual
+process arguments separately from the PID, which is expected to change.
+
+The retry started at 12:05:58. Both the scoped API and an independent database
+read saw MegaBox on v1.8.12 with the same post-swap basic-info timestamp. In
+**12:06:24–12:08:11** and **12:08:29–12:10:05**, all 20 registrations produced
+new CPU, memory, latency and loss samples. MegaBox task 33 recorded both pinned
+metrics at 12:07:02 and 12:09:02; TW task 32 also produced both in each window.
+At 12:11 the host acknowledged acceptance with the same new PID, attested
+binary, `cap_net_raw=ep`, disabled periodic updater and private rollback copy.
+The panel container did not restart. Only MegaBox advanced: 15 Agents on
+v1.8.7, three on v1.8.11 and two on v1.8.12. All 14 probe definitions were
+unchanged and no update target was set.
+
+### Lightlayer SJ1 Agent canary (v1.8.12)
+
+Before changing SJ1, the pinned management route reached the enabled systemd
+service, its running executable matched the signed v1.8.7 amd64 release, and
+its private credential matched exactly one live registration. CPU count and
+kernel agreed with that row. The scoped API and independent database reader
+agreed on a recent basic-info write. Task 33 was assigned to SJ1 and had fresh
+IPv4/TCP latency and loss; all 20 nodes were reporting all four fleet metrics.
+
+Only SJ1 restarted, at 13:10 UTC, with a host-local rollback guard. Its prior
+executable was retained and verified before the swap. Both signed binaries
+were checked against their release workflow and tag. SJ1's original executable
+had **no file capabilities**, unlike MegaBox's; the swap preserved that state,
+ownership, mode, unit configuration, arguments and disabled automatic updates.
+The scoped API and independent reader agreed on SJ1's v1.8.12 registration
+and its post-swap basic-info timestamp.
+
+| Independent window (UTC) | Nodes with new CPU, memory, latency and loss | SJ1 task 33 (latency and loss) |
+|---|---|---|
+| 13:11:01–13:12:13 | 20/20 for each metric | 13:11:02 |
+| 13:12:29–13:14:06 | 20/20 for each metric | 13:13:02 |
+
+MegaBox task 33 and TW task 32 also produced both pinned metrics in each
+window. At 13:15 SJ1 acknowledged acceptance with the same new PID and the
+verified rollback copy still present. The panel stayed on the same v1.8.13
+container; main database integrity, all six live SQLite files, registration
+identities and all 14 probe definitions passed the closing check. Fleet versions
+were 14 on v1.8.7, three on v1.8.11 and three on v1.8.12, with zero targets.
+A subsequent scoped API read returned a network error; the repeat agreed with
+the independent database reader and all four metrics were still fresh for 20/20.
+The error did not establish a cause or trigger another restart.
+
+### v1.8.12 fleet rollout and roster reconciliation
+
+On December 1, AKKO Frankfurt (15:19), HK04 (15:31), BERO (15:39) and the
+ATT residential server (15:57) each passed two disjoint post-restart 20/20
+telemetry windows. ATT's first transaction actually restored v1.8.7: two good
+windows did not substitute for the final host acknowledgement. Its running
+digest, configuration and rollback copy were verified before retry; the retry
+published the PID acknowledgement atomically. The exact failing predicate in
+the first host check was not isolated. No other Agent was advanced on that basis.
+
+Po0's 15:59 attempt did not pass: MAC Server stopped reporting all four metrics
+in the observation window. On December 2 the host transaction log confirmed
+rollback; Po0 was active on the original signed v1.8.7 executable, and the
+only difference from its pre-swap service fingerprint was the expected new PID.
+MAC Server had resumed reporting. No panel restart or database restore was
+performed to clear the hold.
+
+Before the retry, a read-only check established why the old gate no longer
+matched. KRKT registered on v1.8.7 at 16:17 on December 1. Removing only that
+row and its memberships in the two default tasks (1 and 3) **in memory** exactly
+reproduced the previous configuration fingerprint. No stored rows were removed
+or rewritten. The same digest-pinned v1.8.13 container started again at 16:27;
+Docker recorded a manual stop, but the caller was not established. This was
+not the host boot. All six live SQLite descriptors matched their named files
+and the main database passed `integrity_check`. At 01:09 on December 2, 21/21
+registrations had fresh CPU, memory, latency and loss; the scoped API and an
+independent database reader agreed on all 21 versions and recent basic-info
+timestamps. The new baseline was seven Agents on v1.8.12, three on v1.8.11 and
+eleven on v1.8.7, with 14 probe definitions and no pending targets. DAL01 was
+still absent. Subsequent windows must use 21, not yesterday's 20.
+
+The following Agents passed with their previous signed executables retained.
+Each window contained new CPU, memory, latency and
+loss for **21/21**, plus both latency and loss for the pinned probes and the
+target's previously active tasks. Times below are UTC on December 2.
+
+| Agent | First window | Second window | Host acknowledgement |
+|---|---|---|---|
+| Po0 | 01:15:57–01:17:09 | 01:17:25–01:19:01 | 01:20:06 |
+| RFC | 01:22:21–01:24:08 | 01:24:26–01:26:01 | 01:27:15 |
+| Mkcloud IPLC | 01:29:15–01:31:02 | 01:31:19–01:33:05 | 01:34:11 |
+| GreenCloud-9950X | 01:36:27–01:38:02 | 01:38:20–01:42:03 | 01:43:14 |
+| PPF LIFT S3+ (retry) | 02:21:18–02:23:05 | 02:23:23–02:25:10 | 02:26:22 |
+| ATT Austin | 02:28:48–02:30:11 | 02:30:30–02:32:06 | 02:33:24 |
+| SB01 | 02:35:49–02:37:01 | 02:37:21–02:39:07 | 02:40:27 |
+| QWRT | 02:42:28–02:44:03 | 02:44:20–02:46:07 | 02:47:10 |
+| GLBB | 02:49:36–02:52:10 | 02:52:28–02:54:04 | 02:55:21 |
+| JPSB2 | 02:57:45–02:59:09 | 02:59:27–03:01:03 | 03:02:22 |
+| OC424 (Agent only) | 03:03:25–03:05:01 | 03:05:13–03:06:02 | 03:06:39 |
+| KRKT | 03:09:12–03:11:11 | 03:11:31–03:13:06 | 03:14:29 |
+| MAC Server | 03:16:40–03:18:04 | 03:18:20–03:20:08 | 03:21:15 |
+
+PPF first reported the new version, but Windows-WAN stopped contributing
+fresh samples to all four fleet metrics. Its basic-info updates continued;
+its running task and open connection were not evidence of fresh metrics.
+PPF rolled back. Its running signed v1.8.11 executable, service fingerprint,
+retained rollback copy and API/database version were verified independently.
+Windows-WAN resumed all four metrics under its original PID and signed
+v1.8.7 binary by 02:02. A same-version restart request was not confirmed to
+have executed. Neither observation establishes why reporting paused.
+
+Windows-WAN did **not** upgrade. The first transfer timed out before the
+candidate arrived; the pinned SFTP retry delivered the full release file
+and its digest matched. The temporary SYSTEM rollback task then exited before
+creating the previous-binary copy or a swap marker. A read-only check under
+that principal found effective PowerShell policy `Restricted`, unlike the
+interactive operator's `RemoteSigned`; the staged script parsed successfully.
+The failed verification task was removed after rechecking the original PID,
+executable and task fingerprint. No policy or production task was changed.
+
+At 03:22 the scoped API and an independent SQLite reader agreed on versions
+and fresh basic-info timestamps for all 21 registrations: **20 on v1.8.12,
+Windows-WAN on v1.8.7**. All 21 had fresh CPU, memory, latency and loss. The
+14 probe definitions and registration fingerprint matched the reconciled
+baseline; no rollout or pending-clear target was set. The same pinned v1.8.13
+panel, container start time and six live SQLite files were verified. The main
+database passed `integrity_check`; `deploy/panel-upgrade-check.sh` passed
+9/9 on the origin (no skips). GitHub Latest remained v1.8.2; no release
+pointer or Docker alias was promoted.
+
+## v1.8.13 panel preflight stopped before cutover (2026-12-01, UTC)
+
+At 10:17 the production container still used the pinned v1.8.11 image and
+reported `cad5014`, healthy, zero Docker restarts. Its ID matched the last
+acceptance but its start time did not: the host booted at 12:50:47 on November
+30, and the container started again at 05:57:32 on December 1. The latter
+start cannot be attributed to that host boot; its caller was not established.
+All six SQLite descriptors matched their named files, link count one. The
+live main database passed `integrity_check`. No database was restored.
+
+The total of 21 registrations masked one departure and one new v1.8.11
+registration since the November 30 shutdown snapshot. Tasks 6 and 7 were
+absent; eight other probe definitions differed. The 14 live tasks, zero
+rollout targets and current registration data were left unchanged, not
+replaced by the earlier 16-task baseline. The scoped panel API and independent
+database read agreed on the 17/3/1 split (v1.8.7/v1.8.11/v1.8.12).
+The current table scan counted 13,087 tasks and 155,453 results compared with
+12,788 and 162,199 at the previous maintenance snapshot. Neither integrity
+success nor these counts establish why rows disappeared; none were reinserted.
+
+Only **20/21** registrations supplied CPU, memory, latency and loss within
+five minutes. DAL01 was also missing from each longer window up to an hour.
+Its last basic-info timestamp was 08:30:24.851271287 in both API and database;
+CPU/memory ended at 08:30:40 and latency/loss at 08:30:34. It was still
+registered on v1.8.7 with two assigned probes. TW still had fresh IPv4/TCP
+task-32 samples. The read-only SSH attempt using MAC-WAN's explicit, pinned
+DAL01 alias returned `connection closed`; this does not establish the state
+of DAL01's service or the reason it stopped reporting. No panel switch,
+Agent restart, re-enrollment, or change to the assignment or freshness gate
+was attempted. The [release evidence](./RELEASING.md#cut-a-release) is separate.
+
+## Main database reconciliation (2026-11-30, UTC)
+
+The operator chose the table contents at clean shutdown as authoritative. A
+brief freeze made a consistent rehearsal copy; the panel was unfrozen for the
+drill. The maintenance process held the active main database, WAL and shared
+memory descriptors open across graceful shutdown, with no forced-kill timeout.
+Shutdown began at 08:36:55. The panel exited normally and the final descriptor
+copy was durable by 08:36:56. It included an additional log row not present in
+the rehearsal. No earlier snapshot or index-only history was inserted.
+
+On a **separate copy of the final state**, rebuilding the history index and
+compacting the database removed the two known integrity errors. The schema,
+rowids and typed values of all 22 tables matched full table scans of the final
+source, including all 162,199 task results and the original sequence rows.
+`integrity_check` returned `ok`; the pre-existing foreign-key violation set
+was identical, not fixed. The nine unmatched index entries remain available
+in the forensic evidence; neither the reason for those entries nor the cause
+of the detached files was established. The stopped metrics files were backed
+up, not replaced. The newer registrations and probe memberships were retained.
+
+Only the main database was atomically replaced. OC424 started the same pinned
+v1.8.11 container at 08:37:08; by 08:37:14 it was healthy, with zero Docker
+restarts. All six open database files (both main files and both pairs of
+sidecars) matched their directory entries by device and inode, link count one.
+The scoped panel API and an independent read-only database connection agreed
+on the identity, version and nanosecond timestamp of four **post-start** basic
+info writes, newer than the final shutdown snapshot. The production checks
+passed 9/9, including `quick_check` and zero logged errors since restart.
+
+The root-only `/var/backups/nekomari-current-main-qShEj5BY/` retains the final
+raw files, detached-file evidence, repaired copy and original named files.
+MAC-WAN retains `manual/main-current-AL3CUKMi/main.age`; streaming decryption
+there matched all five source checksums (raw main/WAL/SHM, their checksum
+manifest and the repaired database), without extracting plaintext. These
+are recovery points, not a reason to overwrite subsequent production writes.
+
+### TW Hinet retry (v1.8.12)
+
+The [November 29 attempt](#v1812-agent-canary-and-panel-database-hold-2026-11-29-utc)
+remains a rollback, not a pass. The retry used the roster, registrations and
+probe rows from the final repaired database, not yesterday's fingerprint.
+The pinned SSH route, registration, hardware, boot, service, old executable
+and rollback copy were verified before replacing **only TW's Agent**. The
+basic-info report interval was ten minutes. Version registration was checked
+separately from fresh telemetry so old samples could not satisfy either window.
+
+The swap began at 08:44:29. Both the scoped API and independent database read
+observed TW on v1.8.12 with a matching fresh timestamp. In the 08:45:45–08:47:05
+and 08:48:22–08:50:11 windows, all 21 registrations produced new CPU, memory,
+ping latency and loss samples. TW's IPv4/TCP task 32 produced both metrics at
+08:46:10 and again at 08:49:10. The final check verified the same new PID,
+the attested executable, unchanged service policy and backup, and matching
+post-start basic-info writes for all 21 registrations. No rollback was needed.
+The fleet then had 18 Agents on v1.8.7, two on v1.8.11 and one on v1.8.12;
+all 16 probe definitions were unchanged, with zero Agent rollout targets.
+Neither GitHub Latest nor any other Agent was upgraded.
+
+After acceptance at 08:51:22, the staging cleanup could not reconfirm the
+SSH route: its last authenticated address update exceeded the existing
+48-hour limit. The staging directory may still contain the public installer
+binary. This did not undo the verified service or its private rollback copy.
+Do not extend the route lifetime or guess a destination to remove a temporary
+file; recheck identity on a freshly authenticated route first.
+
+### Guest opening times after maintenance
+
+Six anonymous cold browser contexts reached a visible login form without a
+page exception. Starting at `/` took 1.88, 6.55 and 10.57 s (sorted); direct
+`/admin` took 2.23, 2.34 and 3.09 s. Each had fetched 19 JavaScript resources
+by that point. The slow observation had no request waterfall attached. Six
+further instrumented visits took 1.07–3.70 s. One public homepage request
+waited 2.54 s for the redirect response; on a different visit one API request
+waited 1.23 s. The corresponding six **loopback document requests**, using
+browser navigation headers, returned the expected 302 to `/admin` or 200 in
+0.9–2.8 ms. Those are headers only, not page-ready timings or simultaneous
+measurements of the slow requests. Direct `/admin` avoids the guest redirect;
+these samples do not establish the cause of the 10.57 s visit or measure
+the signed-in dashboard. No cache policy or frontend bundle was changed.
+
+## Main database maintenance preflight (2026-11-30, UTC)
+
+Before stopping OC424, the same healthy v1.8.11 container and original start
+time were verified. Its `komari.db` WAL and shared-memory descriptors still had
+no directory links; the metrics database descriptors matched their paths.
+The scoped panel API returned 21 registrations. The live-descriptor capture
+at 08:13 was stable across the copy, but unlike the November 29 recovery
+point it **failed** `quick_check`. No production pause, restart or restore was
+attempted. The capture is forensic evidence, not a validated restore image.
+
+On the isolated snapshot, `integrity_check` found an unused, all-zero page
+and an entry-count mismatch in `idx_task_results_history_identity`. A table
+scan returned 161,947 task results; the covering index had nine additional
+rowid/identity pairs with no corresponding table rows. Six matched rows
+in the previous verified snapshot. All six referred to a registration no
+longer present; inserting them in a scratch database added six foreign-key
+violations. Three had no matching body in the checked snapshots. Their
+identities were found only on index pages in the captured main file and not
+in the captured WAL. This does not establish whether the rows were lost or
+intentionally deleted, or what caused the divergence.
+
+A second scratch repair rebuilt the index and compacted the database **without
+reinserting any history**. Full integrity passed. The schema, every rowid and
+typed field across all 22 tables, including `sqlite_sequence`, matched the
+morning capture. The existing foreign-key violation set was unchanged; it
+was not claimed repaired. One registration had left and a different one had
+joined since November 29. Tasks 1, 3 and 10 had membership changes, so the
+previous fleet fingerprint must not be used to overwrite the new state.
+
+OC424 retained the original capture in the root-only directory
+`/var/backups/nekomari-live-wal-20261130T081328Z-w9l1ceyp/`. The database,
+WAL and shared-memory file were also encrypted to the existing backup
+recipients. At 08:19:32 each decrypted file from MAC-WAN's private
+`manual/main-wal-forensic-cp4WEdvA/raw.age` matched its source checksum.
+The November 29 known-good snapshot and its ciphertext were retained separately.
+
+## v1.8.12 Agent canary and panel database hold (2026-11-29, UTC)
+
+TW Hinet was the only production canary for the [opt-in Agent writer fix](./RELEASING.md#cut-a-release).
+Its existing IPv4/TCP task 32 exercised the pinned probe path; no task was
+created or edited. Preflight rechecked the SSH host key, registration ID,
+hardware and boot time, running v1.8.7 digest and the 21-node baseline. Only
+TW's Agent was restarted, with a verified old executable retained under
+`/opt/nekomari-agent/.rollback-v1812-20261129T115939Z-uq8qr6d1/`.
+
+The running executable matched the attested v1.8.12 download. By 12:04:27
+all four metrics had fresh data for 21/21 nodes, including new task-32 IPv4/TCP
+latency and loss on TW. However, the independently opened panel database still
+reported v1.8.7. The first acceptance window failed. Automatic rollback restored
+the verified v1.8.7 process; by 12:06:05 the post-rollback window passed for
+all four metrics and task 32. No other Agent, panel, target or probe was changed.
+
+The panel and the verifier used the same main database inode, **but not the
+same WAL and shared-memory inodes**. The running panel's `komari.db-wal` and
+`komari.db-shm` descriptors had link count zero. Its `metrics.db` sidecars
+still matched the named files. This invalidates a version comparison based
+solely on reopening the main database path; it does not prove the candidate
+failed to upload. The time and cause of the unlink are unknown.
+
+Before any panel restart, the open main database and both sidecars were copied
+from the running process into a root-only directory on OC424,
+`/var/backups/nekomari-live-wal-20261129T120737Z-mthhzg2b/`. The source sizes,
+inodes and modification/change times were stable across the copy. The raw files
+were checksummed. SQLite recovered a **separate** copy with the captured WAL;
+its backup passed `quick_check` and matched the accepted 21 registrations,
+16 probe rows and zero targets. It showed 19 v1.8.7 and two v1.8.11 Agents.
+Its newest basic-info timestamp was 12:07:19, while the later named-path read
+had only reached 12:05:47. This is a recovery point for the main database, not
+an atomic backup of metrics or a live repair. The panel was not restarted.
+
+The checksummed raw copy and recovered database were also encrypted to the
+existing backup recipients and transferred to MAC-WAN's private recovery
+store (`manual/main-wal-hold-NIIs2uyK/main.tar.gz.age`). At 12:09:31 the
+decrypted database stream there matched the SHA-256 of the local quick-checked
+copy. MAC-WAN retained the ciphertext, not a plaintext extraction.
+
+## v1.8.11 panel cutover (2026-11-28, UTC)
+
+The operator attributed the two earlier stops to likely node-enrollment
+maintenance and authorized continuing. The Docker caller was not independently
+identified. Before switching, the v1.8.10 container ID and its 15:42:22 start
+on November 27 still matched the previous observation. Upgrade checks passed
+9/9 and the same 19 registrations had recent CPU, memory, latency and loss.
+
+The first restricted backup transfer failed without publishing an archive;
+its generic child-process error did not establish a cause. The retry used the
+same restricted producer and pinned SSH host keys. MAC-WAN restored the fresh
+02:42:12 ciphertext (SHA-256 `2763cc0ac2f18e85ebf7084990bf047573f30acd2257370d8bec7daec2dff3a5`)
+with **both** pinned images, networking disabled, before any service change.
+
+At 02:46:20 OC424 recreated only the panel service with the [v1.8.11 release](./RELEASING.md#cut-a-release),
+index `sha256:8d05fe424fc6076552a1cb60b748f9527d74d2ed2f894c1d3e39126d7be63b6a`.
+The running arm64 binary matched the attested download; the new container was
+healthy with zero restarts, the upgrade check passed 9/9, and the main database
+passed `quick_check`. Task/result counts increased from 10,813/129,540 to
+10,826/129,571. All 19 identities reported **after the new panel was healthy**
+for each of the four metrics. Registration details, Agent versions, targets,
+16 probe rows and the local Agent PID were unchanged across the switch.
+The rollback compose is `/opt/nekomari/rollbacks/installer-v1811-prepared-ruo8px88/previous.yml`;
+it restores just the v1.8.10 image, keeping the live databases and mounts.
+
+Public HTTPS returned `v1.8.11 / cad5014`. The entry and eight admin chunks,
+including the per-node installer, matched the attested binary byte for byte.
+Six fresh anonymous visits to `/` and `/admin` reached the login form in
+1,214–2,539 ms (median 1,534.5 ms). Homepage navigation redirected with 302;
+no theme scripts, protected calls, 401s, sockets or page errors were observed.
+This is a guest login check, not a timing of the signed-in node list.
+MAC-WAN also restored the distinct 02:48:26 **post-cut** ciphertext
+(`d80704678e5deb85e89cb92c0d92bebce64ce8df54107129743a7429cb1f83ea`)
+with the pinned v1.8.11 image and networking disabled.
+In a second, disjoint post-cut window all four metrics advanced for all 19
+nodes again. The container ID and start time, the registration/probe
+fingerprint and version split still matched. GitHub Latest remained v1.8.2;
+both packages' moving aliases matched their release baselines.
+
+### Po0 single-Agent canary (2026-11-28, UTC)
+
+The local interface still did not match Po0's registered address. Before
+upgrading, the actual SSH peer reached from MAC-WAN with strict host-key
+checking matched the panel's unique registered IPv4 address. The active
+systemd service's adjacent registration UUID matched that same row. Its kernel,
+CPU model, online CPU count and RAM total matched exactly one inventory row.
+As a separate live check, Po0's OS boot time matched the boot time inferred
+from its latest uptime sample (within five seconds), and none of the other 18.
+These checks were repeated immediately before replacement; the decision did
+not rely on the display name or assume that a local address was public.
+
+At 03:37:59, only Po0's `nekomari-agent.service` was restarted. Its running
+amd64 executable matched the official v1.8.2 checksum before replacement and
+the attested v1.8.7 download after restart. The original binary is retained at
+`/root/nekomari-agent/.rollback-v187-20261128T033759Z-k_hir7m0/komari-agent-linux-amd64`.
+The unit configuration, registration file, owner, permissions and extended
+attributes were preserved. No panel service or other Agent was restarted by
+this rollout.
+
+At 03:39:05 and 03:41:03 two disjoint post-restart windows had new CPU,
+memory, ping latency and loss samples for all 19 registrations. Po0 retained
+the verified new PID and executable. The roster and 16 probe rows still matched,
+no update targets were pending, and the v1.8.11 panel container ID and start
+time did not change. Eleven Agents reported v1.8.7 (including the two that
+registered on it), eight v1.8.2. This was a single-node rollout, not a change
+to GitHub Latest or the rest of the fleet.
+
+SB01 was checked read-only. Its supervised OpenRC child was still the official
+v1.8.2 executable; the adjacent registration UUID, four hardware fields and
+telemetry-derived boot time pointed to its row. However, neither a local
+interface nor the pinned SSH peer established a unique address match, and
+`/proc/stat` boot time disagreed with wall time minus `/proc/uptime` beyond
+the two-second local tolerance. SB01 did not pass preflight and was not restarted.
+
+### SB01 single-Agent canary (2026-11-28, UTC)
+
+The earlier preflight compared an SSH ingress address with an Agent-reported
+egress address. On the host-key-verified route the SSH connection terminated
+on a private local interface. From the running Agent's network namespace, the
+configured panel's HTTPS edge trace and an independent HTTPS IP service both
+saw the IPv4 address unique to SB01's panel row. This is an **egress** match;
+the public SSH peer itself still does not match the registered address.
+
+SB01's `/proc/uptime` is an `lxcfs` mount: it matched PID 1's age and was
+about 1,431 seconds shorter than kernel uptime. The Linux Agent reads
+`sysinfo(2)` uptime, not that file. `CLOCK_BOOTTIME` and the uptime derived
+from `/proc/stat`'s `btime` agreed with `sysinfo` within two seconds. Of 19
+fresh uptime series, only SB01's implied that boot time (within five seconds).
+The adjacent registration UUID, unique four-field inventory match and running
+OpenRC-supervised executable were checked again before replacement.
+
+At 06:26 only SB01's `nekomari-agent` service was restarted, from the official
+v1.8.2 binary to the v1.8.7 amd64 binary attested to the release workflow and
+tag commit. The previous executable is retained at
+`/opt/nekomari-agent/.rollback-v187-20261128T062645Z-4ifw1dvr/komari-agent-linux-amd64`.
+The init script, runlevels, registration, process arguments and executable
+ownership, permissions and extended attributes matched across the restart.
+
+At 06:28:03 and 06:30:02 all 19 registrations had new CPU, memory, latency
+and loss samples in disjoint post-restart windows. The new PID and executable
+and the rollback copy were rechecked. The panel container ID and start time,
+roster and 16 probe rows remained unchanged; no update targets were pending.
+At 07:37 the same PID, rollback file, panel and four 19/19 freshness checks
+still passed. Twelve Agents reported v1.8.7 (ten staged, two new), seven
+v1.8.2. No release, fleet target or other service was changed.
+
+Windows-WAN was inspected read-only over its pinned SSH route. The single
+running Agent's executable path matched the action of a running SYSTEM
+scheduled task; the file matched the published v1.8.2 Windows amd64 digest.
+The task's working directory was also the executable directory; it had no
+registration record (`auto-discovery.json`). This did
+not tie the process to the panel row; no update or task restart was attempted.
+
+### Windows-WAN preflight (2026-11-28, UTC)
+
+At 11:33 the single SYSTEM Agent, its running scheduled task and its on-disk v1.8.2 digest still
+matched. The CPU model, logical core count and visible RAM matched exactly one
+inventory row. Neither the local addresses nor the observed public egress
+identified that row. `Win32_OperatingSystem.LastBootUpTime` was not the clock
+the Agent uses: on two reads, `GetTickCount64` implied a boot time within one
+second of Windows-WAN's fresh uptime series, and none of the other 18 matched
+within six seconds. The v1.8.7 Windows artifact's checksum and release-workflow
+attestation passed off-host.
+
+The Windows rollout stopped before staging. The existing executable passed
+the write-permission check, but its parent directory grants the built-in
+Users group inherited permission to create files and directories. This does
+not prove users can modify the existing executable; it makes the directory
+unsuitable for staging a replacement or rollback for a task running as SYSTEM.
+No ACL, file, task or version was changed on the host. At handoff the panel
+instance and roster matched, and all four telemetry checks still passed 19/19.
+
+**Directory-only hardening attempt and rollback (11:48 UTC).** With operator
+approval, the task XML, original v1.8.2 executable and security descriptors
+were backed up in a separate SYSTEM/Administrators-only recovery directory.
+The original executable's digest and the exported task were verified before
+the edit. Removing the directory's inherited Users write rule also changed
+the existing executable's security descriptor; the exact-match check stopped
+the rollout. A descriptor change is not proof that access was broadened.
+
+Rollback restored the original owner, group and DACL on the directory and all
+14 descendants. The parent `ProgramData` descriptor, task definition, credential
+fingerprint, binary and PID matched the baseline. No candidate was staged, no
+task was restarted, and four fresh metric checks still passed for 19/19 nodes.
+An isolated ACL fixture did not reproduce the exact starting descriptors, so
+it is not evidence that a different in-place edit would be safe.
+
+### Windows-WAN protected-directory canary (2026-11-28, UTC)
+
+With operator approval, the existing SYSTEM scheduled task was moved to
+`%ProgramFiles%\Nekomari-Agent-v1.8.7`, a new directory accessible only to
+SYSTEM and Administrators. The original install directory and its parent ACL
+were not changed. The downloaded executable matched the Windows amd64 SHA-256
+in the v1.8.7 release-workflow attestation. The new credential file was a
+byte-for-byte copy with private permissions; no credential was rotated.
+
+Before starting v1.8.7, the stopped task was pointed at the new action, then
+switched back to its original action. The v1.8.2 process started from the
+original path and all four metrics had fresh samples for 19/19 nodes by
+12:34:01. This rehearsed the rollback, not just the task XML import. The task
+definition outside the executable, working directory and credential-file path,
+and the task's own security descriptor, were checked across both action changes.
+
+For the cutover, `net_static.json` was copied and hash-checked while the old
+process was stopped so the directory move did not reset monthly traffic state.
+The new process was verified at 12:34:56. The 12:35:10–12:36:04 and
+12:37:26–12:38:07 windows each had new CPU, memory, ping latency and loss
+samples for all 19 registrations. At 12:38:27 the new PID was unchanged, the
+original executable and task export were intact, and the same v1.8.11 panel
+container, roster and 16 probe rows matched. Thirteen Agents reported v1.8.7
+(eleven staged, two registered on it), six v1.8.2; no targets were pending.
+No other Agent, panel service, release or GitHub Latest pointer changed.
+
+### QWRT and PZYC single-Agent upgrades (2026-11-28, UTC)
+
+QWRT (arm64, procd) and PZYC (amd64, systemd) were upgraded separately from
+v1.8.2 to v1.8.7. Neither needed a new registration. Each host's kernel, CPU
+model and count, and RAM matched exactly one inventory row; the kernel boot
+time independently matched only that row among 19 fresh uptime series. Both
+proofs were repeated immediately before replacement. The old process matched
+the published v1.8.2 binary and the new download matched the v1.8.7 release
+workflow attestation for that architecture. Only the Agent service was restarted.
+
+| Host | Verified old executable retained locally | Post-restart windows (all four metrics, 19/19 each) |
+|---|---|---|
+| QWRT | `/usr/bin/.rollback-v187-20261128T134721Z-209_8fx1/komari-agent` | 13:47:33–13:49:04 and 13:50:21–13:51:03 |
+| PZYC | `/opt/nekomari-agent/.rollback-v187-20261128T135243Z-9w6trf5b/komari-agent-linux-amd64` | 13:52:53–13:54:00 and 13:55:17–13:56:11 |
+
+At 14:07 both new PIDs, executable hashes, rollback copies and service and
+credential fingerprints still matched. All 19 nodes had fresh CPU, memory,
+ping latency and loss. The panel container and start time, roster and 16 probe
+rows were unchanged; fifteen Agents reported v1.8.7 and four v1.8.2. No
+fleet target, release or moving alias was changed.
+
+The other four were not updated. MAC Server's hardware and uptime identified
+the registration and its root system unit was active, but noninteractive sudo
+for the restart was not available. A writable executable is not a substitute
+for authorized service control. TW Hinet's configured jump was reachable;
+the destination timed out during the SSH banner exchange, and the direct
+attempt also failed before authentication. No independently verified management
+route was established for Mkcloud IPLC or DAL01 from the available inventory.
+
+### MAC Server single-Agent upgrade and fleet recheck (2026-11-28, UTC)
+
+MAC Server's pinned SSH host, hardware tuple and boot time identified exactly
+one of the 19 registrations before replacement. The authorized system service
+was the only running Agent. Its v1.8.2 executable matched the published hash;
+the v1.8.7 linux-amd64 replacement matched the release workflow attestation.
+Only the system Agent was restarted. Its executable owner, mode, extended
+attributes, arguments, credential and system unit were preserved. The system
+watchdog timer remained active. The old executable was copied and hash-checked
+before the swap in the root-only directory
+`/var/backups/nekomari-mac-v187-c292605e187b5342/` on MAC-WAN. The rollback
+copy was verified; no live rollback was needed or rehearsed on this host.
+
+The 14:45:56–14:47:03 and 14:48:20–14:49:02 windows each had fresh CPU,
+memory, ping latency and loss for 19/19. At 14:49:13 the new PID, rollback
+copy, panel instance and original registration/probe fingerprint still matched.
+Sixteen Agents reported v1.8.7 and three v1.8.2. No fleet target was set.
+
+**Later change, after acceptance.** A twentieth registration was created at
+15:00:28 and reported v1.8.11 at recheck. The panel container and start time
+still matched. A five-minute freshness check passed for all four metrics on
+20/20. The original 19 registrations retained their IDs, names, credentials
+and target settings; no targets were pending. Default-on tasks 1 and 3 gained
+only the new node. However, removing the new node from task 10 did **not**
+reproduce its prior assignment list. Task 28 gained that node and changed its
+probe spacing, HTTP mode, expected HTTP status and IP-version preference.
+These are stored-field differences, not a finding that probe results are
+wrong. No task or registration was edited or reverted by this rollout.
+
+From MAC-WAN, TW Hinet's static SSH endpoint failed, but the documented
+dynamic mapping worked with its **existing** host key. Its local registration,
+hardware and boot time all matched the TW panel row; its running root service
+still used the published v1.8.2 executable. Nothing was staged or restarted
+on TW. The rollout paused before the next write pending confirmation of the
+task changes. The MAC-WAN aliases mentioning the Mkcloud transit service were
+not evidence of a management login to the Mkcloud node; no verified alias
+was established for Mkcloud IPLC or DAL01. No GitHub release or moving alias
+was changed.
+
+### TW Hinet single-Agent rollout (2026-11-29, UTC)
+
+The operator confirmed the previous changes to tasks 10 and 28 should be kept.
+At preflight, a 21st node had registered at 07:26:08 and reported v1.8.11.
+Compared with the accepted 20-node state, every original registration's ID,
+name, version, credential and target settings matched. All 16 task rows were
+accounted for: removing just the new node reproduced the prior assignments on
+tasks 1, 3, 17, 18, 19 and 33. The only other field change was the pinned
+generation on task 33, consistent with an assignment change. Tasks 10 and 28
+matched the approved state exactly. No probe fields were edited by the rollout.
+
+The static TW alias still failed before authentication. The last dynamic IP
+announcement was more than a day old, so it was not accepted as proof of
+identity. A fresh SSH connection from MAC-WAN verified TW's **existing**
+host key at the documented mapped endpoint. TW's registration ID, hardware
+tuple and boot time each matched its panel row among 21 nodes. The same
+endpoint, key, process, boot and registration were checked again before the
+switch. The root systemd service, its drop-in, working directory and explicit
+credential file were identified independently of the alias.
+
+Only TW's Agent was restarted. The downloaded Linux amd64 binary matched the
+v1.8.7 release-workflow attestation and was hash-checked on TW before the swap.
+The verified original executable was retained on TW at
+`/opt/nekomari-agent/.rollback-v187-20261129T095344Z-8flp4nkx/komari-agent-linux-amd64`.
+No live rollback was needed. The 09:54:06–09:55:50 and 09:57:07–09:58:01
+windows each had fresh CPU, memory, ping latency and ping loss for all 21
+registrations. The 10:13 recheck found the same new PID, running binary,
+unit, drop-in, registration, credential and rollback copy. The panel instance,
+its start time and all 16 probe rows still matched the pre-upgrade baseline.
+
+Seventeen Agents reported v1.8.7, two v1.8.11 and two v1.8.2. The last two,
+Mkcloud IPLC and DAL01, were not changed: neither had a verified management
+endpoint in the available MAC-WAN inventory. No fleet target was pending;
+the newer Agents, panel and GitHub Latest were left alone.
+
+### Mkcloud IPLC and DAL01 single-Agent upgrades (2026-11-29, UTC)
+
+The operator added separate management aliases on MAC-WAN. Strict SSH
+host-key checks passed on both connections. For each host, the local
+registration ID, hardware tuple and boot time independently identified the
+expected panel row among 21 registrations. Both running executables matched
+the published v1.8.2 Linux amd64 digest. The Mkcloud transit aliases from the
+previous investigation were not used.
+
+Mkcloud IPLC uses an explicit credential file and disables periodic updates.
+DAL01 instead reads its existing private auto-discovery registration, and
+periodic updates were enabled. Its updater checks eligible stable releases,
+not just the GitHub Latest pointer. The release feed had no eligible newer
+stable Linux amd64 asset; the v1.8.7 candidate was a GitHub prerelease. No
+unit, update policy or credential change was needed to stage the binary.
+
+Mkcloud IPLC passed both windows before DAL01 was staged. Each host's staged
+executable matched the attested v1.8.7 amd64 download, and only its Agent
+was restarted. The running executable, new PID and original rollback copy
+were checked again after both windows; neither host needed a live rollback.
+
+| Host | Old executable retained in this local directory | Fresh CPU, memory, ping latency and loss (21/21 each) |
+|---|---|---|
+| Mkcloud IPLC | `/opt/nekomari-agent/.rollback-v187-20261129T110500Z-gss13bqx/` | 11:05:11–11:06:05 and 11:07:22–11:08:04 |
+| DAL01 | `/opt/nekomari-agent/.rollback-v187-20261129T111009Z-ldqq36_g/` | 11:10:21–11:14:09 and 11:15:27–11:16:08 |
+
+DAL01's panel row temporarily still reported v1.8.2 after its new executable
+and fresh metrics had been observed. Its existing registration credential
+matched only DAL01's row. The gate waited for the panel to report v1.8.7;
+no database edit, second restart or re-enrollment was used. At 11:16:33 the
+panel reported **19 v1.8.7 and two v1.8.11; none remained on v1.8.2**. The
+same panel container and start time, all 21 registrations, all 16 probe rows
+(including tasks 10 and 28), and zero pending targets matched the baseline
+apart from the intended Agent versions. GitHub Latest remained v1.8.2.
+
+## v1.8.10 panel cutover (2026-11-27, UTC)
+
+The 17-node gate stopped before the first switch: GLBB and JPSB2 registered at
+15:11 already reporting v1.8.7. Removing just these two registrations and
+their entries in the two all-client probe assignments reproduced the previous
+17-node fingerprint exactly. Both new nodes had recent CPU, memory, ping
+latency and loss. This brought the panel to 19 registrations, not ten Agent
+upgrades by the operator: eight had passed the staged v1.8.7 rollout, two
+arrived on that version, and nine reported v1.8.2.
+
+The 15:19 switch failed the strict before/after comparison and automatically
+reverted **only the panel image**. The v1.8.9 container was healthy at 15:22,
+both endpoints reported `c7037cb`, and its upgrade check passed 9/9. An
+independent comparison against the 15:15 encrypted snapshot isolated one
+changed field: GLBB's display name. The other registration fields (including
+versions and target state) and every probe field were identical. There was no
+reason to undo the rename, restore a database, or exempt names from the gate.
+
+For the retry MAC-WAN took a fresh **15:24:57** snapshot (SHA-256
+`1a3aa303bb669204d8ddc623e4958573455b42ce314cfc7dc34a90828f5e592c`).
+Both pinned v1.8.9 and v1.8.10 booted from that same ciphertext with networking
+disabled. The recreated panel started at **15:27:49** using the [published
+v1.8.10 image](./RELEASING.md#cut-a-release), index
+`sha256:45698099e814a0d48cc3570a950d848794cea5b21e93fe2abd3ed4f72d5d8323`.
+The previous compose is `/opt/nekomari/rollbacks/poll-v1810-prepared-oytn7_7b/previous.yml`;
+only the panel image differs. Recreate only that service if rolling back,
+preserving the current databases and node registrations.
+
+The retry passed the original strict comparisons, including display names.
+The running arm64 executable matched the attested download, SQLite's main
+database passed `quick_check`, and the version was `v1.8.10 / d6b5920` with
+zero container restarts. The production upgrade check passed 9/9. All 19
+registrations produced CPU, memory, latency and loss after the switch; their
+versions, targets, 16 probe rows and the OC424 Agent process stayed unchanged.
+Task/result counts went from 10,266/122,752 to 10,278/122,800.
+
+Public HTTPS served nine assets byte-for-byte matching the attested arm64
+binary, including the chunk containing the node-list visibility handler.
+Six fresh guest contexts (three each at `/` and `/admin`) reached the login
+form without protected requests, 401s, WebSockets, theme scripts or page
+errors. Each homepage navigation first received a 302 to `/admin`. Login-field
+time was 1,079–8,290 ms (median 1,689); the slow visit was to `/`. Three
+additional fresh Chromium processes did not reproduce the outlier: 1,064–1,346
+ms to the form, 218–434 ms from navigation start to the document's first byte.
+This does not explain the 8.29 s sample or measure authenticated startup.
+On two isolated installations of the actual signed downloads, the old/new
+11-second hidden list request counts again measured 2/0, and the immediate
+request counts on return were 0/1.
+
+MAC-WAN independently restored the new **15:30:33** post-cut ciphertext
+(`890f68402f130babe337c1c84ecce33a19d3f89aeda4265d626cac7274664d88`)
+with v1.8.10 and networking disabled. At 15:32 the same panel container was
+healthy, with zero restarts, the same registration/probe fingerprint, no
+pending targets and all four metrics fresh for all 19 nodes. The tag remains
+an opt-in prerelease; GitHub Latest is v1.8.2 and both packages' moving
+aliases matched the pre-release checks. No new tag was needed for deployment.
+
+**Later observation, 15:45 UTC.** The same container started again at 15:35:28
+and 15:42:22. For both stops the Docker daemon journal matched its exact ID,
+exit code 0 and `hasBeenManuallyStopped=true`, without a daemon shutdown.
+The zero restart counter is not evidence of uninterrupted uptime. The caller
+has not been established. The panel check passed 9/9 after the first stop;
+public and loopback still served the pinned version after the second. JPSB2
+had a 337-second gap between stored ping samples (15:34:54 and 15:40:31).
+This is missing telemetry, not measured packet loss or proof of a cause.
+At 15:45 all 19 nodes again had all four metrics fresh and the roster and
+probe fingerprint matched. See [the lifecycle follow-up](https://github.com/Aone2233/Nekomari/issues/208).
+
+No Agent binary was replaced during this window. On Po0 and SB01 the stored
+registration UUID and running v1.8.2 binary matched, but **neither** host had
+a global interface address matching its panel row. That does not by itself
+identify a wrong host; the required second check was inconclusive. PZYC's
+active unit had the old binary but no adjacent `auto-discovery.json`; the
+tested TW routes refused the connection. Do not bypass these identity gates
+or use a fleet-wide target. The two new registrations are not verified canaries.
+
+## v1.8.9 panel cutover (2026-11-27, UTC)
+
+At 14:27:59 UTC the production container started with the [verified v1.8.9
+panel](./RELEASING.md#cut-a-release). The still-fresh pre-cut ciphertext was
+rechecked on MAC-WAN and the live compose matched the staged rollback copy.
+Only the panel service was recreated. Its arm64 executable matched the signed
+download; loopback and public HTTPS reported `v1.8.9 / c7037cb`. Container
+health was green with zero restarts, upgrade checks passed 9/9 on both sides,
+and the main database passed `quick_check`. All 17 identities produced new CPU,
+memory, latency and loss samples after cutover. History counts did not decrease;
+identities, Agent versions and targets, 16 probe rows and the local Agent process
+were unchanged across the cut. The rollback compose for **v1.8.8** remains at
+`/opt/nekomari/rollbacks/notices-v189-prepared-ctcp9pxs/previous.yml`.
+
+The entry and seven admin chunks, including the two deferred notices, matched
+the signed arm64 download over public HTTPS. Six guest browser visits across
+`/` and `/admin` saw no theme scripts, 401s, protected RPCs, sockets or page
+errors; `/` redirected to `/admin`. This is not a production authenticated
+timing. The separate 14:30:39 post-cut archive (SHA-256
+`4c3432ff676fd4820a0d778cf9aba354adbedc09c755207652e7e26cf306736d`)
+passed the network-isolated v1.8.9 recovery drill on MAC-WAN before any further
+Agent upgrade.
+
+## v1.8.9 panel preparation only (2026-11-27, UTC)
+
+The [signed v1.8.9 downloads and images](./RELEASING.md#cut-a-release) passed
+acceptance. OC424 and the separate MAC-WAN receiver pulled the pinned panel
+index `sha256:b56a53c3f1ed6e0f54141c59396112dc70f0832f6ebba91f4fb5edfc827a52fd`.
+MAC-WAN restored the **same** fresh 14:14:48 encrypted snapshot (SHA-256
+`a09e738213a2aa52bcb4ad12152ea47a66a84f6dc81eb8c0f78dd6183dfecc7b`)
+with both v1.8.8 and v1.8.9 in network-isolated containers. The decryption
+identity stayed on the receiver; neither restore touched production data.
+
+Root-only staging directory: `/opt/nekomari/rollbacks/notices-v189-prepared-ctcp9pxs`.
+`previous.yml` is a byte-for-byte copy of the live v1.8.8 compose; `candidate.yml`
+is the proposed v1.8.9 compose. Both were validated with `/opt/nekomari` as the
+Compose project directory; the rendered configs differ **only** in the panel
+image. Neither file was applied. At 14:17 UTC the running container ID and
+start time were unchanged, healthy with zero restarts; its arm64 executable
+matched v1.8.8 and public HTTPS reported `v1.8.8 / 97b2ce5`. Preflight passed
+9/9 before and after staging. All 17 identities had fresh CPU, memory, ping
+latency and loss, with the same six v1.8.7 and eleven v1.8.2 Agents, 16 probe
+tasks and no pending update targets.
+
+**At the authorized cutover:** compare the live compose to `previous.yml` again;
+stop if it drifted. Recheck health, identities, fresh telemetry, target state
+and backup freshness; obtain a new verified snapshot if the window has moved.
+Replace only the panel image using the staged config, keeping the live mounts
+and databases. Require v1.8.9 / c7037cb, the published arm64 binary hash, 9/9
+upgrade checks, fresh samples, clean public guest redirects, and a post-cut
+off-host restore before declaring success. On failure restore `previous.yml`
+and recreate only the panel service, without restoring old databases. No Agent
+change or default-release promotion is part of this switch.
+
+## v1.8.8 panel cutover and public homepage (2026-11-27, UTC)
+
+OC424 switched at 08:37:51 from v1.8.7 to the [verified v1.8.8 release](./RELEASING.md#cut-a-release),
+index `sha256:cd9fb874f22d1dd5d147743cc1049e8bff375dd96fd13a8d0789c04cd1da9ecb`.
+The arm64 process matched the published binary. Health was green with zero
+restarts; pre/post upgrade checks passed 9/9. The main database passed
+`quick_check`; task and result counts did not decrease. All 17 registered
+nodes produced new CPU, memory, ping latency and loss samples. All identities,
+six v1.8.7 / eleven v1.8.2 Agent versions, empty targets, 16 probe rows and
+the local Agent process were unchanged across this panel-only switch.
+
+MAC-WAN verified the same 08:28:56 encrypted archive with both pinned images
+before switching (`768fedcecda1a663583e3b518ee80101039f1b2b7594fabc03781d8e0ab8667d`).
+The separate 08:39:21 post-cut archive passed with v1.8.8
+(`9e6cf1532c49fd23ec178b5f3c3e75fa059d3f24e507d7d263c813265fb47628`).
+Each recovery boot had networking disabled on the receiver. The previous
+compose is `/opt/nekomari/rollbacks/sidebar-v188-20261127T083751Z-jf9k1yxe/previous.yml`;
+restore only the panel service, keeping the live databases.
+
+Public HTTPS returned `v1.8.8 / 97b2ce5`. The entry, actual admin layout from
+the release manifest, login and three deferred chunks all matched the arm64
+download byte for byte. **The clean public homepage gate did not pass.** One
+fresh guest timed out waiting 30 s for the login field. A repeat reached it
+after 5,559 ms but fetched seven theme scripts and received one denied RPC.
+The timeout's cause was not established. For the separate fallback symptom,
+the origin and local Nginx both returned `302 /admin`, `private, no-store` for
+anonymous document navigation and an uncacheable 200 for a non-navigation
+probe. The public edge instead served the root as a 200 `cf-cache-status: HIT`
+with an `Age` header and `private, max-age=60`. This is a private-homepage
+cache mismatch, not evidence of an authorization bypass or a reason to revert
+the signed-in sidebar. Three direct public `/admin` visits all passed (19 scripts,
+no theme scripts, denied requests, socket, protected RPC or page errors; login
+field visible in 1,568–3,064 ms, median 1,927 ms). These were guest sessions,
+not production administrator logins. No Cloudflare zone setting was changed during cutover.
+
+At 13:05 UTC, after the operator applied a bypass for this hostname's exact `/`
+path and purged that URL, five alternating probe/navigation pairs (three via FRA,
+two via SIN) returned `200` / `302 /admin` respectively. Both variants were
+`private, no-store` and `cf-cache-status: DYNAMIC`. Six fresh public guest browser
+contexts (three per route) reached the login form with 19 scripts, no theme scripts,
+401s, protected RPCs, sockets or page errors. From `/`, the login field appeared
+in 1,237–1,579 ms. This closed the edge replay observation, not the independent
+signed-in node-list performance budget.
+
+## v1.8.7 panel cutover (2026-11-27, UTC)
+
+At 04:06:14 OC424 switched from v1.8.5 to the v1.8.7 panel index
+`sha256:62ef4b8970009b5581353bf262f35081cc2826904eb6eeb9195e0de97d59cff9`.
+The container was healthy with zero restarts. Loopback and public HTTPS reported
+`v1.8.7 / 2a9940d`, and the running arm64 binary matched the attested release.
+Upgrade checks passed 9/9 on both sides. SQLite `quick_check` passed, history
+row counts did not decrease, and all 17 nodes reported fresh CPU, memory,
+ping latency and loss after the switch. All 16 probe tasks, all client
+identities, targets and v1.8.2 versions, and the local Agent process compared
+equal across the **panel-only** step.
+
+Three anonymous browser visits to each of `/` and `/admin` loaded 19 scripts
+and saw no 401, protected RPC or WebSocket. Before cutover, `/` loaded 34
+scripts (15 from the theme) and saw one denied RPC each time. On the new
+panel `/` returned 302 before loading the theme. The entry and four admin
+chunks, including `NodeDialogContent`, matched the signed arm64 download over
+public HTTPS. No production login or terminal session was used for these UI
+checks; signed-in performance was measured on a fixture, not the public CDN.
+
+MAC-WAN restored the same fresh 04:03:13 encrypted archive (SHA-256
+`55c17fcec07d564d7db5cdbbab32e4a2022e004877d3b7174646ba8d161b1835`) with
+both pinned images before cutover. The distinct 04:08:16 post-cut archive
+(`844824c5341454c532274f8302c1265cccb02d574831adf695468c0f35a7bdac`)
+booted with v1.8.7. Direct SSH to the receiver timed out; its existing
+host-key-pinned reverse tunnel allowed an independent checksum check and repeat
+drill of the post archive before changing any Agents. All boots used isolated
+networking. To roll back the panel image, use the saved compose at
+`/opt/nekomari/rollbacks/nodes-v187-20261127T040614Z-clbsdnqx/previous.yml`,
+recreating only the panel service and keeping the live databases.
+
+### v1.8.7 Agent canaries and first batch
+
+Only after recovery and public panel checks, install the signed release binary
+over the existing unit's executable, one host at a time. The two canaries
+completed at 04:19:08 (BERO, amd64) and 04:24:13 (OC424, arm64); the first
+batch completed at 04:29:11 (HK04) and 04:34:06 (MegaBox), both amd64.
+The old running binary matched the official v1.8.2 checksum before every swap;
+the new `/proc/<MainPID>/exe` matched the attested v1.8.7 checksum and reported
+the expected version. UID, GID, mode and extended attributes compared equal.
+MegaBox retained `cap_net_raw=ep`. No unit configuration or credentials changed.
+
+Each promotion required two separate post-restart windows of CPU, memory, ping
+latency and loss from **all 17** node identities, the expected version split,
+and unchanged identities, update targets and probe rows. The final check found
+four v1.8.7 and thirteen v1.8.2 Agents, no pending targets, and 16 probe tasks.
+The panel container ID and start time were unchanged through all four changes;
+its upgrade checks still passed 9/9. This is a bounded rollout, not fleet
+acceptance or a zero-loss claim. GitHub Latest stayed on v1.8.2.
+
+Each root-only rollback directory is beside its unit's executable and holds
+the original binary under its original name:
+
+| Host | Rollback directory basename |
+|---|---|
+| BERO | `.rollback-v187-20261127T041511Z-fwnffzzd` |
+| OC424 | `.rollback-v187-20261127T041928Z-tlsfjnlw` |
+| HK04 | `.rollback-v187-20261127T042502Z-1dods85f` |
+| MegaBox | `.rollback-v187-20261127T042932Z-pzi6a_ej` |
+
+**Second batch (08:18–08:28 UTC, before the panel upgrade).** ATT and
+Lightlayer were reached via MAC-WAN using pinned SSH host keys. Each host had
+one running Agent; its registered UUID and a live interface address matched
+the same panel row. Its systemd executable matched the official v1.8.2 amd64
+binary before replacement and the attested v1.8.7 download after restart.
+Both kept the unit, executable path, owner, mode and extended attributes.
+Their rollback directories are `.rollback-v187-20261127T081855Z-slvlvggp`
+(ATT) and `.rollback-v187-20261127T082404Z-_cqviw1j` (Lightlayer), beside the
+executable. The second fresh 17-node CPU, memory, latency and loss checks
+passed at 08:23:03 and 08:28:10 respectively. Six Agents then reported v1.8.7,
+eleven v1.8.2, with the same identities, 16 probe tasks and no pending targets.
+The production panel container and start time did not change during the batch.
+
+**Third batch (14:33–14:44 UTC, on the accepted v1.8.9 panel).** AKKO-DE
+and RFC each had one running systemd Agent. On each host the stored registration
+UUID and a live interface address matched its panel row; `/proc/<MainPID>/exe`
+matched the official v1.8.2 amd64 file before replacement and the attested
+v1.8.7 file after restart. The original mode, owner and xattrs were preserved.
+The original binaries remain beside their respective executables in
+`.rollback-v187-20261127T143327Z-r8kul6p5` (AKKO-DE) and
+`.rollback-v187-20261127T143917Z-_eg_rm1y` (RFC). Both passed two separate
+17-node CPU, memory, latency and loss windows, with final windows at 14:38:13
+and 14:44:06. Eight Agents then reported v1.8.7 and nine v1.8.2, with the
+same identities, 16 probe rows and no pending targets. The v1.8.9 panel
+container and start time remained unchanged. No further nodes were rolled in
+this observation window.
+
+For an Agent rollback verify the retained v1.8.2 hash, replace the executable
+atomically with its original metadata and capabilities, restart only that unit
+and repeat the process and telemetry checks. Do not roll back the panel database.
+
+## v1.8.5 panel cutover (2026-11-27, UTC)
+
+At 01:44:06 OC424 switched the server and its embedded admin panel to image index
+`sha256:c793ee57d86ce5ad78ab377f7f0481095210a2985dbfc11e8176e1782dbc9c54`.
+Pre/post upgrade checks passed 9/9. Loopback and public HTTPS returned
+`v1.8.5 / 60c2d94`, and the running arm64 binary matched the attested download.
+The container was healthy with zero restarts; SQLite `quick_check` passed and
+history rows did not shrink. All 17 registered Agents remained on v1.8.2, with
+unchanged identities and targets; every node produced fresh CPU, memory, ping
+latency and loss after cutover. All 16 ping tasks and the local Agent process
+compared equal across the switch. The prior rollout listed 17 tasks; a completed
+deletion at 01:09:35 predates this cutover. No task was restored or edited.
+
+Public HTTPS served the exact admin entry, login, install-command and discovery
+scripts embedded in the published arm64 binary. Three anonymous Chromium visits
+per release to `/admin`, each with a new context and service workers blocked,
+observed 66 → 19 scripts, 10 → 0 HTTP 401 responses and 1–2 → 0 WebSocket
+attempts (through 2.5 s after the password field appeared). Median time to see
+the password field was 1,380 → 1,397 ms: **no measured speedup on this public
+path** in this sample. In a separate post-cut comparison (fresh Chromium per
+visit, three visits per route, alternating order), opening `/` first loaded
+15 theme scripts and saw one RPC 401, then navigated to `/admin` and loaded its
+19 scripts. The password field appeared in a median 2,031 ms via `/` vs 1,404 ms
+directly. No production account signed in. For controlled, throttled guest and
+signed-in timings, see the [installed-panel comparison](./TESTING.md#admin-cold-start).
+
+MAC-WAN restored the fresh 01:18:58 pre-cut encrypted archive (SHA-256
+`5b89bf495ca4b9c9c61bc4a3cccd04af73b20c96c5dece1ddfa12670baf60f44`)
+with both the pinned v1.8.4 and v1.8.5 images. The distinct 01:46:18 post-cut
+archive (`1e52dc30bc5d05f7fa72179c07c35445948a9b7bf76f1f601b6dbf6bd32d9f60`)
+booted with v1.8.5. These were network-isolated drills of online backups, not
+atomic multi-database snapshots. For an image-only rollback, restore the saved
+compose at `/opt/nekomari/rollbacks/cold-v185-20261127T014406Z-y1m4chyo/previous.yml`
+and recreate only the panel service, leaving the live databases in place.
+
+## v1.8.4 panel cutover (2026-11-26, UTC)
+
+At 14:30:54 OC424 switched only the panel, to index
+`sha256:eef738223c1586378133c8cd93d71044f8cf3a4b2fecf58f6fbe89b655bf43ec`.
+Pre/post checks passed 9/9; loopback and public HTTPS returned `v1.8.4 / 7003444`.
+The running arm64 executable matched the published checksum. The admin entry
+and terminal editor chunk served over public HTTPS matched the files embedded
+in the published arm64 binary byte-for-byte. These are asset checks, not an
+interactive production terminal test. The container was healthy with zero restarts.
+
+All 17 registered Agent identities, credentials, versions (`v1.8.2`) and update
+targets, the 17 ping-task rows and the OC424 Agent process compared equal.
+Every node reported fresh CPU, memory, ping latency and loss after the switch.
+Read-only SQLite `quick_check` passed. No terminal or execution RPC was issued.
+The first attempt could not write the root-only rollback directory; it stopped
+before changing compose or restarting anything. With the deployment account's
+existing sudo access, the old compose was saved at
+`/opt/nekomari/rollbacks/dialog-v184-20261126T143054Z-rd9tguzg/previous.yml`.
+For an image-only rollback keep the live databases; do not overwrite newer data.
+
+MAC-WAN booted the fresh 14:00:28 encrypted archive (SHA-256
+`a74bdc5d2f0d0f39d25fd74dafe54662d9aacdf810e31c49841d58bd9d4691b2`)
+with both the pinned old and new panels before cutover. The distinct 14:34:17
+post-cut archive (SHA-256 `6e4f49cfec8dd9918483a85fc4dabd51502cfd3316a094a906e0ff2b3d8541aa`)
+booted with the pinned v1.8.4 panel. All recovery boots were network-isolated;
+these are online backups, not an atomic multi-database snapshot.
+
+## v1.8.3 panel cutover (2026-11-26, UTC)
+
+The panel-only cutover began at 06:25:41. OC424 used the v1.8.3 index
+`sha256:53da6de04224f626f4ddf5ac3ecf2f9c275c3b9e8765aedbe127b841269fef17`;
+the running arm64 binary matched the release checksum, and both loopback and
+public HTTPS returned `v1.8.3 / 0f4f84d`. Pre/post production checks each
+passed 9/9, including a healthy container with zero restarts and read-only
+SQLite `quick_check`. The database contained 9,163 tasks and 105,784 results
+immediately before cutover and 9,174 / 105,811 at the post-check. No task had
+a missing/nonpositive history order and no result lacked a 32-character hex
+identity. Counts are snapshots, not a proof of identical historical payloads.
+
+All 17 registered identities, credentials, Agent versions and update targets
+compared equal across the cut; the 17 ping-task rows and local Agent process
+were unchanged. Every registered node had new CPU, memory, ping latency and
+loss samples after the switch. No command was dispatched to test history and
+no Agent was upgraded. The working compose file for an image-only rollback is
+retained at `/opt/nekomari/rollbacks/exec-v183-20261126T062541Z-t6h6uuus/previous.yml`.
+
+MAC-WAN verified and booted a fresh pre-cut encrypted archive (SHA-256
+`afcfe0014dfd2bf2eefc8a4f8b5e2ee2dd8e0fee80b5d0a2ce06abf4001ec691`)
+with the pinned v1.8.2 and v1.8.3 panels before cutover. A distinct encrypted
+archive created at 06:27:18 after cutover (SHA-256
+`e961a2d6d8b704b3029f07acf4c08ede608110e242bbb25f2ea8e6425bc59e43`)
+booted with the pinned v1.8.3 panel. All three recovery boots were network
+isolated; these are online backups, not an atomic snapshot across databases.
+
+## v1.8.2 panel cutover (2026-11-24, UTC)
+
+The staged release (`d58ec32`) went live on OC424 at 02:13. By 02:15:10
+production checks passed 9/9 and public HTTPS returned the same version and hash.
+The pinned panel index is
+`sha256:cc875c0a8ad21170017c8c74d1b604f3fef3f1c19cdd25a6f1e7741e433353cf`.
+The amd64 and arm64 panel/Agent image binaries matched the release assets.
+Client identities, update targets and ping task rows survived cutover; all 16
+nodes had new CPU and ping loss samples. The public theme remained Emerald
+Insights. Both admin downloads were exercised with the published binary in a
+scratch panel, not in a production administrator's browser session.
+
+MAC-WAN verified and booted the pre-cut encrypted archive (SHA-256
+`90695f58734d0a538597ea3a09ccece89e6c6a219b29585665f24ce59001ef5f`)
+with both v1.8.1 and v1.8.2, then the distinct post-cut archive
+(`0da9c3c11b676fb1b89d9824ac6fca5d95889c3f8f86df4b0a07d3eb13fa4dbb`)
+with v1.8.2. All three boots were network-isolated. These were online snapshots,
+not an atomic boundary across databases and queued samples. The prior compose
+is retained under `/opt/nekomari/rollbacks/chart-v182-20261124T021300Z-MNGvfMfz/`.
+
+BERO (amd64) passed the Agent canary at 02:19:50 and OC424's separate arm64
+Agent passed at 02:36:39. Both retained rollback binaries. The running executable
+matched the release asset; the panel recorded v1.8.2 and new CPU, memory, ping
+latency and ping loss samples. OC424's Agent upgrade did not restart the panel.
+The remaining Agents were upgraded in batches. MAC-WAN was last: its root
+service passed the process and telemetry checks at 03:41:21. At 03:42:34
+the final check confirmed the expected 16 node identities, v1.8.2 versions,
+matching running binaries and fresh CPU, memory, ping latency and loss samples
+for every node in the preceding five minutes. No rollout targets were left
+pending. This is fleet acceptance for this release, not a zero-loss claim.
+
+## v1.8.1 Agent verification (2026-11-23)
+
+At 14:35 UTC the production panel reported **v1.8.1 / 787a4cd** and all
+**16 registered clients** reported Agent **v1.8.1**. To distinguish current
+telemetry from idle registrations, a read-only query joined the registered
+client IDs to one-minute metric rollups. In the preceding five minutes every
+node had a stored sample for each of `cpu.usage`, `memory.used`, `ping.latency_ms`
+and `ping.loss`; the newest sample in each node/metric pair was under two
+minutes old. This does not establish coverage of every task or zero loss.
+
+On BERO (Linux amd64) and OC424 (Linux arm64), the Agent systemd unit's
+`MainPID` identified the running executable. For each, `/proc/<pid>/exe --version`
+printed `v1.8.1`, and the SHA-256 of that same executable matched both the
+architecture-specific `manual-komari-agent-linux-*` entry in the [official
+release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.1)'s
+`SHA256SUMS.txt` and its release asset digest. The other 14 have panel-reported
+versions and recent telemetry, not a process-level checksum verification.
+No Agent was installed or restarted and no production settings were changed
+by this check; it does not date or reconstruct the intervening upgrades.
+
 ## v1.8.1 panel deployment (2026-11-16 10:35 Asia/Shanghai)
 
-Production runs **v1.8.1 / 787a4cd**, image
+At this checkpoint production ran **v1.8.1 / 787a4cd**, image
 `ghcr.io/aone2233/nekomari:v1.8.1@sha256:b1ff8aa19d8d1e1572cda509670c5d3c74ac0861266cbc12481b2b582ada196d`.
 The [formal release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.1)
 and its verification are recorded in [`RELEASING.md`](./RELEASING.md).
@@ -324,6 +1408,21 @@ is still open; no public-page check substitutes for it.
   recorded compose and recreate only the panel; never replace live databases
   with an older snapshot. MAC-WAN direct SSH timed out; the existing pinned
   reverse tunnel worked. See [`MAC-WAN-BACKUP.md`](./MAC-WAN-BACKUP.md).
+
+### Read-only identity and execution-record recheck (04:02 UTC)
+
+The 13 live UUID/token pairs still match the prior audited digest
+`55bc6191…d2bde`; no credential value was printed. No new node/token is
+detected relative to that snapshot, although a change later reversed cannot be
+ruled out. The earlier inconsistent digest has no established explanation.
+All six currently retained task parents have matching retained execution audit
+entries; the latest retained result creation and audit both date from
+2026-10-25, with no later entry since the v1.7.29 switch. Three older results
+from 2026-10-20 have no finish time, which does not prove active execution.
+Logs/results can be removed or expire, and host-side activity outside the
+panel is not covered; this is not a complete forensic audit. The largest
+retained command and result are 3,100 and 14,406 bytes respectively. No
+production credentials, nodes, tasks or panel configuration were changed.
 
 ## Pre-release recheck (2026-11-05)
 
@@ -2970,6 +4069,10 @@ node doing the measuring. Checking a task's `type` field is the first thing to d
 when a node "looks jittery".
 
 ## The cacheable shell (v0.1.28) and the Cloudflare rule it needs
+
+**Public, invariant shells only.** Do not apply the historical rule below to
+the private Emerald homepage: its response depends on navigation and session
+state. See the [v1.8.8 origin/edge comparison](#v188-panel-cutover-and-public-homepage-2026-11-27-utc).
 
 The panel's SPA shell used to be served with no caching headers at all, so
 Cloudflare classified it `DYNAMIC` and fetched it from the Singapore origin on

@@ -29,9 +29,11 @@ def run(script, cwd, env=None, success=True):
 
 
 metadata = step(DOCKER["jobs"]["build-and-push"], "Derive image metadata")["with"]["tags"]
+staged_tags = tuple(f"v1.8.{patch}" for patch in range(2, 14))
 for moving_tag in ("type=raw,value=latest", "type=semver,pattern={{major}}.{{minor}}"):
     line = next(line for line in metadata.splitlines() if line.startswith(moving_tag))
-    assert "steps.tag.outputs.tag != 'v1.8.1'" in line, moving_tag
+    for tag in ("v1.8.1", *staged_tags):
+        assert f"steps.tag.outputs.tag != '{tag}'" in line, moving_tag
 
 names = ["komari-agent-linux-amd64", "komari-agent-linux-arm64",
          "komari-agent-windows-amd64.exe", "komari-agent-darwin-amd64",
@@ -43,10 +45,11 @@ assert steps.index("Stage opt-in Agent assets") < steps.index("Generate SBOM")
 assert steps.index("Stage opt-in Agent assets") < steps.index("Generate checksums")
 assert steps.index("Stage opt-in Agent assets") < steps.index("Attest build provenance")
 attest = step(release_job, "Attest build provenance")["with"]["subject-path"]
-assert "dist/manual-komari-agent-*" in attest
+assert "dist/${{ steps.stage_agents.outputs.prefix }}komari-agent-*" in attest
 create = step(release_job, "Create release")["with"]
 assert step(release_job, "Create release")["id"] == "create_release"
 assert create["draft"] is True and create["make_latest"] is False
+assert create["prerelease"] == "${{ " + " || ".join(f"needs.resolve.outputs.tag == '{tag}'" for tag in staged_tags) + " }}"
 assert create["overwrite_files"] is False and create["fail_on_unmatched_files"] is True
 assert steps.index("Refuse an existing release") < steps.index("Create release")
 assert steps.index("Create release") < steps.index("Validate and publish opt-in release")
@@ -63,7 +66,16 @@ with tempfile.TemporaryDirectory() as tmp:
     dist.mkdir()
     for name in names:
         (dist / name).write_bytes(name.encode())
-    run(stage, root, dict(os.environ, RELEASE_TAG="v1.8.1"))
+    output = root / "outputs"
+    env = dict(os.environ, GITHUB_OUTPUT=str(output))
+    run(stage, root, dict(env, RELEASE_TAG="v1.8.2"))
+    assert output.read_text() == "prefix=\n" and sorted(p.name for p in dist.iterdir()) == sorted(names)
+    for tag in staged_tags[1:]:
+        run(stage, root, dict(env, RELEASE_TAG=tag))
+        assert output.read_text().splitlines()[-1] == "prefix=" and sorted(p.name for p in dist.iterdir()) == sorted(names)
+    run(stage, root, dict(env, RELEASE_TAG="v1.8.14"), success=False)
+    run(stage, root, dict(env, RELEASE_TAG="v1.8.1"))
+    assert output.read_text().splitlines()[-1] == "prefix=manual-"
     assert sorted(p.name for p in dist.iterdir()) == sorted("manual-" + n for n in names)
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -72,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
     dist.mkdir()
     for name in names:
         (dist / name).write_bytes(name.encode())
-    stage_env = dict(os.environ, RELEASE_TAG="v1.7.30")
+    stage_env = dict(os.environ, RELEASE_TAG="v1.7.30", GITHUB_OUTPUT=str(root / "outputs"))
     run(stage, root, dict(os.environ, RELEASE_TAG="v1.7.31"), success=False)
     run(stage, root, stage_env)
     assert sorted(p.name for p in dist.iterdir()) == sorted("manual-" + n for n in names)
@@ -95,11 +107,12 @@ state = pathlib.Path(os.environ["FAKE_RELEASE_STATE"])
 release = json.loads(state.read_text())
 if args == ["api", "repos/test/repo/releases/17"]:
     print(json.dumps(release))
-elif args == ["api", "--method", "PATCH", "repos/test/repo/releases/17", "-F", "draft=false", "-f", "make_latest=false"]:
+elif args == ["api", "--method", "PATCH", "repos/test/repo/releases/17", "-F", "draft=false", "-f", "make_latest=false",
+              "-F", "prerelease=" + str(release["prerelease"]).lower()]:
     release["draft"] = False
     state.write_text(json.dumps(release))
-elif args == ["api", "repos/test/repo/releases/tags/v1.7.30", "--jq", "[.draft,.prerelease,.tag_name] | @tsv"] and not release["draft"]:
-    print("false\\tfalse\\tv1.7.30")
+elif args == ["api", "repos/test/repo/releases/tags/"+release["tag_name"], "--jq", "[.draft,.prerelease,.tag_name] | @tsv"] and not release["draft"]:
+    print("false", str(release["prerelease"]).lower(), release["tag_name"], sep="\\t")
 else:
     sys.exit(1)
 ''')
@@ -122,10 +135,18 @@ else:
         run(publish, root, env, success=False)
     state.write_text(json.dumps(candidate))
     run(publish, root, dict(env, RELEASE_ID="17/../../tags/v1.7.30"), success=False)
+    for tag in staged_tags:
+        staged = dict(candidate, tag_name=tag, prerelease=True,
+                      assets=[{"name": n.removeprefix("manual-")} for n in asset_names])
+        env["RELEASE_TAG"] = tag
+        for change in ({"prerelease": False}, {"assets": candidate["assets"]}, {}):
+            state.write_text(json.dumps(dict(staged, **change)))
+            run(publish, root, env, success=not change)
+        assert json.loads(state.read_text()) == dict(staged, draft=False)
 
 assemble = step(DOCKER["jobs"]["build-and-push"], "Assemble the build context")["run"]
 assert "SHA256SUMS.txt" in assemble and "sha256sum -c" in assemble
-assert "manual-komari-agent-linux-*" in assemble
+assert "komari-agent-linux-*" in assemble
 metadata = step(DOCKER["jobs"]["build-and-push"], "Derive image metadata")["with"]
 assert "latest=false" in metadata["flavor"].splitlines()
 tags = metadata["tags"]
@@ -133,7 +154,7 @@ for line in tags.splitlines():
     if "value=latest" in line or "pattern={{major}}.{{minor}}" in line:
         assert "matrix.package == 'nekomari'" in line
 policy = step(DOCKER["jobs"]["build-and-push"], "Verify manual Agent publication policy")
-assert policy["if"] == "matrix.package == 'nekomari-agent'"
+assert policy["if"] == "matrix.package == 'nekomari-agent' && " + " && ".join(f"steps.tag.outputs.tag != '{tag}'" for tag in staged_tags)
 assert "^komari-agent-" in policy["run"]
 
 # Run the real shell with an offline fake gh and assert its checksum failures
@@ -177,6 +198,24 @@ for p in files: shutil.copyfile(p, dest / p.name)
             for arch in ("amd64", "arm64"):
                 assert (case / "ctx" / ("komari-agent-linux-" + arch)).read_bytes() == (
                     "manual-komari-agent-linux-" + arch).encode()
+    canonical = root / "v182-assets"
+    canonical.mkdir()
+    for arch in ("amd64", "arm64"):
+        (canonical / ("komari-agent-linux-" + arch)).write_bytes(arch.encode())
+    (canonical / "SHA256SUMS.txt").write_text("".join(
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(canonical.iterdir())))
+    for bad_hash in (False, True):
+        case = root / ("v182-tampered" if bad_hash else "v182-good")
+        case.mkdir()
+        for name in ("Dockerfile", "Dockerfile.agent"):
+            (case / name).write_text("FROM scratch\n")
+        if bad_hash:
+            (canonical / "komari-agent-linux-arm64").write_bytes(b"tampered")
+        for tag in staged_tags[2:]:
+            run(assemble, case, dict(env, TAG=tag, PACKAGE="nekomari-agent", FAKE_ASSETS=str(canonical)), success=not bad_hash)
+        if not bad_hash:
+            for arch in ("amd64", "arm64"):
+                assert (case / "ctx" / ("komari-agent-linux-" + arch)).read_bytes() == arch.encode()
     (source / "manual-komari-agent-linux-amd64").write_bytes(b"tampered")
     bad = root / "bad"
     bad.mkdir()

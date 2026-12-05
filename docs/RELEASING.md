@@ -2,6 +2,228 @@
 
 ## Cut a release
 
+**v1.8.13 panel opening diagnostics (2026-11-30, 10:06 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.13)
+from `b5cd5f4953e108e19a45ba308b801d3e3d64b202` (release ID `463187276`).
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46392662471) and
+[exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/46394398145) passed 8/8 each;
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46395852562)
+passed 10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46397051008) passed 2/2.
+All nine checksums, the eight binary attestations and the Linux amd64/arm64
+image-to-download comparisons passed. Neither package's moving aliases changed;
+GitHub Latest remained v1.8.2. The panel image index is
+`sha256:124ef17a63a5099480e9f1014994124679e4f2b53dec2df7eb52652ba8e9dcc4`.
+On December 1 the published amd64 binary passed the loopback-only installed
+Chromium fixture: the private 302 and both login APIs exposed the timing, login
+and chart navigation worked, and both CSV downloads passed. This is artifact
+acceptance, not a production cutover or a demonstrated latency improvement.
+
+**v1.8.12 Agent WebSocket writer (2026-11-29, 11:51 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.12)
+from `46b02c6173ab85645bb29edcd4a544ba6a7cee32`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46257235905) and
+[exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/46258114707) passed 8/8 each;
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46258933787)
+passed 10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46259396724) passed 2/2.
+Nine published checksums and eight release-workflow binary attestations verified.
+Both packages' Linux amd64 and arm64 image binaries matched the downloads. Panel index
+`sha256:78b5379bb4c70505d3e64ee513f26ff60b92a1c004cd412dfacb6329855e6294`;
+Agent index `sha256:da17b1ce61198cb7f593b5908b8370ef0845f614461acebefd66fe8ba96dcfa4`.
+GitHub Latest stayed on v1.8.2; neither package's `latest` or `1.8` alias changed.
+
+The Agent now unlocks the WebSocket writer before publishing completion; a
+fast sequential caller could previously discard its result as a busy write.
+Thirty race-enabled runs of the WebSocket package, the hermetic Agent suite
+and the real pinned-transport test passed on the candidate. The downloaded
+linux-amd64 Agent then passed the actual-executable DNS/pinned-probe fixture
+in three fresh network namespaces and databases. An earlier repetition reused
+the same database and hit a duplicate fixture credential before probe startup;
+that attempt was not counted. This is artifact acceptance, not fleet rollout.
+The fix does not require a panel restart or an upgrade of the v1.8.11 panel.
+
+**v1.8.11 on-demand install version (2026-11-27, 20:01 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.11)
+from `cad50142b10611ab4214f000ede0c89edfe65c80`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46057858533) and
+[main CI](https://github.com/Aone2233/Nekomari/actions/runs/46058944171) each passed 8/8;
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46059939959)
+passed 10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46060817766)
+passed 2/2. Nine checksums and eight binary attestations verified; the amd64
+and arm64 panel and Agent binaries in the images matched the downloads. Panel
+index: `sha256:8d05fe424fc6076552a1cb60b748f9527d74d2ed2f894c1d3e39126d7be63b6a`.
+GitHub Latest remained v1.8.2 and neither package's moving tags changed.
+
+On isolated installations of the downloaded v1.8.10 and v1.8.11 panels,
+Chromium counted two vs. one `common:getVersion` calls when opening the signed-in
+node list, across both HTTP and WebSocket; neither issued a version GET on entry.
+On v1.8.11, opening the install dialog with `/api/version` returning 503 showed
+an error and no command. Retry against the actual server produced the release
+command. Both CSV downloads, the legal notice retry, keyboard release notes and
+ten navigation scenarios passed on the new download. This eliminates an eager
+version lookup; it does not establish faster first paint or meet the JS request
+budget. No production panel or Agent was changed as part of publication.
+
+**v1.8.10 background admin polling (2026-11-27, 14:58 UTC):** [Release v1.8.10](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.10)
+(ID `460742001`) is an opt-in prerelease at `d6b5920b3a555a7771d0efa46fde4d7a51f8b292`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46017271605) and
+[merge CI](https://github.com/Aone2233/Nekomari/actions/runs/46018630894) passed 8/8 each,
+[release and deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/46019940051) passed 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46020844439) passed 2/2.
+All nine checksums and eight binary attestations verified against the tagged
+source and release workflow. The linux/amd64 and linux/arm64 binaries in both
+image packages matched the downloads. The panel index is
+`sha256:45698099e814a0d48cc3570a950d848794cea5b21e93fe2abd3ed4f72d5d8323`.
+GitHub Latest remained v1.8.2 and neither package's moving aliases changed.
+
+The installed v1.8.9 and v1.8.10 amd64 downloads each served their actual
+embedded UI on a separate loopback-only synthetic installation. A Chromium
+visibility-event test counted requests to `/api/admin/client/list`: both
+fetched once on mount; over 11 seconds of simulated hidden state the old/new
+counts were 2/0, on returning immediately 0/1, and in the next visible poll
+window 1/1. Two visible notifications did not duplicate the new timer. The
+v1.8.10 download also passed both CSV exports, legal notice retry, keyboard
+release notes, guest sign-in and ten navigation scenarios (five locales, two
+widths). This is a background polling improvement, not a claim of faster
+first paint. The production rollout in this window was **v1.8.9**, not v1.8.10.
+
+**v1.8.9 deferred admin notices (2026-11-27, 14:09 UTC):** [Release v1.8.9](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.9)
+(ID `460681128`) is an opt-in prerelease from `c7037cb90a4e5343f6fa402679e48b0e5d4bb2a3`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46009764465) and
+[merge CI](https://github.com/Aone2233/Nekomari/actions/runs/46011255595) passed 8/8 each,
+[release and deployment checks](https://github.com/Aone2233/Nekomari/actions/runs/46012530046) 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/46013567293) 2/2.
+All nine checksums and eight binary attestations verified against the tag,
+source commit and release workflow. Both Linux architectures' panel and Agent
+image binaries matched their downloads. The panel index is
+`sha256:b56a53c3f1ed6e0f54141c59396112dc70f0832f6ebba91f4fb5edfc827a52fd`.
+GitHub Latest remained v1.8.2; neither package's moving aliases changed (Agent `1.8` absent).
+
+Three [cold signed-in visits](./TESTING.md#admin-cold-start) per **downloaded**
+version on the same 17-node fixture measured v1.8.8 → v1.8.9: 73 → 69 JS
+requests, 361,416 → 338,508 transfer bytes, median first visible node 4,420 →
+4,292 ms. The timing ranges overlap; these are not production timings. The
+downloaded amd64 panel passed both admin CSV exports, guest sign-in, keyboard
+release notes with focus return, and legal notice failure/retry/persistence;
+closed notices were not fetched. The same binary with its own extracted assets
+passed ten navigation scenarios across five languages and two widths. The
+public precache grew to 184 URLs (4,435,970 raw bytes; 1,311,471 individually
+gzipped); fewer signed-in requests did not reduce this separate budget.
+
+**v1.8.8 admin sidebar (2026-11-27, 08:32 UTC):** [Release v1.8.8](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.8)
+(release ID `460334845`) is an opt-in prerelease from `97b2ce5097c39baff51bfb5fd4ec27aa86d2181c`.
+[PR CI](https://github.com/Aone2233/Nekomari/actions/runs/45963439736) and
+[merge CI](https://github.com/Aone2233/Nekomari/actions/runs/45964731354) passed 8/8 each,
+[release and deployment checks](https://github.com/Aone2233/Nekomari/actions/runs/45965769341) 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45966574701) 2/2.
+Nine checksums and eight binary attestations verified. Linux amd64/arm64 panel
+and Agent image binaries matched the downloads. The panel index is
+`sha256:cd9fb874f22d1dd5d147743cc1049e8bff375dd96fd13a8d0789c04cd1da9ecb`.
+GitHub Latest remained v1.8.2; neither moving image alias changed (Agent `1.8` absent).
+
+On the [17-node cold-start fixture](./TESTING.md#admin-cold-start), three fresh
+signed-in Chromium visits per **published** build measured v1.8.7 → v1.8.8:
+median first row **4,581 → 4,509 ms**, 75 → 73 JS requests, 406,315 → 361,416
+JS transfer bytes. The payload reduction is clearer than the small timing change;
+this does not meet the under-35 target or measure production signed-in latency.
+The downloaded amd64 binary passed the guest sign-in, drawer and both admin CSV
+downloads. Its extracted admin files passed all ten navigation scenarios (five
+languages at two widths). The release artifact report counted 180,163 and
+176,481 gzip bytes for the public and admin entry respectively, and 182 public
+precache URLs (4,435,228 raw bytes; 1,310,804 when gzipped individually).
+
+**v1.8.7 signed-in node list (2026-11-27, 03:42 UTC):** [Release v1.8.7](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.7)
+is an opt-in prerelease at `2a9940d4808bd69a22a1463b7e17088bec8cdeef`.
+[Exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/45934276423) passed 8/8,
+[release and published deployment checks](https://github.com/Aone2233/Nekomari/actions/runs/45935130505) 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45935827653) 2/2.
+All nine checksums and eight binary attestations verified against the source,
+tag and signer workflow. Both Linux architectures' panel and Agent image binaries
+matched their downloads. The panel index is
+`sha256:62ef4b8970009b5581353bf262f35081cc2826904eb6eeb9195e0de97d59cff9`.
+GitHub Latest stayed on v1.8.2, and neither image's moving aliases changed
+(Agent `1.8` absent). This was not a production or Agent rollout.
+
+On the [17-node cold-start fixture](./TESTING.md#admin-cold-start), three fresh
+Chromium visits per published version measured **5,227 → 4,739 ms** median to
+the first visible node on authenticated `/admin/servers` (v1.8.6 → v1.8.7).
+Each visit transferred 80 → 75 same-origin JS files and 427,600 → 406,315 JS
+bytes. The attested amd64 binary also passed the keyboard drawer, focus return,
+both admin CSV downloads and guest sign-in tests. This does not measure a
+production account, CDN or device, or meet the under-35-request target.
+
+**v1.8.6 private homepage (2026-11-27, 02:47 UTC):** [Release v1.8.6](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.6)
+is an opt-in prerelease from `1e34a48c8cb0f0810754ce11128650863cfc336b`.
+[Exact main CI](https://github.com/Aone2233/Nekomari/actions/runs/45929154423) passed 8/8,
+[release and published deployment checks](https://github.com/Aone2233/Nekomari/actions/runs/45929942608) 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45930532978) 2/2.
+All nine checksums and all eight binary attestations verified against the signer
+workflow, tag and SHA. Both Linux architectures' panel and Agent image binaries
+matched their downloads. The panel index is
+`sha256:e514dbac8636dbc2244e31dcabfb04523b490ac5428c993ad87b857a6afdf6ac`.
+GitHub Latest stayed on v1.8.2. Neither image's moving aliases changed (Agent
+`1.8` absent). This was a GitHub release, not a production cutover.
+
+The attested amd64 panel passed the installed admin CSV and guest sign-in
+regression. In a separate loopback-only private installation with the patched
+Emerald theme, three fresh Chromium processes per published version navigated
+to `/` with service workers blocked, cache disabled, 4× CPU slowdown and 150 ms
+latency (10/5 Mibit/s). Median time to a visible password field was **2,879 →
+2,240 ms** (v1.8.5 → v1.8.6). Theme scripts fell from seven to zero, HTTP 401s
+from one to zero; both versions still loaded 19 admin scripts. The old `/`
+returned 200 and booted the theme; the new `/` returned 302 to `/admin`. This
+is a cold fixture, not a public CDN or a signed-in server-list measurement.
+
+**v1.8.5 admin cold start (2026-11-27):** [Release v1.8.5](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.5)
+is an opt-in prerelease at `60c2d94a3d2812279db1d657fc0ddb3d63f174a5`.
+[Main CI](https://github.com/Aone2233/Nekomari/actions/runs/45922264273) passed 8/8,
+[release and published deployment checks](https://github.com/Aone2233/Nekomari/actions/runs/45923210369) 10/10,
+and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45923904588) 2/2.
+All nine checksums and eight binary attestations verified against that tag,
+source and release workflow. Both Linux architectures' panel and Agent image
+binaries matched the downloads. The published amd64 panel passed the isolated
+default and admin CSV tests (including guest retry and deep-link sign-in) and
+execution-history browser test. GitHub Latest remained v1.8.2; neither image's
+`latest` or `1.8` alias changed (Agent `1.8` absent). See the [production
+check and recovery record](./DEPLOY-OC424.md#v185-panel-cutover-2026-11-27-utc).
+
+**v1.8.4 terminal dialogs (2026-11-26):** [Release v1.8.4](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.4)
+is an opt-in prerelease from `7003444`, not GitHub Latest. [Exact CI](https://github.com/Aone2233/Nekomari/actions/runs/45835951954)
+passed 8/8, [release and published deployment verification](https://github.com/Aone2233/Nekomari/actions/runs/45837668922)
+10/10 and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45838918535) 2/2.
+All nine checksums verified, as did the eight binaries' attestations against the
+tag, source SHA and signer workflow. Both architectures' panel and Agent image
+binaries matched the downloads. The published amd64 panel also passed the
+isolated CSV and execution-history browser tests. GitHub Latest stayed on
+v1.8.2 and neither image's `latest` or `1.8` alias changed (Agent `1.8` absent).
+No Agent update is required. See the [production record](./DEPLOY-OC424.md#v184-panel-cutover-2026-11-26-utc).
+
+**v1.8.3 execution-history panel slice (2026-11-26):** [Release v1.8.3](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.3)
+was published as a prerelease from `0f4f84d`, with standard Agent filenames.
+[Exact-source CI](https://github.com/Aone2233/Nekomari/actions/runs/45765821546) passed 8/8,
+[release and published-artifact verification](https://github.com/Aone2233/Nekomari/actions/runs/45766977017) 10/10,
+and [Docker](https://github.com/Aone2233/Nekomari/actions/runs/45767724352) 2/2.
+All nine checksums and all eight binaries' attestations verified against the tag,
+source SHA and release workflow. Linux amd64 and arm64 panel and Agent image
+binaries matched the downloads. GitHub Latest remained v1.8.2, the Docker
+`latest` and `1.8` aliases were unchanged (Agent `1.8` absent). Do not promote
+this release or change Agent targets as part of the panel cutover. This ships
+one v1.9 feature, not the whole milestone.
+
+**v1.8.2 publication evidence (2026-11-24):** [Release ID 456220909](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.2) was published as a prerelease at `d58ec32`. [Exact CI](https://github.com/Aone2233/Nekomari/actions/runs/45307225895), [release verification](https://github.com/Aone2233/Nekomari/actions/runs/45308351923) and [image publication](https://github.com/Aone2233/Nekomari/actions/runs/45310050142) passed; the checksums and attestations of all eight binaries were verified. After acceptance of all 16 Agents, GitHub Latest was moved from v1.7.29 to v1.8.2; verification completed at 03:42:37 UTC. The release ID, git tag and attachment IDs/digests were unchanged. All five Agent installer URLs under `releases/latest/download/` selected the v1.8.2 files. Neither image’s `latest` or `1.8` alias changed (the Agent `1.8` alias remained absent).
+
+**v1.8.2 staged publication policy (not a rollout record):** Publish the plain
+version tag as a GitHub *prerelease*, not Latest, with standard Agent filenames.
+Merely withholding Latest from a stable release is insufficient: stable Agents
+search the release list. Drafts and prereleases are skipped by both ordinary
+and panel-targeted stable selection. Keep both Docker moving aliases unchanged.
+
+Require green CI on the tagged commit (including the WebSocket fix), published
+amd64/arm64 verification, provenance, checksums and both Docker image checks.
+Before production, retain and restore-test a fresh off-host backup. Upgrade
+the panel by digest, then install the verified Agent explicitly on a canary;
+check the service executable, reported version and fresh samples before
+continuing in batches. Retain per-node rollback binaries. Stop on failure.
+Only after fleet acceptance, promote **the same release ID** (no retag, no
+asset replacement) to stable and GitHub Latest. Verify the Latest API and
+installer asset URLs; never move Docker `latest` or `1.8` for this release.
+
 **v1.8.1 release (2026-11-16):** The [formal release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.1)
 was published from merge commit `787a4cd19e3750ad4fcd6c25aa273b303c415b7a`.
 Exact-commit CI [43790273368](https://github.com/Aone2233/Nekomari/actions/runs/43790273368)

@@ -8,6 +8,109 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.13] — 2026-11-30 (opt-in panel release)
+
+- The panel now reports its time to start a non-cacheable login response in
+  `Server-Timing`. A slow private-home redirect or login bootstrap API call
+  can be compared with the browser's wait for that same request. Cache policy,
+  login behavior and Agent versions are unchanged.
+
+## [1.8.12] — 2026-11-29 (opt-in Agent release)
+
+- The Agent no longer treats a completed WebSocket write as a busy connection.
+  A fast pinned probe could otherwise discard its result and close a healthy
+  socket just after sending its permit response. No panel upgrade is required.
+
+## [1.8.11] — 2026-11-27 (opt-in panel release)
+
+- Opening the server list no longer looks up the panel version for an unopened
+  node installer. The install dialog checks the version on first use, pins
+  snapshot installs on the first generated command, and offers a retry rather
+  than guessing if the version is unavailable. No Agent upgrade is required.
+
+## [1.8.10] — 2026-11-27 (opt-in panel release)
+
+- The admin server list pauses its five-second polling timer while the tab is
+  hidden. Returning to it immediately refreshes the list and resumes the usual
+  cadence; there is no extra fetch on initial mount. No Agent update is needed.
+
+## [1.8.9] — 2026-11-27 (opt-in panel release)
+
+- The admin panel no longer downloads the legal notice after it has been accepted,
+  or the release notes before they are opened. The update indicator opens with
+  the keyboard and returns focus when dismissed.
+
+## [1.8.8] — 2026-11-27 (opt-in panel release)
+
+- The admin sidebar no longer downloads a JavaScript animation library to open
+  the menu. Resizing within the same breakpoint preserves the menu choice;
+  collapsed groups no longer leave invisible links in the keyboard tab order.
+
+## [1.8.7] — 2026-11-27 (opt-in panel release)
+
+- The signed-in server list no longer loads the machine details drawer or
+  initializes the edit and billing forms for every node before they are opened.
+  The drag handles share one viewport subscription across the table.
+
+## [1.8.6] — 2026-11-27 (opt-in panel release)
+
+- A fresh anonymous browser opening a private Emerald Insights homepage now
+  goes directly to `/admin` instead of downloading the theme to discover it
+  needs to sign in. Public panels, existing sessions, share links and probes
+  keep the theme response. No Agent upgrade is needed.
+
+## [1.8.5] — 2026-11-27 (opt-in panel release)
+
+- The admin sign-in screen no longer starts the dashboard, fetches protected
+  settings or opens the monitoring socket before there is a session. Signing
+  in opens the originally requested route without reloading the document.
+  The node list loads install and discovery forms only when opened.
+
+## [1.8.4] — 2026-11-26 (opt-in panel release)
+
+- Terminal dialogs keep keyboard focus inside the dialog and start destructive
+  confirmations on Cancel. In Go to File, the file name announced by a screen
+  reader follows the arrow-key highlight; Tab goes directly to Cancel, and
+  Enter there cancels instead of opening the highlighted file.
+
+## [1.8.3] — 2026-11-26 (opt-in panel release)
+
+- Register panel shutdown signals before announcing or opening the normal or
+  guide HTTP listener. Previously a SIGTERM in that window could skip cleanup
+  even though startup was already visible to an operator.
+
+- **Execution history.** Add a paged,
+  `tasks:read`-scoped view with explicit bounded command/output reads, warning
+  labels and five locales. Earliest-result and completion times use the panel
+  language and show seconds and the viewer's time zone. Startup backfills a
+  stable task order, including tasks written during a rollback. Synthetic browser, focused Go and isolated
+  old/new/old/new startup checks cover the implementation; the rollback-era
+  tasks were SQL fixtures, not Agent-dispatched commands. No Agent upgrade is required.
+  Unaddressable legacy rows are skipped and counted rather than failing the page, and
+  paging continues past them. If a task or result page fails, Retry requests
+  that page again; Refresh explicitly starts over. A page's counts come from one aggregate statement, so
+  they are exact and the list no longer holds the single main connection for 20
+  round trips; see `docs/EXEC-HISTORY-DESIGN.md`.
+
+## [1.8.2] — 2026-11-24
+
+- Pin the panel and Agent to the upstream Gorilla WebSocket masking-key fix
+  for [GO-2026-6278](https://pkg.go.dev/vuln/GO-2026-6278). Both Go modules
+  previously selected v1.5.3. A dependency update in source does not patch
+  already running binaries.
+
+- **Node charts and CSV exports in the admin server list.** A third-party
+  theme can replace the public node page and omit its exports. Each node now
+  links to the built-in historical chart under `/admin/servers/:uuid/charts`,
+  with both downloads and no need to switch themes.
+
+- **Documentation index and link check.** `README.md` now lists all 80 top-level
+  documents in `docs/` — the 19 it described plus 61 generated entries under
+  their own titles — and the two relative links that pointed at nothing are
+  fixed. `script/docs-index.mjs` checks every tracked markdown file in CI, so the
+  next unlisted document or dead link fails a check instead of a reader's time.
+  Dated records under `docs/audits/` are checked but not listed.
+
 ### v1.8.1 candidate — probe correctness
 
 - Build CI and release artifacts with Go 1.27.4 to address GO-2026-6859 in

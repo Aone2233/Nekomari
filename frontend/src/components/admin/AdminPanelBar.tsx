@@ -1,16 +1,14 @@
 import { Cross1Icon, ExitIcon } from "@radix-ui/react-icons";
 import {
-  Button,
+  Dialog,
   Callout,
   Flex,
   Grid,
   IconButton,
   Text,
 } from "@radix-ui/themes";
-import { AnimatePresence, motion, type Variants } from "framer-motion"; // 引入 Framer Motion
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { formatTime } from "@/components/status/slaFormat";
 import { Link, useLocation /*useNavigate*/ } from "react-router-dom";
 import ColorSwitch from "../ColorSwitch";
 import LanguageSwitch from "../Language";
@@ -25,12 +23,9 @@ import type { MenuItem } from "../../types/menu";
 import { iconMap, resolvePluginIcon } from "../../utils/iconHelper";
 import { ChevronDownIcon } from "@radix-ui/react-icons";
 import { TablerMenu2 } from "../Icones/Tabler";
-import LoginDialog from "../Login";
 import InlineSvgIcon from "../InlineSvgIcon";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
-import { useAccount } from "@/contexts/AccountContext";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
-import Tips from "../ui/tips";
 import { CircleFadingArrowUp } from "lucide-react";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { invalidateSettingsCache } from "@/lib/api";
@@ -46,6 +41,7 @@ import {
 
 // 将JSON配置转换为类型安全的菜单项数组 (基础静态菜单)
 const baseMenuItems = (menuConfig as { menu: MenuItem[] }).menu;
+const ReleaseNotesContent = lazy(() => import("./ReleaseNotesContent"));
 
 // 规范化版本为 [major, minor, patch] 数组，忽略前缀 v 和后缀
 //
@@ -95,9 +91,13 @@ function isMenuActive(item: ExtendedMenuItem, pathname: string): boolean {
 
 const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
   const { call } = useRPC2Call();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { account } = useAccount();
   const isMobile = useIsMobile();
+  const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
+  const [previousMobile, setPreviousMobile] = useState(isMobile);
+  if (previousMobile !== isMobile) {
+    setPreviousMobile(isMobile);
+    setSidebarOpen(!isMobile);
+  }
   const ishttps = window.location.protocol === "https:";
   const [t, i18n] = useTranslation();
   const location = useLocation();
@@ -117,10 +117,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
     i18n.language ||
     (typeof navigator !== "undefined" ? navigator.language : "");
   // GitHub 最新发布信息与更新检测
-  const [latestRelease, setLatestRelease] = useState<GithubReleaseInfo | null>(
-    null,
-  );
-  const [updateAvailable, setUpdateAvailable] = useState(false);
   const [releasesSince, setReleasesSince] = useState<GithubReleaseInfo[]>([]);
 
   const currentTheme = publicInfo?.theme;
@@ -286,14 +282,10 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
           isNewerVersion(r?.tag_name || r?.name, currentVersion),
         );
         setReleasesSince(valid);
-        setLatestRelease(valid.length ? valid[0] : null);
-        setUpdateAvailable(valid.length > 0);
       } catch (e) {
         console.warn("加载 GitHub 最新发布失败:", e);
         if (!ignore) {
-          setLatestRelease(null);
           setReleasesSince([]);
-          setUpdateAvailable(false);
         }
       }
     }
@@ -303,13 +295,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
       ignore = true;
     };
   }, [publicInfo, versionInfo]);
-  // Handle responsive behavior
-  useEffect(() => {
-    const handleResize = () => setSidebarOpen(!isMobile);
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [isMobile]);
 
   // 主题配置和插件注入页面分别作为“主题”“插件”主菜单的二级菜单。
   const mergedBaseMenuItems: ExtendedMenuItem[] = useMemo(() => {
@@ -346,46 +331,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
       ? menuOverrides.values
       : null;
 
-  // 侧边栏动画变体
-  const sidebarVariants: Variants = {
-    open: {
-      width: isMobile ? "100vw" : "240px",
-      opacity: 1,
-      transition: {
-        type: "spring",
-        stiffness: 300,
-        damping: 30,
-      },
-    },
-    closed: {
-      width: 0,
-      opacity: isMobile ? 0 : 1, // 移动端完全透明
-      transition: {
-        type: "spring",
-        stiffness: 300,
-        damping: 30,
-      },
-    },
-  };
-
-  // 内容区域动画变体
-  const contentVariants = {
-    open: {
-      opacity: isMobile ? 0 : 1,
-      x: isMobile ? "100%" : 0,
-      transition: {
-        duration: 0.3,
-      },
-    },
-    closed: {
-      opacity: 1,
-      x: 0,
-      transition: {
-        duration: 0.3,
-      },
-    },
-  };
-
   function logout() {
     // Session boundary: do not let a later render reuse this session's settings.
     void invalidateSettingsCache();
@@ -405,12 +350,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
         }}
       >
         {/* Navbar */}
-        <motion.nav
-          className="km-admin-panel-topbar col-span-2"
-          initial={{ y: 0 }}
-          animate={{ y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-        >
+        <nav className="km-admin-panel-topbar col-span-2">
           <Flex
             gap="3"
             p="2"
@@ -423,6 +363,8 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                 variant="ghost"
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 title={t("common.menu_sidebar", "Menu")}
+                aria-expanded={sidebarOpen}
+                aria-controls="km-admin-sidebar"
                 aria-label={t("common.menu_sidebar", "Menu")}
                 style={{
                   display: isMobile && sidebarOpen ? "none" : "flex",
@@ -434,65 +376,20 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
               <a href="/" target="_blank" rel="noopener noreferrer">
                 <label className="text-xl font-bold">Nekomari</label>
               </a>
-              {updateAvailable && releasesSince.length > 0 && (
-                <Tips
-                  mode="dialog"
-                  className="check-update"
-                  trigger={<CircleFadingArrowUp color="#FB4141" size="16" />}
-                >
-                  <div className="flex flex-col gap-2 max-w-[80vw] md:max-w-[720px]">
-                    <label className="font-bold">
-                      {t("common.update_available")}
-                    </label>
-                    <div className="text-sm text-muted-foreground">
-                      <span style={{ marginRight: 8 }}>
-                        {(publicInfo as any)?.version || versionInfo?.version}
-                      </span>
-                      <span>{"> "}</span>
-                      <span>
-                        {(latestRelease?.tag_name || latestRelease?.name) ?? ""}
-                      </span>
-                    </div>
-
-                    <div className="rounded-md p-2 overflow-auto max-h-80">
-                      <div className="flex flex-col gap-4 text-sm">
-                        {releasesSince.map((r) => (
-                          <div key={r.html_url} className="flex flex-col gap-2">
-                            <div className="flex items-center justify-between">
-                              <div className="font-medium">
-                                {r.name || r.tag_name}
-                              </div>
-                              {r.published_at && (
-                                <div className="text-xs text-muted-foreground">
-                                  {formatTime(r.published_at)}
-                                </div>
-                              )}
-                            </div>
-                            <div className="whitespace-pre-wrap break-words">
-                              {r.body || ""}
-                            </div>
-                            <div
-                              style={{
-                                height: 1,
-                                background: "var(--accent-5)",
-                                opacity: 0.5,
-                              }}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex justify-end">
-                      <a
-                        href={latestRelease?.html_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <Button variant="soft">Github</Button>
-                      </a>
-                    </div>
-                  </div>
-                </Tips>
+              {releasesSince.length > 0 && (
+                <Dialog.Root>
+                  <Dialog.Trigger>
+                    <IconButton variant="ghost" className="check-update" aria-label={t("common.update_available")}>
+                      <CircleFadingArrowUp color="#FB4141" size="16" />
+                    </IconButton>
+                  </Dialog.Trigger>
+                  <Dialog.Content>
+                    <Dialog.Title>{t("common.update_available")}</Dialog.Title>
+                    <Suspense fallback={<p role="status">{t("loading")}</p>}>
+                      <ReleaseNotesContent releases={releasesSince} currentVersion={(publicInfo as any)?.version || versionInfo?.version} />
+                    </Suspense>
+                  </Dialog.Content>
+                </Dialog.Root>
               )}
               <label
                 className="text-sm text-muted-foreground self-end overflow-hidden"
@@ -504,15 +401,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
               </label>
             </Flex>
             <Flex gap="3" align="center" overflowX="auto" className="km-admin-panel-controls">
-              {account && !account.logged_in && (
-                <LoginDialog
-                  autoOpen={true}
-                  showSettings={false}
-                  onLoginSuccess={() => {
-                    window.location.reload();
-                  }}
-                />
-              )}
               <ThemeSwitch />
               <ColorSwitch />
               <LanguageSwitch />
@@ -528,17 +416,15 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
               </IconButton>
             </Flex>
           </Flex>
-        </motion.nav>
+        </nav>
 
         {/* Sidebar */}
-        <AnimatePresence>
-          <motion.div
-            variants={sidebarVariants}
-            initial="closed"
-            animate={sidebarOpen ? "open" : "closed"}
-            exit="closed"
-            className="km-admin-panel-nav"
+          <div
+            id="km-admin-sidebar"
+            inert={!sidebarOpen}
+            className="km-admin-panel-nav motion-safe:transition-[width] motion-safe:duration-200"
             style={{
+              width: sidebarOpen ? (isMobile ? "100vw" : 240) : 0,
               backgroundColor: "var(--accent-1)",
               height: "100%",
               position: isMobile ? "absolute" : "relative",
@@ -635,9 +521,10 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                     if (item.children && item.children.length) {
                       return (
                         <div key={item.path}>
-                          <Flex
-                            className="p-2 gap-2 border-l-[4px] border-transparent cursor-pointer hover:bg-accent-3 rounded-md"
-                            align="center"
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            className="flex w-full items-center text-start p-2 gap-2 border-l-[4px] border-transparent cursor-pointer hover:bg-accent-3 rounded-md"
                             onClick={() => {
                               setMenuOverrides((previous) => {
                                 const values =
@@ -679,17 +566,8 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                                 transition: "transform 0.2s",
                               }}
                             />
-                          </Flex>
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={
-                              isOpen
-                                ? { height: "auto", opacity: 1 }
-                                : { height: 0, opacity: 0 }
-                            }
-                            transition={{ duration: 0.2 }}
-                            style={{ overflow: "hidden" }}
-                          >
+                          </button>
+                          <div hidden={!isOpen}>
                             <Flex direction="column" className="ml-4 gap-1">
                               {item.children.map((child: MenuItem) => (
                                 <SidebarItem
@@ -714,7 +592,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                                 />
                               ))}
                             </Flex>
-                          </motion.div>
+                          </div>
                         </div>
                       );
                     }
@@ -747,13 +625,10 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                 )}
               </Flex>
             </Flex>
-          </motion.div>
-        </AnimatePresence>
+          </div>
 
         {/* Main Content */}
-        <motion.div
-          variants={contentVariants}
-          animate={sidebarOpen ? "open" : "closed"}
+        <div
           className="km-admin-panel-content"
           style={{
             backgroundColor: "var(--accent-3)",
@@ -801,7 +676,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
               content
             )}
           </div>
-        </motion.div>
+        </div>
       </Grid>
     </>
   );

@@ -580,69 +580,29 @@ func TestATruncatedCacheIsDetectedAndRebuilt(t *testing.T) {
 	}
 }
 
-// waitForThemeCacheMarker 轮询等待默认主题的缓存出现 .complete，返回缓存目录。
-//
-// 预热是异步的（PrewarmDefaultThemeCache 起一个 goroutine），测试只能等它落地。判据用
-// 标记文件而不是「目录存在」：目录在解压过程中就已经出现，而标记只在全部条目写完、
-// 字节数核对通过、rename 之后才出现 —— 那才是「可以用了」的那一刻。
-func waitForThemeCacheMarker(t *testing.T, timeout time.Duration) string {
+func prewarmAndCheckPublishedCache(t *testing.T) string {
 	t.Helper()
+	<-PrewarmDefaultThemeCacheDone()
 	pattern := filepath.Join(DataDir, themeCacheDirName, "*", themeCacheMarker)
-	deadline := time.Now().Add(timeout)
-	for {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			t.Fatalf("glob %q: %v", pattern, err)
-		}
-		// The marker is written inside the .tmp-<pid> staging directory before the rename, so a
-		// glob can see it there first. Only a marker in a *published* directory means the cache
-		// is ready; returning the staging path made the caller read a directory that had just
-		// been renamed away (caught by Windows CI, whose rename is slower).
-		published := make([]string, 0, len(matches))
-		for _, match := range matches {
-			if strings.Contains(filepath.Base(filepath.Dir(match)), ".tmp-") {
-				continue
-			}
-			published = append(published, match)
-		}
-		if len(published) == 1 {
-			return filepath.Dir(published[0])
-		}
-		if len(published) > 1 {
-			t.Fatalf("%d cache directories carry a completion marker in %s: only one archive hash can be current",
-				len(published), filepath.Join(DataDir, themeCacheDirName))
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the disk cache did not appear within %s (nothing matched %q)", timeout, pattern)
-		}
-		time.Sleep(5 * time.Millisecond)
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// Keep cleanup behind the prewarm even when a marker assertion fails.
-func startThemeCachePrewarmForTest(t *testing.T) <-chan struct{} {
-	t.Helper()
-	done := prewarmDefaultThemeCacheAsync()
-	t.Cleanup(func() { <-done })
-	return done
+	dir := filepath.Join(DataDir, themeCacheDirName, embeddedDistArchiveKey())
+	if len(matches) != 1 || matches[0] != filepath.Join(dir, themeCacheMarker) {
+		t.Fatalf("after prewarm, found completion markers %q; want only the published marker in %q", matches, dir)
+	}
+	return dir
 }
 
 // 启动预热必须真的把缓存建出来，而且整个过程不碰内存副本 —— 预热买的是「第一个访客
 // 不用等 300-370ms」，不是「内存里多一份 33 MiB」。
 func TestPrewarmMaterialisesTheDiskCache(t *testing.T) {
 	t.Chdir(t.TempDir())
-	cacheRoot := enableThemeCacheForTest(t)
+	enableThemeCacheForTest(t)
 	forgetEmbeddedDistForTest(t)
 
-	done := startThemeCachePrewarmForTest(t)
-
-	dir := waitForThemeCacheMarker(t, 30*time.Second)
-	// 标记出现说明文件已经写完；<-done 再等后台那次调用整体返回，
-	// 这样用例结束时的状态重置不会与它打架。
-	<-done
-	if want := filepath.Join(cacheRoot, embeddedDistArchiveKey()); dir != want {
-		t.Fatalf("the prewarmed cache directory = %q, want %q", dir, want)
-	}
+	dir := prewarmAndCheckPublishedCache(t)
 	if _, err := os.Stat(filepath.Join(dir, IndexFile)); err != nil {
 		t.Fatalf("the prewarmed cache has no %q: %v", IndexFile, err)
 	}
@@ -658,9 +618,7 @@ func TestTheFirstRequestAfterPrewarmIsServedFromTheCache(t *testing.T) {
 	forgetEmbeddedDistForTest(t)
 	forgetHashedAssetManifests()
 
-	done := startThemeCachePrewarmForTest(t)
-	dir := waitForThemeCacheMarker(t, 30*time.Second)
-	<-done
+	dir := prewarmAndCheckPublishedCache(t)
 
 	response := get(t, router, "/themes/default/dist/index.html")
 	if response.Code != http.StatusOK {
@@ -710,9 +668,7 @@ func TestPrewarmDoesNotMaterialiseTwice(t *testing.T) {
 	forgetEmbeddedDistForTest(t)
 	forgetHashedAssetManifests()
 
-	done := startThemeCachePrewarmForTest(t)
-	dir := waitForThemeCacheMarker(t, 30*time.Second)
-	<-done
+	dir := prewarmAndCheckPublishedCache(t)
 	marker := filepath.Join(dir, themeCacheMarker)
 	before, err := os.Stat(marker)
 	if err != nil {

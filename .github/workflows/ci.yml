@@ -17,6 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  windows-canary:
+    name: Windows Agent rollback rehearsal
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rehearse timeout rollback and acknowledged swap
+        run: ./deploy/windows-canary/rehearse.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rehearsed-windows-canary
+          path: ${{ runner.temp }}/nekomari-canary.exe
+          if-no-files-found: error
+          retention-days: 3
+
   frontend-browser:
     name: frontend browser (ubuntu)
     # Keep this in step with the pinned Playwright release's supported hosts.
@@ -49,7 +66,9 @@ jobs:
           python script/ping-family.browser.spec.py
           python script/offline-notification.browser.spec.py
           python script/load-preview.browser.spec.py
+          python script/exec-history.browser.spec.py
           python script/file-manager.browser.spec.py
+          python script/terminal-dialog.browser.spec.py
           python script/selector-state.browser.spec.py
           python script/number-picker.browser.spec.py
           python script/remote-file-tree.browser.spec.py
@@ -164,12 +183,17 @@ jobs:
         run: python3 -W error::ResourceWarning deploy/sla-generations-smoke.py --panel-binary ./nekomari
       - name: Check SLA span explanations in both embedded pages
         run: python -W error::ResourceWarning frontend/script/sla-span-panel.spec.py --panel-binary ./nekomari
+      - name: Check both admin chart downloads under a replacement public theme
+        run: |
+          sudo unshare -n sh -ec 'ip link set lo up; exec sudo -u "$1" -H "$2" -W error::ResourceWarning frontend/script/metric-chart-csv-panel.spec.py --panel-binary ./nekomari --admin-chart' sh "$(id -un)" "$(command -v python)"
       - name: Check incomplete traffic forecast directions in a synthetic Panel
         run: python3 -W error::ResourceWarning deploy/forecast-direction-smoke.py --panel-binary ./nekomari
       - name: Test saved alert rule preview on an isolated Panel
         run: python3 -W error::ResourceWarning deploy/load-preview-smoke.py --panel-binary ./nekomari
       - name: Check saved alert rule preview in the embedded admin UI
         run: python -W error::ResourceWarning frontend/script/load-preview-panel.spec.py --panel-binary ./nekomari
+      - name: Check execution history in the embedded admin UI
+        run: python -W error::ResourceWarning frontend/script/exec-history-panel.spec.py --panel-binary ./nekomari
       - name: Check nullable price expiry in the embedded admin UI
         run: python frontend/script/price-expiry.spec.py --panel-binary ./nekomari
       - name: Check uptime history ingestion and embedded admin UI
@@ -306,6 +330,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -321,6 +348,9 @@ jobs:
         # action.yml 逐个核对；读不到（composite/local）只打印，不算问题，
         # 所以网络抖动不会让它变红。
         run: python deploy/check-action-inputs.py
+
+      - name: Check the documentation index and relative links
+        run: node script/docs-index.mjs
 
       - name: Check the published documentation site
         # site/README.md 说这一步 "not optional"：mkdocs --strict 能发现坏链，但

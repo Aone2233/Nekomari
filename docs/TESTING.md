@@ -2,6 +2,15 @@
 
 ## Running the suite
 
+The Windows Agent rollback rehearsal runs on a disposable Windows runner with
+no production credentials. It starts the two digest-pinned release binaries
+against loopback under a SYSTEM scheduled task. With no acknowledgement the
+native guard must restore the previous executable and restart it; the second
+run must keep the new PID after a matching acknowledgement. Both runs check
+the task definition and retained rollback digest. Only the guard executable
+that passed both cases is uploaded. This fixture does not test production
+telemetry or grant permission to change a host's execution policy.
+
 ```bash
 # server + shared packages
 go test ./...
@@ -24,6 +33,12 @@ a `-run` allowlist, which silently excluded every test not named in it — 552 r
 tests down to 79 — and it hid two `agent/unlock` tests that had been failing since
 the commit that added them.
 
+The theme prewarm tests check the disk after the worker signals completion.
+They require a single `.complete` in the expected archive-hash directory; a
+marker in a staging directory or a fallback to memory does not pass. They are
+correctness tests, not a 30-second disk-speed benchmark: on a Windows runner
+the marker was published after the old polling deadline.
+
 Frontend checks run from `frontend` after `npm ci`: `npm test`, `npm run lint`
 and `npm run build`. A separate CI job starts Vite on loopback and drives
 Chromium against the mounted fixtures listed below. To run them locally:
@@ -36,6 +51,7 @@ python script/chart-a11y.spec.py
 python script/compiler-static.browser.spec.py
 python script/admin-clock.browser.spec.py
 python script/file-manager.browser.spec.py
+python script/terminal-dialog.browser.spec.py
 python script/selector-state.browser.spec.py
 python script/number-picker.browser.spec.py
 python script/remote-file-tree.browser.spec.py
@@ -49,6 +65,7 @@ python script/client-token.browser.spec.py
 | `compiler-static.browser.spec.py` | `components/PriceTags` | free-to-paid mount reads the clock; missing/invalid expiry stays neutral, renewal and minute ticks update urgency on desktop-light/mobile-dark |
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
 | `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response |
+| `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards |
 | `selector-state.browser.spec.py` | `components/SelectorDialog`, `components/NodeSelectorDialog` | cancel/confirm and external value updates, an uncontrolled node dialog's open/cancel/confirm, and a parent-controlled open without a trigger |
 | `number-picker.browser.spec.py` | `components/ui/number-picker`, and the real `pages/admin/log` | one `onChange` per valid keystroke, an out-of-range draft kept then clamped on blur, a `defaultValue` change re-syncing without reporting, an unrelated parent render reporting nothing, and the log page's pagination: page 2 stays page 2, and editing the limit returns to page 1 exactly once |
 | `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, and selection and context-menu targeting |
@@ -72,12 +89,113 @@ every admin page other than `dashboard` and `log` still has **no** browser
 coverage, and changes there rest on the type checker, lint, the unit tests and
 the build.
 
-`npm run audit:compiler` is an advisory migration inventory and exits nonzero
-while the remaining React Compiler recommendations are unresolved. It is not a
-release gate; the configured `npm run lint` has zero allowed warnings. Read its
-counts from the JSON formatter rather than the default `stylish` output, which
-interleaves each finding's primary and related locations and so overstates the
-total by roughly 5%.
+`npm run audit:compiler` is a separate CI gate from `npm run lint`: configured
+lint rules do not cover every shape the React Compiler rejects.
+
+### Admin cold start
+
+After `npm run build` in `frontend/`, run `npm run --silent report:assets`.
+It reports each public/admin entry separately from its Vite manifest, then
+counts distinct public precache URLs and sums their raw and individual gzip-9
+sizes. Pass `-- /path/to/dist` to inspect an existing production build. These
+are artifact sizes, not the JS request count or time to first visible node;
+measure those in the browser as described here.
+
+The installed `metric-chart-csv-panel.spec.py --admin-chart` regression starts
+from a guest deep link. A failed account read must offer Retry, and neither a
+guest nor an unknown session should open the monitoring socket or send protected
+requests. Signing in through the actual form must reveal the requested chart
+without a second document navigation, preserving its query and fragment. The
+server still enforces authorization; the UI gate only avoids unnecessary work.
+
+The same browser spec installs a marker theme with the `emerald-insights` short
+name: a public guest and a signed-in private browser must see its homepage;
+a fresh private guest must reach the real login via an HTTP 302 from `/`,
+without starting protected requests. No bundled copy of Emerald or production
+credentials are required. `TestPrivateEmeraldHomeNavigation` covers probes,
+deep links, share credentials and cache policy for both response variants.
+
+The same installed-browser check inspects the private 302 itself (not just
+the final document), then reads `nekomari-app` from Chromium's Resource
+Timing entries for `/api/me` and `/api/public`. The router tests check that
+cacheable responses are not annotated and the duration stops at first header
+commit, including implicit writes, status-only responses and flushes.
+
+The admin-chart run also supplies a synthetic newer release. On the real node
+list, neither the accepted legal notice nor the unopened release notes may be
+requested. The update button must open the notes with Enter and regain focus on
+Escape. A Chinese installation with the notice still outstanding must show the
+full text, remain open on a failed settings write and persist acceptance on retry.
+
+In a 17-node comparison of the **v1.8.8 download and the local deferred-notices
+candidate**, the admin layout's static import closure decreased from 48 to 42 JS
+files (252,094 → 230,372 gzip bytes). Three fresh signed-in visits per build
+transferred 73 → 69 JS files and 361,416 → 332,649 JS bytes. Median first node
+was 4,483 → 4,218 ms; these small samples overlap and are not production latency.
+The public precache is a separate budget, not a saving: 182 → 184 URLs and
+4,435,228 → 4,435,970 raw bytes for these builds.
+
+For the signed-in server list the spec also observes real asset requests: the
+row-dialog chunk must be absent when the node is visible, and fetched once
+when the name button is activated from the keyboard. The drawer must show that
+node's UUID, take focus and return it to the same trigger on Escape before the
+chart/CSV checks continue. The separate mounted admin-mutations suite covers
+edit and billing error/retry without losing the entered values.
+
+`admin-tools-navigation.browser.spec.py` opens the actual tools through the
+sidebar in five locales at desktop and phone widths. It checks that a closed
+group hides its links, then uses Enter on the disclosure before following the
+link. In the 17-node cold-start fixture, the post-v1.8.7 sidebar candidate
+reduced the admin layout's static JS closure from 50 to 48 files (294,917 →
+252,094 bytes, each file gzipped at level 9). Three signed-in browser visits
+per build transferred 75 → 73 JS files and 406,315 → 355,151 JS bytes;
+median first visible node was 5,247 → 4,576 ms. The comparison used the v1.8.7
+release and a local candidate, not two public deployments.
+
+For a timing comparison, use separate old/candidate panel processes on the same
+disposable installation with 17 synthetic nodes. Start a fresh Chromium process
+per visit, block service workers, disable the HTTP cache and use a 1365×768
+viewport with `zh-CN`. Set 4× CPU slowdown, 150 ms latency, 10 Mibit/s down and
+5 Mibit/s up. Start timing before navigation; stop when the password field is
+visible on `/admin`, or the first fixture node name is visible on authenticated
+`/admin/servers`. Count same-origin JS requests and transfer bytes after another
+2 seconds. Sign in via a separate API context for the latter so setup does not
+warm the browser. Do not run this against a production account.
+
+Three cold visits per route/build (v1.8.4 → candidate, median):
+
+| Route | Visible | JS requests | JS transfer |
+|---|---:|---:|---:|
+| Guest `/admin` | 4,167 → 1,922 ms | 66 → 19 | 501,538 → 234,073 bytes |
+| Signed-in `/admin/servers` | 5,616 → 4,909 ms | 86 → 80 | 440,318 → 419,697 bytes |
+
+All guest visits went from ten 401 responses and two WebSocket attempts to zero
+of each. These are isolated route measurements, not an end-to-end promise for
+the Emerald homepage, a production CDN, or scrolling after load.
+
+### Native terminal dialog check
+
+From `frontend/`, run `npm run dev -- --host 127.0.0.1` and open
+`/script/terminal-dialog.browser.html` in a desktop Chromium window. The fixture
+uses the real dialog with synthetic file names and no terminal, RPC or Agent.
+Enable Orca speech and IBus Intelligent Pinyin. Use keyboard focus and Enter to
+open the triggers (rather than focusing a DOM element and clicking it at once).
+
+| Action | Check |
+|---|---|
+| Open delete, then Escape | Orca presents the alert title, warning and Cancel. After Escape it presents the original Open delete button. |
+| Open quick, then Down in the field | The initial option is `alpha.txt`; Orca presents `beta.txt` on Down while focus stays in the empty field. Tab goes to Cancel, not through the list; Enter on Cancel does not select a file. |
+| Reopen quick; type `nihao`, Space, then `nihao`, Escape | With libpinyin on a fresh profile the first candidate commits `你好`; only the second preedit is cancelled. Text stays `你好`, the dialog stays open and submit/selected/cancel counts do not change. A further Escape closes once. |
+
+On 2026-11-26 the native check used Debian 13, Chromium 156, Orca 48.1 via
+AT-SPI2 2.56.2 and IBus/libpinyin on an isolated X11 desktop. On the old
+component the focus and alert controls produced Orca speech, but Down changed
+the highlight to `beta.txt` without producing the filename. The corrected
+component produced that filename in Orca's `SPEECH OUTPUT`. For a soundless
+desktop use Speech Dispatcher's `sd_dummy` module: with a stalled speech backend
+even the known-good controls can go silent. Inspect timestamps in the completed
+log, not the size of the buffered log while Orca is running. This checks Orca's
+generated speech text, not human listening, other screen readers or other IMEs.
 
 ## Nullable expiry in the embedded Panel
 

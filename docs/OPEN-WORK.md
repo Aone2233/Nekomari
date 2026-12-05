@@ -14,14 +14,112 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**Production panel (2026-12-02):** OC424 runs the pinned v1.8.13 panel (`b5cd5f4`);
+the [cutover and off-host recovery](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc) passed.
+The [December 2 reconciliation](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation)
+verified the later start of that same container and KRKT's registration. Use
+**21 live registrations and 14 probe definitions**. DAL01 was sold; do not
+contact or re-register it. Keep the prior pinned image and recovery points.
+
+**Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
+closed the stale-reader hold on OC424. Keep the verified recovery points;
+do not reinsert missing history from old snapshots. Before further upgrades,
+compare the running database and sidecar inodes with the named files and
+require a fresh basic-info write visible to both the API and a read-only
+connection. A healthy container or a successful `quick_check` alone did not
+detect the previous split. The cause of the unlink is still unknown.
+
+**Agent rollout (2026-12-02):** [20 of 21 passed v1.8.12](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation),
+each with two disjoint telemetry windows and a host acknowledgement. At
+03:22 UTC all four fleet metrics were fresh for 21/21; the API and an
+independent database reader agreed. **Windows-WAN is the only hold**, still on
+its verified v1.8.7 executable. Its SYSTEM account's effective PowerShell
+policy is `Restricted`; the temporary rollback task exited before the swap.
+Use an operator-approved, policy-compatible rollback procedure and rehearse
+it before retrying. Do not weaken policy or count staging as acceptance.
+Keep rollback copies, the [release opt-in](./RELEASING.md#cut-a-release),
+GitHub Latest at v1.8.2 and fleet targets empty.
+TW's post-acceptance temporary installer cleanup is unconfirmed. Wait for
+a fresh authenticated route, reverify the host and identify the retry's
+staging file before removing it; keep the verified service and rollback copy.
+
+**v1.8.11 production (2026-11-29, historical):** OC424 ran the [pinned v1.8.11 panel](./DEPLOY-OC424.md#v1811-panel-cutover-2026-11-28-utc).
+Of 21 registrations, seventeen passed staged v1.8.7 upgrades (the [earlier eight](./DEPLOY-OC424.md#v187-agent-canaries-and-first-batch),
+[Po0](./DEPLOY-OC424.md#po0-single-agent-canary-2026-11-28-utc),
+[SB01](./DEPLOY-OC424.md#sb01-single-agent-canary-2026-11-28-utc),
+[Windows-WAN](./DEPLOY-OC424.md#windows-wan-protected-directory-canary-2026-11-28-utc),
+[QWRT and PZYC](./DEPLOY-OC424.md#qwrt-and-pzyc-single-agent-upgrades-2026-11-28-utc),
+[MAC Server](./DEPLOY-OC424.md#mac-server-single-agent-upgrade-and-fleet-recheck-2026-11-28-utc),
+[TW Hinet](./DEPLOY-OC424.md#tw-hinet-single-agent-rollout-2026-11-29-utc),
+and [Mkcloud IPLC and DAL01](./DEPLOY-OC424.md#mkcloud-iplc-and-dal01-single-agent-upgrades-2026-11-29-utc)).
+Two others registered on v1.8.7. Two newer registrations report v1.8.11;
+do not downgrade them. No v1.8.2 Agents remain. The operator accepted
+the uncertainty about the [previous stops](https://github.com/Aone2233/Nekomari/issues/208) and authorized
+continuing; this does not identify the Docker caller. The panel-only cutover
+and off-host recovery passed. Retain all local rollback copies and the Windows
+task export. Keep the operator-approved changes to probe tasks **10** and
+**28**. The staged v1.8.7 rollout is complete; all four telemetry checks
+passed for 21/21 nodes. No targets are pending. GitHub Latest remains v1.8.2;
+local fleet acceptance does not promote a release or disable DAL01's existing
+periodic updater.
+Recheck unexpected changes to the panel's start
+time rather than relying on its restart counter alone.
+
+**Opening speed remaining ([#187](https://github.com/Aone2233/Nekomari/issues/187)):**
+The [released sidebar](./RELEASING.md#cut-a-release) reduced the signed-in
+17-node fixture from 75 to 73 JS requests, still over the target of fewer than 35.
+The separate private homepage cache replay is [verified closed at two public edges](./DEPLOY-OC424.md#v188-panel-cutover-and-public-homepage-2026-11-27-utc).
+
+The [downloaded v1.8.9 panel](./RELEASING.md#cut-a-release) reproduced 69 JS
+requests on that fixture. This is release acceptance, not production timing.
+Continue reducing signed-in startup requests and track the public precache separately.
+The [deployed v1.8.10 fix](./DEPLOY-OC424.md#v1810-panel-cutover-2026-11-27-utc)
+stops background node-list polling. The old/new signed downloads reproduced
+2/0 requests in 11 simulated hidden seconds and 0/1 immediately on return.
+This reduces background traffic; it does not meet or measure the signed-in
+first-open request budget: [the two signed downloads each fetched 69 JS files
+in three cold fixture visits](https://github.com/Aone2233/Nekomari/issues/187#issuecomment-7222246966).
+The [November 30 guest checks](./DEPLOY-OC424.md#guest-opening-times-after-maintenance)
+again saw an intermittent slow homepage, up to 10.57 s to the login form;
+direct `/admin` avoids the redirect. The instrumented visits showed variable
+document and API response waits but did not reproduce that tail. Correlate a
+slow browser waterfall with same-request origin timing before attributing
+the delay to JavaScript, the panel or the public network. The published v1.8.13 panel
+now emits `Server-Timing: nekomari-app` on non-cacheable opening responses;
+the installed-browser fixture sees it on the private redirect and both login
+bootstrap reads. [Six production guest visits](./DEPLOY-OC424.md#public-login-timing)
+confirmed same-request timing, but did not reproduce the long tail. Capture a
+slow visit on an affected connection; do not count instrumentation as a speedup
+or as progress on the separate signed-in request budget.
+
+**v1.8.3 panel slice (2026-11-26, historical):** OC424 ran the [verified execution-history
+panel](./DEPLOY-OC424.md#v183-panel-cutover-2026-11-26-utc). All 17 registered
+Agents remain on v1.8.2; this panel rollout changed neither their targets nor
+GitHub Latest or any Docker moving alias. The wider v1.9 roadmap is not complete.
+
+**v1.8.2 production (2026-11-24, historical):** OC424 ran the [verified v1.8.2 panel](./DEPLOY-OC424.md#v182-panel-cutover-2026-11-24-utc). All 16 Agents then registered passed the final binary, version and telemetry checks. The same release was promoted to GitHub Latest; Docker aliases were unchanged.
+
 **v1.8.1 publication (2026-11-16):** The [formal release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.1)
 is published from merge commit `787a4cd19e3750ad4fcd6c25aa273b303c415b7a`.
 Exact-commit CI passed 8/8, the release workflow 10/10 and Docker publication
 2/2. Published checksums and binary attestations verified; a separate local
 deployment check passed 23/23. See [`RELEASING.md`](./RELEASING.md) for the
-release evidence and limitations. OC424 now runs the pinned v1.8.1 panel;
+release evidence and limitations. OC424 then ran the pinned v1.8.1 panel;
 fresh pre/post encrypted archives and isolated recovery drills passed. See
-[`DEPLOY-OC424.md`](./DEPLOY-OC424.md). No production Agent was upgraded.
+[`DEPLOY-OC424.md`](./DEPLOY-OC424.md). That cutover did not upgrade any Agents.
+
+**Agent verification (2026-11-23):** All 16 registered nodes then reported v1.8.1
+and had recent CPU, memory and ping samples. On BERO (amd64) and OC424 (arm64),
+the running executables also matched the published release checksums. See the
+[production verification](./DEPLOY-OC424.md#v181-agent-verification-2026-11-23).
+
+**Admin chart deployment gate (2026-11-24):** #181 merged as `ae10d8c` after
+8/8 PR checks. Its [merge CI](https://github.com/Aone2233/Nekomari/actions/runs/45300595197)
+flagged `GO-2026-6278` in the panel’s Gorilla WebSocket v1.5.3. The nested
+Agent module independently pinned the same version. That failed commit was
+not deployed. #182 fixed both dependencies; the release commit passed
+[exact CI](https://github.com/Aone2233/Nekomari/actions/runs/45307225895)
+and the later cutover is recorded above.
 
 **CI follow-up (2026-11-15):** Windows run 43714186713 failed the `series`
 case of `TestLostDeleteAcknowledgementStopsPendingDataFromReturning`: its two
@@ -81,8 +179,8 @@ See [`COMPATIBILITY-V1.8.md`](./COMPATIBILITY-V1.8.md).
 [v1.8.0 release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.0)
 and its pinned panel image were deployed on OC424; the release record, image digest,
 backup hashes, rollout evidence and caveats are in
-[`DEPLOY-OC424.md`](./DEPLOY-OC424.md). All 14 clients and 13 ping tasks remain;
-all 14 Agents still report v1.7.30. The panel is additive and compatible with
+[`DEPLOY-OC424.md`](./DEPLOY-OC424.md). At that checkpoint there were 14 clients and 13 ping tasks;
+all 14 Agents reported v1.7.30. The panel is additive and compatible with
 old Agents, so no Agent rollout was required for this release. The Agent release
 remains manual-only; nodes need an explicitly staged upgrade.
 HKHKT was reached through MAC-WAN and the OC424 IPv4 jump and its CPU and ping
@@ -195,8 +293,8 @@ Remaining acceptance and operational limits:
   options effective or reconstruct earlier probe results.
   **v1.8.1 was published on 2026-11-16 and its panel was deployed to OC424 the
   same day**; it also fixes existing probe correctness and visibility defects.
-  Publication, deployment and acceptance are separate: no Agent was upgraded, so
-  none of those Agent-side fixes runs on any node. See
+  That panel-only deployment did not deliver the Agent-side fixes; the November 23
+  verification above describes the subsequent fleet state. See
   [`PROBE-TRUTH-V1.8-CHECKLIST.md`](./PROBE-TRUTH-V1.8-CHECKLIST.md),
   [`COMPATIBILITY-V1.8.md`](./COMPATIBILITY-V1.8.md) and
   [`RELEASING.md`](./RELEASING.md).
@@ -445,8 +543,8 @@ The next bounded releases and operational gates, in order:
    OC424 the same day.** The uptime restart-count metric
    (`system.restarts`) shipped in v1.7.26 and the 50-node capacity/memory gate
    passed on 2026-11-04; see [`CAPACITY-50NODE.md`](./CAPACITY-50NODE.md).
-   v1.8.0 itself is released and deployed as `v1.8.0/a92a242`; production now
-   runs 14 clients and 14 ping tasks, and all 14 Agents still report v1.7.30.
+   v1.8.0 itself shipped as `v1.8.0/a92a242`; all 14 Agents were on v1.7.30
+   at the later v1.8.1 panel cutover.
    Of the three v1.8.0 gates, two are closed and one is excepted rather than
    closed:
 
@@ -464,9 +562,8 @@ The next bounded releases and operational gates, in order:
      calibration is separate.
 
    v1.9.0 exec-result history and the other v1.9 slices stay out of scope for
-   v1.8.1. The Agent staged rollout is **still not started**: no production
-   Agent was upgraded, so no v1.8.1 Agent-side fix runs yet. The second
-   off-host destination decision remains with the owner.
+   v1.8.1. Agent versions were checked separately on November 23 (above).
+   The second off-host destination decision remains with the owner.
 4. **Still open acceptance.** Real remote notification receipt (a genuine
    incident, not the acknowledged test send) and MegaBox provider-billing
    equivalence; the latter needs provider-side data and must never be
@@ -478,12 +575,37 @@ The next bounded releases and operational gates, in order:
    and five-locale button. Deployed on OC424 with upgrade9/9, identical
    client rows, fresh pre/post archives and two passing isolated restore
    drills. The v1.7.29 correction replaces misleading v1.7.28 reconstructed
-   history rows with retained bucket data and is now deployed. Owner on-page
-   acceptance of both Export CSV and Export history-bucket CSV remains open.
-   See [`METRIC-CSV-EXPORT.md`](./METRIC-CSV-EXPORT.md). After the v1.8.1
-   verification gates: bounded exec-result history, designed separately in
-   [`EXEC-HISTORY-DESIGN.md`](./EXEC-HISTORY-DESIGN.md). Later slices include
-   the cost-forecast column, roles UI, frontend budgets and an a11y pass.
+   history rows with retained bucket data and is now deployed. On 2026-11-23
+   the owner downloaded MegaBox’s load-history CSV via its URL and confirmed
+   the bucket headers and data rows. The built-in chart CSV button passed a
+   separate isolated v1.8.1 browser check. Neither is an owner click on an
+   export button: the deployed Emerald Insights node page has neither control.
+   The deployed v1.8.2 admin node-row entry provides both buttons independently of
+   the public theme. The owner confirmed both buttons on 2026-11-26; the CSV
+   acceptance gate is closed. See [`METRIC-CSV-EXPORT.md`](./METRIC-CSV-EXPORT.md).
+   Bounded exec-result history shipped in the v1.8.3 panel slice above. The
+   v1.8.4 terminal-dialog slice is described below; cost forecast, roles UI,
+   frontend budgets and the wider accessibility pass are separate slices.
+
+**Terminal-dialog accessibility slice:** merged PR #167 traps Tab focus, restores the
+previous element where possible, and defaults destructive dialogs to Cancel.
+It also fixes the separately reproducible quick-open bug where Enter on Cancel
+could select a highlighted suggestion and open a file. Mounted Chromium tests
+exercise the actual file-manager delete and editor quick-open paths with stubbed
+RPC, plus suggestion buttons, disabled submission, nested dialogs and mobile.
+Follow-up preserves deliberate post-close focus and checks that submitting Go
+to Line/Column focuses the real Monaco editor with the requested cursor;
+cancelling still returns to the launcher. On 2026-11-26,
+PR CI left a nested child open on Escape. Sending Escape at its first focus
+also reproduced that result locally. The follow-up routes Escape to the dialog
+containing the focused target before the document capture handler; composing
+Escape still belongs to the input method. A desktop Orca check then found that
+arrowing to a file changed only the visual highlight. Quick open now exposes
+the highlighted option of an editable combobox. Orca reported the actual file
+name after Down; IBus/libpinyin committed text and cancelled preedit without
+opening a file or dismissing the dialog. See the [checks and their limits](./TESTING.md#native-terminal-dialog-check).
+This is not cross-platform or human accessibility sign-off. The slice is
+[deployed in v1.8.4](./DEPLOY-OC424.md#v184-panel-cutover-2026-11-26-utc).
 
 **Trust budget (design only, 2026-11-17).** One number per node, computed on the
 server from what the panel already stores: scheduled work versus stored points,
@@ -1491,6 +1613,52 @@ The local draft now protects that variable and adds a deterministic delayed-DNS
 race regression and loopback success check; both pass with `-race`, alongside
 the pinned tests. They do not constitute an Agent release or a fleet rollout.
 
+**Unreleased development (2026-11-05).** The remote-execution history UI and
+bounded, `tasks:read`-scoped RPC implementation are under verification on an
+independent branch; they are not deployed. Targeted Go and synthetic browser
+checks pass. A disposable, network-isolated built panel also shows synthetic
+history via the real admin UI and backend in English desktop/light and Chinese
+mobile/dark. A network-isolated synthetic v1.7.29/candidate/rollback/candidate
+startup drill preserves old and rollback-era task data; rollback-era rows were
+injected as SQL fixtures, not dispatched to an agent. CSV owner acceptance and
+the normal release/backup gates remain open; this is not a production rollout.
+An additional scratch stress check showed SQLite may materialize an entire
+legacy output despite the 16 KiB response cap. The next candidate uses SQLite
+incremental blob reads on the same connection and snapshot to preserve bounded
+access to large TEXT/BLOB records; malformed non-text values fail closed. A
+16 MiB connection limit still guards other materialized fields. See the design
+document for local measurements, security boundaries and remaining portability
+gates. Commit `3db976c` passed 8/8 CI and native OC424 ARM64 synthetic tests.
+A subsequent audit reproduced a stale result cursor silently retargeting a
+duplicate after a table rebuild and rowid renumbering. The unreleased follow-up
+adds indexed stable result identities and rollback-compatible insert/backfill
+handling; its new head requires its own CI and fresh platform verification.
+CSV owner acceptance remains a separate release gate.
+
+**Read-only production identity/task recheck (2026-11-05 04:02 UTC):** 13
+current node UUID/token pairs match the previously audited `55bc6191…d2bde`
+snapshot; this does not rule out an intervening change subsequently reversed.
+All six retained task parents have matching retained audit entries; the latest
+task-result creation and execution audit are dated 2026-10-25, and none are
+newer than the v1.7.29 switch. Three 2026-10-20 results lack a completion time,
+which does not establish they are still executing. These checks cannot prove
+the absence of deleted or unrecorded activity; the old digest discrepancy
+remains unexplained. No production credential, node or task was changed.
+
+**Reconciliation onto v1.8.1 main (2026-11-17).** The six commits above now sit on
+`codex/exec-history-implementation`, replayed onto current main. Three files conflicted:
+`CHANGELOG.md`, this file (both kept both sides' additions) and the committed
+`web/public/defaultTheme/dist.tar.zst`, which was regenerated from the merged sources rather
+than merged. `go build ./...`, `go vet ./...` and the database/tasks, dbcore, sqlitetune,
+pkg/rpc, web/rpc/jsonrpc and web/router suites pass locally, as do frontend lint and the 219
+frontend tests. 8/8 CI evidence exists for `706685c`, `89b900c`, `34ee5e4` and `32c8485`;
+the work is draft PR #165, and anything pushed after this paragraph must bring its own run. A later review found that one malformed legacy row failed the whole page and
+could not be paged past; unaddressable rows are now skipped and counted in
+`skipped_malformed`, and the next cursor now comes from the last row fetched, so a page of
+nothing but bad rows still advances (see the design contract for what counts as unaddressable
+and when the response reports `blocked` instead of a cursor). Nothing is deployed or
+released; owner acceptance and the release, backup and deploy gates remain open.
+
 **Prior backup close-out (2026-11-03).** The v1.7.22 post and v1.7.23
 pre/post archives reached MAC-WAN with matching sidecars, `incoming/` holds
 the two older verified copies, and four isolated restore drills pass (see
@@ -2114,7 +2282,7 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 | Most agents still run as root; only MAC is non-root | `docs/DEPLOY-OC424.md` | The NOSLA pattern (unprivileged user + `AmbientCapabilities=CAP_NET_RAW`) works; Alpine has no `setcap`. OpenRC install support shipped in v1.6.25, but moving users is still a fleet-wide change |
 | Windows local builds can fail on a locked esbuild temp file | Windows dev environment | The build itself is deterministic on Windows: two builds with a project-local `TEMP`/`TMP` were byte-identical (819 files, diff 0). With the system `%TEMP%`, esbuild sometimes cannot delete its temp file ("Access is denied"); CI's Windows runner is unaffected. Not a source change — a dev-environment workaround until the temp cleaner/AV exclusion is settled |
 | Encrypted backup follow-up | `docs/ENCRYPTED-BACKUPS.md`; `docs/MAC-WAN-BACKUP.md` | MAC-WAN's encrypted daily timer is active and has run repeatedly; the newest scheduled archive is 2026-11-16T03:30:16Z, about 258 MB, and the 15-minute health timer reported `status=ok` for it. The v1.8.1 cutover added pre and post archives that passed isolated v1.8.0 and v1.8.1 boot drills. Owner-reported offline download is not independent-media restore. Live incident delivery and a stronger drill policy remain open; keep all old plaintext and manual rollback copies until explicit deletion approval |
-| Execution history sits on an unmerged branch that main has left 184 commits behind | branch `codex/exec-history-implementation`; `docs/EXEC-HISTORY-DESIGN.md` | The v1.9.0 slice is already implemented there — 6 commits, 33 files, +3156/−26, including the bounded history RPC, incremental reads of large result fields, keyset pagination that survives a stale cursor, and all five locales. Rebase cost was measured on 2026-11-16 by replaying it onto current main: only three files conflict — CHANGELOG.md, docs/OPEN-WORK.md and the built defaultTheme dist.tar.zst — with no source conflicts, and the replayed branch builds with CGO, vets clean and passes the database/tasks, dbcore, sqlitetune, pkg/rpc and web/rpc/jsonrpc suites. What remains is re-applying the two documents' additions instead of taking main's copy, and a frontend build, which needs npm ci. It is a two-document reconciliation, not greenfield work |
+| Bounded execution history | [Merged PR #165](https://github.com/Aone2233/Nekomari/pull/165); [design and rollback evidence](./EXEC-HISTORY-DESIGN.md) | Included in the v1.8.3 panel slice above. The owner approved proceeding after the synthetic UI handoff, not a new production browser test. |
 | OIDC + 2FA makes SSO login fail-closed with no way for the browser to answer the challenge | `docs/ROADMAP.md` §F12 | Deliberately shipped as a gate, not half a state machine. Needs a one-time pending token plus a code prompt; production impact is zero while OIDC is off |
 | `sso_id` survives a password change, and `DeleteAllSessions()` is global | `database/accounts/` | Policy questions now that the SSO path requires TOTP; recommendation was (b)+(c) in the audit report |
 | A committed admin password from the SECRETS incident still has to be changed | `docs/SECRETS.md` incident 4 | An ops action on the live panel, not a repository change |
@@ -2136,12 +2304,9 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 
 | Item | Where | Why it is still here |
 |---|---|---|
-| `README.md`'s doc index lists 14 of ~40 documents | `README.md` | It omits ROADMAP, PERFORMANCE, AUTH-HARDENING, AGENT-FOOTPRINT and both `docs/audits/` trees, so it is not a map |
-| Two broken relative links | `docs/audits/2026-09-30/notes/README.md` | One needs `../../`, the other `../../../` |
-| Three documents nothing references | `HEALTH-REVIEW-2026-09-19.md`, `MONITORING-ACCURACY-REVIEW-2026-09-30.md`, `OPTIMIZATION-RECOMMENDATIONS-2026-09-26.md` | Orphans; either link them or fold them into the record they belong to |
 | `docs/audits/` has no retention policy or owner, and one tree ships a production-mutating script | `docs/audits/2026-09-30/` | Keep audits as immutable dated evidence, but say so somewhere and decide what stays |
 | The React Compiler rules are advisory until the remaining findings are triaged | `docs/ROADMAP.md` A4, `frontend/script/audit-compiler.mjs` | Now a CI step and currently at 0; adoption needs the triage, not the gate |
-| `TerminalDialog` claims modality it does not enforce | `frontend/src/pages/terminal/TerminalDialog.tsx` | `aria-modal="true"` with no Tab trap, and focus is not returned to the trigger on close. The destructive half — Enter on the focused *Cancel* button running the confirm action — is fixed (the decision moved into `dialogKeys.ts`, which is unit-tested); a Tab trap needs a decision about focus order across the suggestion list |
+| Terminal dialog accessibility | `frontend/src/pages/terminal/TerminalDialog.tsx` | Deployed in v1.8.4 with mounted keyboard coverage and a [Linux Orca/IBus check](./TESTING.md#native-terminal-dialog-check), not a human or cross-platform acceptance |
 | The mutation-envelope check is re-implemented at ~24 call sites | `frontend/src/lib/`, `frontend/src/pages/admin/` | Only the node table uses the shared helper; the loosest call site does not check `response.ok` at all |
 | Locale strings are injected as raw HTML at 8 sites with `escapeValue: false` | `frontend/src/i18n/config.ts` + 8 components | Today's values are benign markup, but `frontend/crowdin.yml` accepts outside contributions and `dompurify` is already a dependency |
 | Absolute asset URLs ignore the configurable `base` | `frontend/src/components/Flag.tsx` + 2 more | A sub-path deployment gets 404 flags and logos |
