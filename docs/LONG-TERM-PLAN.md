@@ -33,7 +33,7 @@ its exit criteria are met, not when the calendar says so.
 | `v1.6.x` | ongoing | Patch/soak | Bug fixes, dependency and CVE updates, backup/monitoring tweaks | CI green; no P0 regression; panel check 9/9 |
 | `v1.7.0` | 2026-11 | Security and invariants | API-key scopes + rotation, scoped/step-up policy for `exec`/`roll`/`getClientToken`; input caps for `getRecords`/`getLogs`; `v2EventQueues` cleanup; `used > total` clamp; encrypted off-host backups (`age`/`gpg`) with key-management decision; token rotation API/UI | No unbounded admin inputs; no global all-powerful API key; every sensitive method gated or scoped; backup encrypted and restore drill automated; zero P0 |
 | `v1.8.0` | 2026-11 (released 2026-11-08) | Probe Truth | Additive multi-probe (1–10 attempts), RFC3550 jitter, HTTP phases with `legacy`/`status_aware`, host detail, retention presets and quality panel; 26-plugin/64-theme compatibility gates. Uptime/restart, alert-test, SLA and 50-node items shipped earlier in v1.7.x. | v1.8.0 checklist; OC424 9/9; fresh pre/post backups and isolated restore drill. Three verification gates remain open: 64-theme browser/hydration/mobile, external provider delivery, LAN ICMP/`tc netem` loss. |
-| `v1.9.0` | 2027-02 → 2027-03 | Operator features and UX | metric/record CSV export; exec-result history; cost-forecast column; roles (viewer/operator/admin) if not in v1.7; frontend entry < 160 KB gzip, < 35 JS requests, PWA precache < 3 MB; timezone labels, raw-HTML locale hardening, TerminalDialog focus trap; screen-reader pass | Feature acceptance tests; a11y checklist signed off; budget targets met on a production build |
+| `v1.9.0` | 2027-02 → 2027-03 | Operator features and UX | cost-forecast column (blocked on the owner's sanitized tariff semantics); roles (viewer/operator/admin); frontend entry < 160 KB gzip — **currently 176 KB, over**; < 35 JS requests — **no assertion exists**; PWA precache < 3 MB — within at 1.25 MB; raw-HTML locale hardening; screen-reader pass. Already shipped and no longer part of this row: metric/record CSV export (v1.8.2, owner-accepted 2026-11-26), exec-result history (v1.8.3), timezone labels (pulled forward to v1.7.23), TerminalDialog focus trap (v1.8.4). | Feature acceptance tests; a11y checklist signed off; budget targets met on a production build — measured as in [the 2026-12-05 measurement](#frontend-budget-measurement-2026-12-05) |
 | `v2.0.0` | 2027-Q2 | Agent and platform v2 | non-root agent default with capability/ICMP strategy; Windows/macOS agent support and footprint measurement; single protocol source (remove root/agent duplication); agent updater/rollback hardening; secrets at rest (session/2FA) with key management; optional DB encryption; 200-node capacity | Migration guide; protocol compatibility policy (two-minor deprecation); 200-node benchmark; no plaintext session/2FA secrets on new installs |
 | `v2.1.0` | 2027-Q3 | Scale and ecosystem | HA/read-replica evaluation, plugin/theme marketplace signing, multi-region backup, optional external metrics export | Scale/HA runbook; marketplace signature verification; backup across two providers |
 
@@ -67,7 +67,7 @@ decides at the gates marked **[Owner]**.
 | `v1.7.28` / `v1.7.29` | 2026-11-04 → 05 | Ping/load CSV export was published in v1.7.28 but skipped in production; the v1.7.29 correction deploys explicit historical bucket semantics | CI and release complete; backup/identity gates pass; signed-in OC424 CSV acceptance **[Owner]** |
 | `v1.8.0` | 2026-11 (released 2026-11-08) | Probe Truth: additive multi-probe, HTTP phases, host detail, retention/quality and compatibility gates; see [`PROBE-TRUTH-V1.8-CHECKLIST.md`](./PROBE-TRUTH-V1.8-CHECKLIST.md) | CI/release green; OC424 9/9; fresh pre/post backups and restore drill. Three verification gates remain open. |
 | `v1.8.1` | 2026-11 (released 2026-11-16) | Probe correctness and verification close-out **formal patch**: existing capability fixes; 64-theme browser/hydration/mobile; configured external provider delivery; LAN ICMP and `tc netem` loss | All three gates close with retained evidence; exact-commit CI; Agent rollout only after the gates. |
-| `v1.9.0` | 2027-02 → 2027-03 | Metric CSV ships as v1.7.27 and corrected history-bucket CSV as v1.7.29; remaining: exec-result history, cost-forecast column, roles (viewer/operator/admin), frontend budgets and a11y | feature acceptance tests; budget targets met on a production build |
+| `v1.9.0` | 2027-02 → 2027-03 | Metric CSV shipped as v1.7.27 with the corrected history-bucket CSV in v1.7.29, exec-result history in v1.8.3, timezone labels in v1.7.23 and the TerminalDialog focus trap in v1.8.4; remaining: cost-forecast column, roles (viewer/operator/admin), frontend budgets and the a11y pass | feature acceptance tests; budget targets met on a production build |
 | `v2.0.0` | 2027-Q2 | non-root agent default, protocol consolidation, secrets at rest, 200-node benchmark | migration guide; two-minor compat policy; benchmark |
 
 ### v1.8.1 verification close-out patch
@@ -125,27 +125,73 @@ for confirmed third-party defects, and its interaction checks remain open.
 - Quarterly panel rollback drill (< 5 min) and monthly restore check
   (RPO ≤ 24 h, RTO ≤ 30 min).
 
-## Current Delivery Checkpoint (2026-11-09)
+## Current Delivery Checkpoint (2026-12-02)
 
-**Latest OC424 delivery: v1.8.0/a92a242**, switched 2026-11-09 10:32
-Asia/Shanghai. PR #171 and exact-merge CI pass 8/8; release workflow
-`42550381372` passes 10/10 and publishes the multi-arch v1.8.0 image. The
-pinned OC424 image is
-`ghcr.io/aone2233/nekomari:v1.8.0@sha256:119f7aab805d46cf947008be9003ead4d508cbb1abd08534cec5551a4b659e9f`.
-Upgrade checks pass 9/9; both databases pass read-only checks; 14 clients and
-13 ping tasks remain; all 14 Agents still report v1.7.30 (panel-only release).
-Fresh encrypted MAC-WAN pre/post backups and an isolated amd64 restore drill
-pass. See [`DEPLOY-OC424.md`](./DEPLOY-OC424.md) and
-[`MAC-WAN-BACKUP.md`](./MAC-WAN-BACKUP.md).
+**Latest OC424 delivery: v1.8.13 panel** (`b5cd5f4`, release ID `463187276`),
+switched 2026-12-01 UTC; see
+[the cutover](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc).
+Exact-commit CI passed 8/8, release verification 10/10, image publication 2/2,
+and the panel image index is
+`sha256:124ef17a63a5099480e9f1014994124679e4f2b53dec2df7eb52652ba8e9dcc4`.
+The [December 2 reconciliation](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation)
+verified the later start of that same container and KRKT's registration: **21 live
+registrations and 14 probe definitions**. DAL01 was sold; do not contact or
+re-register it. GitHub Latest remains `v1.8.2` and neither Docker moving alias
+moved, so deploy the versioned panel image.
 
-**Next:** v1.8.1 covers existing probe correctness fixes and the three pending
-verification gates. The prepared publication policy keeps Agent assets manual,
-GitHub Latest unchanged, and Docker moving tags unchanged. Field gates and
-exact-commit CI must pass before release. [`EXEC-HISTORY-DESIGN.md`](./EXEC-HISTORY-DESIGN.md) remains the
-next v1.9.0 slice after those gates; the current unbounded N+1 task listing is
-not the UI backend, result cleanup does not imply command retention, and
-sensitive outputs require explicit access. The second off-host destination
-remains an owner decision; 200-node work and token rotation remain deferred.
+**Agent fleet:** [20 of 21 passed v1.8.12](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation),
+each with two disjoint telemetry windows and a host acknowledgement; at 03:22 UTC
+all four fleet metrics were fresh for 21/21 and the API and an independent
+database reader agreed. **Windows-WAN is the only hold**, still on its verified
+v1.8.7 executable, because its SYSTEM account's effective PowerShell policy is
+`Restricted` and the temporary rollback task exited before the swap. Rehearse an
+operator-approved, policy-compatible rollback before retrying; do not weaken
+policy or count staging as acceptance. TW's temporary installer cleanup is
+unconfirmed and needs a fresh authenticated route first.
+
+**Backups:** the encrypted MAC-WAN schedule and its 15-minute health timer are
+active; keep the verified recovery points and all rollback copies. The
+[2026-11-30 database reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
+closed the stale-reader hold, but the cause of the unlink is still unknown, so
+compare the running database and sidecar inodes with the named files before the
+next upgrade instead of trusting `quick_check` alone.
+
+**Next: v1.9.0's remaining scope, not its published checklist.** The v1.9.0 row
+below still lists items that already shipped: metric/record CSV (v1.8.2, owner
+accepted 2026-11-26), exec-result history (v1.8.3), timezone labels (pulled
+forward to v1.7.23 as `95ad7296`) and the TerminalDialog focus trap (v1.8.4).
+What is actually left is cost-forecast (blocked on the owner's sanitized
+tariff semantics; its design is unmerged on PR #166), roles
+(viewer/operator/admin), the frontend request budget and the assistive-
+technology pass. The frontend entry is already **over** its target; see
+[the measurement below](#frontend-budget-measurement-2026-12-05). The second
+off-host destination remains an owner decision; 200-node work and token
+rotation remain deferred.
+
+### Frontend budget measurement (2026-12-05)
+
+Measured with `node frontend/script/asset-budget.mjs frontend/dist` after a
+clean `npm run build` of `main` at `810aafc4`, not from a stale `dist/`:
+
+| Figure | Measured | v1.9.0 target | State |
+|---|---|---|---|
+| public entry JS, gzip | 180,181 B (176 KB) | < 160 KB | **over by ~16 KB** |
+| admin entry JS, gzip | 176,508 B (172 KB) | — | unmeasured target |
+| public precache, gzip | 1,311,773 B (1.25 MB), 184 URLs | < 3 MB | within |
+| entry JS requests | 73 on the 17-node signed-in fixture, 69 on two signed downloads | < 35 | **over; measured by hand, not by CI** |
+
+The request-count target has no enforcement at all: `npm run report:assets`
+prints the three figures and nothing fails, no CI job runs it, and no script
+counts a request chain. The only numbers in this repository come from manual
+browser measurement — 73 JS requests on the 17-node signed-in fixture and 69 on
+two signed downloads, recorded in [`OPEN-WORK.md`](./OPEN-WORK.md) against
+[issue #187](https://github.com/Aone2233/Nekomari/issues/187). Treat the
+entry-size target as the only one of the three that is checkable in CI, and
+treat the request budget as open work with a hand-measured baseline rather than
+a passing gate. The largest single chunks are
+`chunk-FileEditorDialog` (gzip 801 KB, loaded only when the editor opens) and
+`chunk-encoding-indexes` (189 KB). A size fix has to start from what the entry
+actually imports; see [`OPEN-WORK.md`](./OPEN-WORK.md) for the open list.
 
 ## Previous Delivery Checkpoint (2026-11-04, CSV gate)
 
@@ -695,9 +741,10 @@ changelog and retained exact-source CI.
 - 50-node capacity and memory test.
 
 ### P2 — operator features (v1.9)
-- metric/record CSV export; exec-result history; cost forecast.
+- cost forecast (blocked on the owner's sanitized tariff semantics).
 - roles (viewer/operator/admin) and scoped API keys UI.
-- frontend budgets, timezone labels, raw-HTML locale hardening, TerminalDialog focus trap, screen-reader pass.
+- frontend budgets (entry gzip is over target; no request-count assertion exists), raw-HTML locale hardening, screen-reader pass.
+- Shipped and no longer P2 work: metric/record CSV export, exec-result history, timezone labels, TerminalDialog focus trap.
 
 ### P3 — agent/platform (v2.0)
 - non-root default and capability strategy for ICMP; Windows/macOS support.
