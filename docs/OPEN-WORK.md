@@ -607,6 +607,24 @@ opening a file or dismissing the dialog. See the [checks and their limits](./TES
 This is not cross-platform or human accessibility sign-off. The slice is
 [deployed in v1.8.4](./DEPLOY-OC424.md#v184-panel-cutover-2026-11-26-utc).
 
+**Trust budget (design only, 2026-11-17).** One number per node, computed on the
+server from what the panel already stores: scheduled work versus stored points,
+usable versus unusable samples, agent clock offset, rollup-versus-raw agreement
+and scheduler delay, multiplied rather than averaged, `null` when a factor
+cannot be computed. The interface shows the number and the dominant factor; the
+calculation lives behind an admin API so it can be recomputed and explained.
+[`TRUST-BUDGET-DESIGN.md`](./TRUST-BUDGET-DESIGN.md) records the definition,
+thresholds, storage, job budget and acceptance. Nothing is implemented, and it is
+not on `v1.9.0`'s committed list — [`LONG-TERM-PLAN.md`](./LONG-TERM-PLAN.md) owns
+that. Four existing defects are prerequisites rather than polish: Windows load
+average is published as 0 instead of unknown, the panel's traffic cycle day is
+global while agents rotate on their own day, `disk` quality is dropped without
+recording why, and no agent reports a clock offset at all. The measurement in that
+document also shows what was optimistic: the probe covers 300 series while the
+live roster is 21 registrations of roughly 30 series each, so its query times are
+a floor, not a forecast, and the two factors that need `received_at` and `quality`
+at ingest cannot be computed from the store at all yet.
+
 **Hostname probe family selection (draft, 2026-11-05):** the reported
 multi-node IPv6 hostname is rejected by the conservative mixed-family guard.
 [`PING-DOMAIN-FAMILY-DESIGN.md`](./PING-DOMAIN-FAMILY-DESIGN.md) records a
