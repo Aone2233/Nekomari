@@ -760,6 +760,10 @@ export function SettingCardCollapse({
   bordless?: boolean;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
+  // The chevron is the only thing inside this button, so without a label it
+  // announces as "button" and nothing else. The header's `title` is the name a
+  // reader would expect, and `aria-expanded` already says the state.
+  const label = title?.trim() || "Toggle section";
 
   return (
     <SettingCard
@@ -774,6 +778,8 @@ export function SettingCardCollapse({
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           aria-controls="collapsible-content"
+          aria-label={label}
+          title={label}
         >
           <motion.div
             initial={{ rotate: 0, scale: 1 }}

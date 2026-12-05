@@ -168,6 +168,10 @@ jobs:
           # The signed-in first open has a JS-request ceiling; it was a hand
           # measurement in OPEN-WORK.md until it became this assertion.
           python script/js-request-budget.spec.py http://127.0.0.1:25774
+          # Accessible names only. Reading order, announcement quality and focus
+          # order still need a person with real assistive technology; the script
+          # says so in its own output so this cannot be read as a full pass.
+          python script/accessible-names.spec.py http://127.0.0.1:25774
           python script/admin-write-paths.spec.py http://127.0.0.1:25774
           python script/admin-navigation.spec.py http://127.0.0.1:25774
           python script/admin-tools-readiness-test.py

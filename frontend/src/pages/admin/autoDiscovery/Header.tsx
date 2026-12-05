@@ -65,7 +65,15 @@ export const Header = ({
         )}
       </Flex>
       <Flex gap="2">
+        {/* A placeholder is not an accessible name: it disappears as soon as
+            something is typed and is not announced as the field's label by every
+            reader. The label is visually hidden because the placeholder already
+            conveys it to sighted users. */}
+        <label htmlFor="node-search" className="sr-only">
+          {t("admin.nodeTable.searchByName")}
+        </label>
         <TextField.Root
+          id="node-search"
           placeholder={t("admin.nodeTable.searchByName")}
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}

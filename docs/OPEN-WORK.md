@@ -2304,7 +2304,7 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 
 | Item | Where | Why it is still here |
 |---|---|---|
-| No screen-reader pass over the node-detail chart or the dashboard | `frontend/script/chart-a11y.spec.py` is keyboard-only | Needs an actual assistive-technology pass |
+| No screen-reader pass over the node-detail chart or the dashboard | `frontend/script/chart-a11y.spec.py` is keyboard-only | **Partly closed 2026-12-05.** `frontend/script/accessible-names.spec.py` now audits the dashboard, node list, account and about pages in CI and fails when a visible interactive element has no accessible name — it found three (the node search box named only by its placeholder, and both about-page collapse toggles) which are fixed. Still open, and needs a person: reading order, whether an announcement is the right words, focus order versus visual order, and live-region behaviour. The audit is deliberately not described as a screen-reader pass. |
 | OAuth admission has never been exercised against a real provider | `docs/OAUTH-INTEGRATION.md` | Production OAuth is off; every provider path is tested against a fake |
 | A mixed-family task's chart legibility has not been reviewed on real data | `docs/ROADMAP.md` C2 | Visual; needs a human looking at the dashboard |
 | `MiniMetricChart` ("最近 1 天") has never been rendered with data | `frontend/src/components/MiniMetricChart.tsx` | Shares a code path with charts that have been, which is why it keeps being deferred |

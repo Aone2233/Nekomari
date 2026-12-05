@@ -61,6 +61,7 @@ python script/client-token.browser.spec.py
 
 | Spec | Fixture mounts | Covers |
 |---|---|---|
+| `accessible-names.spec.py` | real panel, four signed-in routes | every **visible** interactive element has a name from aria-label/labelledby/text/`<label>`/title. Reachability is "in the accessibility tree", not "has a box" — a zero-height control still announces. It is an accessible-name audit, not a screen-reader pass |
 | `chart-a11y.spec.py` | `components/ui/chart` | keyboard focus name/outline/tooltip, the live region updating on a keyboard tooltip, theme-resolved series and legend colors, a decorative legend icon, series labels naming the chart, and an animated series update reaching new data |
 | `compiler-static.browser.spec.py` | `components/PriceTags` | free-to-paid mount reads the clock; missing/invalid expiry stays neutral, renewal and minute ticks update urgency on desktop-light/mobile-dark |
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
