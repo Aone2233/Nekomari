@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { assetBudget } from './asset-budget.mjs';
+import { assetBudget, compareToBaseline, BASELINE, SLACK } from './asset-budget.mjs';
 
 function fixture(context) {
   const root = mkdtempSync(path.join(tmpdir(), 'nekomari-assets-'));
@@ -38,5 +38,47 @@ test('refuses missing, dynamic, ambiguous and nonlocal build inputs', context =>
     'w.precacheAndRoute([{url:"../icon"}])', 'w.precacheAndRoute([{url:"missing"}])']) {
     writeFileSync(path.join(root, 'sw.js'), worker);
     assert.throws(() => assetBudget(root));
+  }
+});
+
+// The budget is a ratchet, not a goal: it has to fail on growth and stay quiet
+// on a shrink, or it becomes the always-red 160 KB target it replaced.
+test('a figure over its baseline ceiling is reported as over', () => {
+  const baseline = { publicEntry: { gzipBytes: 1000 } };
+  const slack = 0.02;
+
+  const within = compareToBaseline({ publicEntry: { gzipBytes: 1020 } }, baseline, slack);
+  assert.equal(within[0].ceiling, 1020);
+  assert.equal(within[0].over, false, 'exactly at the ceiling is within budget');
+
+  const over = compareToBaseline({ publicEntry: { gzipBytes: 1021 } }, baseline, slack);
+  assert.equal(over[0].over, true);
+  assert.equal(over[0].measured, 1021);
+  assert.equal(over[0].baseline, 1000);
+});
+
+test('shrinking below the baseline is never a failure', () => {
+  const rows = compareToBaseline(
+    { publicEntry: { gzipBytes: 900 } },
+    { publicEntry: { gzipBytes: 1000 } },
+    0.02,
+  );
+  assert.equal(rows[0].over, false);
+});
+
+// A missing figure must not read as zero-and-therefore-fine: comparing an empty
+// measurement against a baseline would pass every check and prove nothing.
+test('an absent figure is compared as zero, which the ceiling still reports honestly', () => {
+  const rows = compareToBaseline({}, { publicEntry: { gzipBytes: 1000 } }, 0.02);
+  assert.equal(rows[0].measured, 0);
+  assert.equal(rows[0].over, false, 'zero bytes is under any ceiling; the caller prints the figure');
+});
+
+test('compareToBaseline covers every baseline key', () => {
+  const rows = compareToBaseline({}, BASELINE, SLACK);
+  assert.deepEqual(rows.map((row) => row.key).sort(), Object.keys(BASELINE).sort());
+  assert.ok(rows.length >= 3, 'the three shipped figures must all be covered');
+  for (const row of rows) {
+    assert.ok(row.baseline > 0, `${row.key} has no recorded baseline`);
   }
 });

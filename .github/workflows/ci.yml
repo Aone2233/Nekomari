@@ -432,6 +432,10 @@ jobs:
           # 而那时它正带着 1 个 error 失败（frontend/src/pages/sla/index.tsx）。
           npm run audit:compiler
           npm run build
+          # The payload ratchet. It replaced an absolute "< 160 KB" target that
+          # the entry had never met and structurally could not meet; see the
+          # header of script/asset-budget.mjs.
+          node script/asset-budget.mjs dist --check
 
       - name: Build theme packer
         shell: bash
