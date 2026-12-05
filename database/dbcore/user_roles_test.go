@@ -16,6 +16,14 @@ func openRoleTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	// Windows refuses to remove the database file while the driver still holds
+	// it open, so the TempDir cleanup fails unless the pool is closed first.
+	// Same shape as task_history_test.go.
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql.DB: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&models.User{}); err != nil {
 		t.Fatalf("AutoMigrate: %v", err)
 	}
