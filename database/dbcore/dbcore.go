@@ -831,6 +831,12 @@ func doInitialize() error {
 	); err != nil {
 		logger.Errorf("dbcore", "Failed to create Session table, it may already exist: %v", err)
 	}
+	// Roles were added after the first release. Every existing row carries the
+	// column default ('') until this runs, and the read path treats '' as admin,
+	// so the account that already ran the panel keeps working either way.
+	if err := backfillUserRoles(instance); err != nil {
+		return fmt.Errorf("failed to backfill user roles: %w", err)
+	}
 	if err := instance.AutoMigrate(
 		&models.Task{},
 		&models.TaskResult{},

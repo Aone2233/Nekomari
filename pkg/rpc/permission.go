@@ -15,18 +15,27 @@ import (
 	"sync"
 )
 
-// 角色常量。与 web/api 中的角色保持一致（guest/client/admin）。
+// 角色常量。与 web/api 中的角色保持一致（guest/client/viewer/operator/admin）。
+//
+// 这是**能力集合**，不是线性等级：CheckPrincipal 用的是集合成员语义，
+// 所以 admin 不会自动获得 client 能力（那正是 admin 会话冒充 agent 上报的越权路径）。
+// roleLevel 只用于「某方法要求的最低角色」这类分级判断，viewer/operator/admin
+// 三档共享同一条人员链路，order 即这里的数值。
 const (
-	RoleGuest  = "guest"
-	RoleClient = "client"
-	RoleAdmin  = "admin"
+	RoleGuest    = "guest"
+	RoleClient   = "client"
+	RoleViewer   = "viewer"
+	RoleOperator = "operator"
+	RoleAdmin    = "admin"
 )
 
 // roleLevel 定义角色的权限等级。数值越大权限越高。未知角色按 guest（最低）处理。
 var roleLevel = map[string]int{
-	RoleGuest:  0,
-	RoleClient: 1,
-	RoleAdmin:  2,
+	RoleGuest:    0,
+	RoleClient:   1,
+	RoleViewer:   1,
+	RoleOperator: 2,
+	RoleAdmin:    3,
 }
 
 // DefaultNamespace 是方法名不含 ":" 时归入的命名空间。
@@ -198,5 +207,38 @@ func CheckPrincipal(p *Principal, method string) bool {
 	if min == RoleGuest {
 		return true // 公共基线,所有主体可访问
 	}
-	return p.HasRole(min)
+	return satisfiesRole(p.Roles, min)
+}
+
+// staffRoles 是人员链，档位之间有包含关系：admin 能做 operator 和 viewer 能做的事。
+var staffRank = map[string]int{
+	RoleViewer:   1,
+	RoleOperator: 2,
+	RoleAdmin:    3,
+}
+
+// satisfiesRole 判定主体角色集是否满足某方法要求的最低角色。
+//
+// 两种语义必须分开，否则要么越权、要么降权：
+//
+//   - 人员链（viewer < operator < admin）按**等级**比较：一个 admin 调
+//     viewer 方法不应被拒，否则每加一个只读方法都要给上面三档各注册一遍。
+//   - 其他主体（client/agent）保持**精确**匹配：admin 不得因为“等级更高”
+//     而冒充 agent 去调 client:* 上报方法，那是一条已有的越权路径。
+func satisfiesRole(roles []string, min string) bool {
+	minRank, staff := staffRank[min]
+	if !staff {
+		for _, r := range roles {
+			if r == min {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range roles {
+		if rank, ok := staffRank[r]; ok && rank >= minRank {
+			return true
+		}
+	}
+	return false
 }

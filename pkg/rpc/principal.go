@@ -55,12 +55,31 @@ func NewAgentPrincipal(clientUUID string) *Principal {
 	}
 }
 
-// NewUserPrincipal 创建管理员用户主体
+// NewUserPrincipal 创建管理员用户主体。
+//
+// 这个构造器保留 admin 语义，供只有 UUID、拿不到账号行的内部调用使用。
+// 会话认证路径必须用 NewUserPrincipalWithRole，否则每个登录用户都会是 admin。
 func NewUserPrincipal(userUUID string) *Principal {
+	return NewUserPrincipalWithRole(userUUID, RoleAdmin)
+}
+
+// NewUserPrincipalWithRole 按账号实际角色构造用户主体。
+//
+// 未知或空角色按 admin 处理：角色功能上线前的账号在库里是空值，而当时
+// 它们确实能做完所有事。凡是在这里比原来更窄的推断，都等于擅自降权。
+func NewUserPrincipalWithRole(userUUID, role string) *Principal {
+	resolved := role
+	switch role {
+	case RoleAdmin, RoleOperator, RoleViewer:
+	case "":
+		resolved = RoleAdmin
+	default:
+		resolved = RoleAdmin
+	}
 	return &Principal{
 		Type:     PrincipalUser,
 		UserUUID: userUUID,
-		Roles:    []string{RoleAdmin},
+		Roles:    []string{resolved},
 	}
 }
 

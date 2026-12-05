@@ -35,10 +35,17 @@ func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
 
 	// An explicit bearer must not fall back to a stronger browser cookie when
 	// invalid, revoked or less privileged. Agent bearer compatibility stays below.
-	// 2. Session(管理员用户)
+	// 2. Session(登录用户)
+	//
+	// 角色从账号行读取，不再假定 admin：GetUserBySession 命中 session 缓存后
+	// 才查库，所以这条多读的是一行已经要读的用户记录，而不是每个请求多一次查询。
 	if session, err := c.Cookie("session_token"); authorization == "" && err == nil && session != "" {
 		if uuid, err := accounts.GetSession(session); err == nil && uuid != "" {
-			return rpc.NewUserPrincipal(uuid)
+			role := rpc.RoleAdmin
+			if user, err := accounts.GetUserByUUID(uuid); err == nil {
+				role = user.EffectiveRole()
+			}
+			return rpc.NewUserPrincipalWithRole(uuid, role)
 		}
 	}
 

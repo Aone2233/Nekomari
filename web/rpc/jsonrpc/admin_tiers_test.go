@@ -1,0 +1,96 @@
+package jsonrpc
+
+import (
+	"testing"
+
+	"github.com/Aone2233/nekomari/pkg/rpc"
+)
+
+// These assert the real registration tiers, so a future edit that re-tiers a
+// method without thinking fails here instead of in production. They live in this
+// package because the tiers are declared as ACL rules in admin.tiers.go and only
+// this package's init() registers them.
+func TestAdminMethodTiers(t *testing.T) {
+	cases := []struct {
+		role   string
+		method string
+		want   bool
+	}{
+		// viewer: read-only
+		{rpc.RoleViewer, "admin:listClients", true},
+		{rpc.RoleViewer, "admin:getClient", true},
+		{rpc.RoleViewer, "admin:getLogs", true},
+		{rpc.RoleViewer, "admin:getSettings", true},
+		{rpc.RoleViewer, "admin:getTrafficForecast", true},
+		// viewer must not reach credentials, SQL, sessions, config, plugins
+		{rpc.RoleViewer, "admin:getClientToken", false},
+		{rpc.RoleViewer, "admin:dbQuery", false},
+		{rpc.RoleViewer, "admin:dbExec", false},
+		{rpc.RoleViewer, "admin:dbTables", false},
+		{rpc.RoleViewer, "admin:getSessions", false},
+		{rpc.RoleViewer, "admin:exportConfigSecrets", false},
+		{rpc.RoleViewer, "admin:deletePlugin", false},
+		{rpc.RoleViewer, "admin:editSettings", false},
+		// viewer must not operate
+		{rpc.RoleViewer, "admin:editClient", false},
+		{rpc.RoleViewer, "admin:addPingTask", false},
+		{rpc.RoleViewer, "admin:clearRecords", false},
+
+		// operator: day-to-day operations
+		{rpc.RoleOperator, "admin:listClients", true},
+		{rpc.RoleOperator, "admin:addClient", true},
+		{rpc.RoleOperator, "admin:editClient", true},
+		{rpc.RoleOperator, "admin:removeClient", true},
+		{rpc.RoleOperator, "admin:addPingTask", true},
+		{rpc.RoleOperator, "admin:clearRecords", true},
+		{rpc.RoleOperator, "admin:setTrafficCycleDay", true},
+		// operator still must not reach credentials, SQL, config, sessions
+		{rpc.RoleOperator, "admin:getClientToken", false},
+		{rpc.RoleOperator, "admin:rotateClientToken", false},
+		{rpc.RoleOperator, "admin:dbQuery", false},
+		{rpc.RoleOperator, "admin:exportConfigSecrets", false},
+		{rpc.RoleOperator, "admin:getSessions", false},
+		{rpc.RoleOperator, "admin:deleteAllSessions", false},
+		{rpc.RoleOperator, "admin:setPluginEnabled", false},
+
+		// admin: everything, including all of the above
+		{rpc.RoleAdmin, "admin:listClients", true},
+		{rpc.RoleAdmin, "admin:editClient", true},
+		{rpc.RoleAdmin, "admin:getClientToken", true},
+		{rpc.RoleAdmin, "admin:dbQuery", true},
+		{rpc.RoleAdmin, "admin:getSessions", true},
+		{rpc.RoleAdmin, "admin:setPluginEnabled", true},
+	}
+	for _, tc := range cases {
+		p := rpc.NewUserPrincipalWithRole("u", tc.role)
+		if got := rpc.CheckPrincipal(p, tc.method); got != tc.want {
+			t.Errorf("%s calling %s = %v, want %v", tc.role, tc.method, got, tc.want)
+		}
+	}
+}
+
+// An admin must not be able to call an agent-only method: the previous model
+// closed that lateral path and the staff chain must not reopen it.
+func TestAdminCannotCallAgentMethods(t *testing.T) {
+	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator, rpc.RoleAdmin} {
+		p := rpc.NewUserPrincipalWithRole("u", role)
+		if rpc.CheckPrincipal(p, "client:report") {
+			t.Errorf("%s must not satisfy a client-only method", role)
+		}
+	}
+}
+
+// A method that nobody listed stays admin-only. This is the direction that
+// matters for new methods: forgetting to tier one must not expose it.
+func TestUnlistedAdminMethodStaysAdminOnly(t *testing.T) {
+	const unlisted = "admin:someMethodThatDoesNotExistYet"
+	if rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleViewer), unlisted) {
+		t.Fatal("an unlisted admin method must not be readable by a viewer")
+	}
+	if rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleOperator), unlisted) {
+		t.Fatal("an unlisted admin method must not be callable by an operator")
+	}
+	if !rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin), unlisted) {
+		t.Fatal("an unlisted admin method must still be callable by an admin")
+	}
+}

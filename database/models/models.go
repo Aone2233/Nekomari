@@ -9,26 +9,26 @@ import (
 
 // Client represents a registered client device
 type Client struct {
-	UUID             string     `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
-	Token            string     `json:"token,omitempty" gorm:"type:varchar(255);unique;not null"`
-	Name             string     `json:"name" gorm:"type:varchar(100)"`
-	CpuName          string     `json:"cpu_name" gorm:"type:varchar(100)"`
-	Virtualization   string     `json:"virtualization" gorm:"type:varchar(50)"`
-	Arch             string     `json:"arch" gorm:"type:varchar(50)"`
-	CpuCores         int        `json:"cpu_cores" gorm:"type:int"`
-	CpuPhysicalCores int        `json:"cpu_physical_cores" gorm:"type:int"`
-	OS               string     `json:"os" gorm:"type:varchar(100)"`
-	KernelVersion    string     `json:"kernel_version" gorm:"type:varchar(100)"`
-	GpuName          string     `json:"gpu_name" gorm:"type:varchar(100)"`
-	IPv4             string     `json:"ipv4,omitempty" gorm:"type:varchar(100)"`
-	IPv6             string     `json:"ipv6,omitempty" gorm:"type:varchar(100)"`
-	Region           string     `json:"region" gorm:"type:varchar(100)"`
-	Remark           string     `json:"remark,omitempty" gorm:"type:longtext"`
-	PublicRemark     string     `json:"public_remark,omitempty" gorm:"type:longtext"`
-	MemTotal         int64      `json:"mem_total" gorm:"type:bigint"`
-	SwapTotal        int64      `json:"swap_total" gorm:"type:bigint"`
-	DiskTotal        int64      `json:"disk_total" gorm:"type:bigint"`
-	Version          string     `json:"version,omitempty" gorm:"type:varchar(100)"`
+	UUID             string `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
+	Token            string `json:"token,omitempty" gorm:"type:varchar(255);unique;not null"`
+	Name             string `json:"name" gorm:"type:varchar(100)"`
+	CpuName          string `json:"cpu_name" gorm:"type:varchar(100)"`
+	Virtualization   string `json:"virtualization" gorm:"type:varchar(50)"`
+	Arch             string `json:"arch" gorm:"type:varchar(50)"`
+	CpuCores         int    `json:"cpu_cores" gorm:"type:int"`
+	CpuPhysicalCores int    `json:"cpu_physical_cores" gorm:"type:int"`
+	OS               string `json:"os" gorm:"type:varchar(100)"`
+	KernelVersion    string `json:"kernel_version" gorm:"type:varchar(100)"`
+	GpuName          string `json:"gpu_name" gorm:"type:varchar(100)"`
+	IPv4             string `json:"ipv4,omitempty" gorm:"type:varchar(100)"`
+	IPv6             string `json:"ipv6,omitempty" gorm:"type:varchar(100)"`
+	Region           string `json:"region" gorm:"type:varchar(100)"`
+	Remark           string `json:"remark,omitempty" gorm:"type:longtext"`
+	PublicRemark     string `json:"public_remark,omitempty" gorm:"type:longtext"`
+	MemTotal         int64  `json:"mem_total" gorm:"type:bigint"`
+	SwapTotal        int64  `json:"swap_total" gorm:"type:bigint"`
+	DiskTotal        int64  `json:"disk_total" gorm:"type:bigint"`
+	Version          string `json:"version,omitempty" gorm:"type:varchar(100)"`
 	// TargetVersion is the release the panel pinned this node to, or empty when
 	// the node should track releases again. It lives in the panel's database, not
 	// only in the agent's memory, so a rollout survives a panel restart: the panel
@@ -47,7 +47,7 @@ type Client struct {
 	// "none", or "" when an older agent has not said. The empty value means
 	// *unknown*, and the UI must render it as unknown rather than as a denial --
 	// an agent that has never reported is not a node that cannot probe.
-	ICMPCapability string `json:"icmp_capability,omitempty" gorm:"type:varchar(10)"`
+	ICMPCapability   string     `json:"icmp_capability,omitempty" gorm:"type:varchar(10)"`
 	Weight           int        `json:"weight" gorm:"type:int"`
 	Price            float64    `json:"price"`
 	BillingCycle     int        `json:"billing_cycle"`
@@ -63,17 +63,40 @@ type Client struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
+// UserRole is the account's permission tier. The empty string is the legacy
+// value for every row written before roles existed and is read as RoleAdmin, so
+// an upgrade never demotes the account that was already able to do everything.
+const (
+	UserRoleAdmin    = "admin"
+	UserRoleOperator = "operator"
+	UserRoleViewer   = "viewer"
+)
+
 // User represents an authenticated user
 type User struct {
-	UUID      string    `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
-	Username  string    `json:"username" gorm:"type:varchar(50);unique;not null"`
-	Passwd    string    `json:"passwd,omitempty" gorm:"type:varchar(255);not null"` // Hashed password
-	SSOType   string    `json:"sso_type" gorm:"type:varchar(20)"`                   // e.g., "github", "google"
-	SSOID     string    `json:"sso_id" gorm:"type:varchar(100)"`                    // OAuth provider's user ID
-	TwoFactor string    `json:"two_factor,omitempty" gorm:"type:varchar(255)"`      // 2FA secret
+	UUID      string `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
+	Username  string `json:"username" gorm:"type:varchar(50);unique;not null"`
+	Passwd    string `json:"passwd,omitempty" gorm:"type:varchar(255);not null"` // Hashed password
+	SSOType   string `json:"sso_type" gorm:"type:varchar(20)"`                   // e.g., "github", "google"
+	SSOID     string `json:"sso_id" gorm:"type:varchar(100)"`                    // OAuth provider's user ID
+	TwoFactor string `json:"two_factor,omitempty" gorm:"type:varchar(255)"`      // 2FA secret
+	// Role 是账号权限档位。空值表示角色功能上线前的行，一律按 admin 读取，
+	// 迁移时也会被 backfill 成 admin —— 升级不会让既有账号失去权限。
+	Role      string    `json:"role,omitempty" gorm:"type:varchar(16);not null;default:''"`
 	Sessions  []Session `json:"sessions,omitempty" gorm:"foreignKey:UUID;references:UUID;constraint:OnDelete:CASCADE,OnUpdate:CASCADE"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// EffectiveRole returns the stored role, treating the legacy empty value as admin.
+func (u User) EffectiveRole() string {
+	switch u.Role {
+	case UserRoleAdmin, UserRoleOperator, UserRoleViewer:
+		return u.Role
+	default:
+		// Unknown or legacy: never silently narrow or widen to something else.
+		return UserRoleAdmin
+	}
 }
 
 // Session manages user sessions
