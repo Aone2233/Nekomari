@@ -165,6 +165,9 @@ jobs:
           PY
           cd frontend && python script/panel-smoke.spec.py http://127.0.0.1:25774
           # The cd above leaves this shell inside frontend for the rest of the step.
+          # The signed-in first open has a JS-request ceiling; it was a hand
+          # measurement in OPEN-WORK.md until it became this assertion.
+          python script/js-request-budget.spec.py http://127.0.0.1:25774
           python script/admin-write-paths.spec.py http://127.0.0.1:25774
           python script/admin-navigation.spec.py http://127.0.0.1:25774
           python script/admin-tools-readiness-test.py
