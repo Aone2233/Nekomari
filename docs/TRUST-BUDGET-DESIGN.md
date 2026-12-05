@@ -1,18 +1,22 @@
 # Node trust: one number, computed from what the panel already stores
 
-Status: design for a v1.9 slice. Not implemented, not released, not deployed.
-Nothing here changes an existing API, a probe, or the SLA.
+Status: design only. Not implemented, not released, not deployed, and **not** one of
+`v1.9.0`'s committed deliverables — [`LONG-TERM-PLAN.md`](./LONG-TERM-PLAN.md) owns
+that list and does not include this. Nothing here changes an existing API, a probe,
+or the SLA.
 
 ## Why this exists
 
 The panel already refuses to invent data point by point: `internal/metricstore/
 report_mapping.go` drops a field whose reported `quality` is not `"ok"`, HTTP
 and ICMP failures are classified instead of being called packet loss, and the
-public metric API already returns a `quality` string per point
-(`web/rpc/jsonrpc/public.metric.go`). What is missing is any statement about a
-node as a whole. An operator looking at a node sees charts, and the charts do
-not say whether the line is trustworthy, stale, or the product of a drifting
-clock.
+public metric API already returns a `quality` string per series
+(`publicMetricSeries.Quality` in `web/rpc/jsonrpc/public.metric.go`), though only
+for the keys that need a caveat — `interval_delta_v2`, `uptime` and
+`system.restarts` — and the individual points carry none. What is missing is any
+statement about a node as a whole. An operator looking at a node sees charts,
+and the charts do not say whether the line is trustworthy, stale, or the product
+of a drifting clock.
 
 The four things that presently make a node's data unusable are all silent:
 
@@ -120,9 +124,11 @@ already applies to a field whose quality is unknown, applied one level up.
   formula_version, computed_at, missing_factor?}`. `components` carries the five
   factors plus their inputs, so a support question can be answered without
   guessing.
-- CSV and the metric API gain a per-row `quality` column (already present in one
-  API, missing in the export), because downstream consumers such as Hermes
-  should not have to infer trust from a chart.
+- CSV export gains a `quality` column per series. The metric API already returns
+  one for the keys above, and `frontend/src/utils/metricCsv.ts` drops it, so
+  downstream consumers such as Hermes should not have to infer trust from a
+  chart. Extending the API's quality to every metric key is part of this slice,
+  not a prerequisite it inherits.
 - Interface: one number on the node card, and on the node detail page a single
   line naming the dominant factor when the score is not 100 — for example
   "时钟偏移" rather than a dashboard. No factor table, no provenance panel.
@@ -138,9 +144,12 @@ definition above.
    the existing quality gate) before `usability` can mean anything on Windows.
 2. **The panel's traffic cycle day is global; agents rotate on their own day.**
    `internal/config/settings.go` (default 1) is one number for every node, while
-   `--month-rotate` is per agent, and the deployment uses 1/7/10/11/23 by node.
-   Cycle-scoped completeness and forecast attribution are therefore computed
-   against the wrong boundary for most nodes.
+   `--month-rotate` is a per-agent flag and the committed host units already
+   disagree with the setting: `deploy/hosts/oc424.service` and
+   `deploy/hosts/macwan.service` pass 1, while
+   `deploy/hosts/tender-guard.service` passes 20. Cycle-scoped completeness and
+   forecast attribution are therefore computed against a boundary the panel only
+   happens to get right for the nodes that rotate on the panel's day.
 3. **`disk` unknown has no reason.** The quality gate correctly drops the field,
    but nothing records *why*, so `usability` cannot distinguish a broken agent
    from an empty optical drive.
@@ -149,8 +158,10 @@ definition above.
    clock), and `Quality` per field — but the store keeps neither, so neither the
    clock factor nor the usability factor can be computed from stored data. They
    have to be counted at ingest, which is a schema and write-path change, not an
-   agent change. The v1.8.1 calibration record lists clock changes as an open
-   limitation for the same reason.
+   agent change. No document in this repository records an agent-versus-panel
+   clock offset today: the v1.8.1 ICMP calibration rejects clock *steps* within a
+   1 ms tolerance between two timestamps on the same host, which is a different
+   measurement and cannot stand in for this one.
 
 ## Measurement (2026-11-17)
 
@@ -172,8 +183,16 @@ minute rollups for a day, five minute rollups for a week, 1.04 M rollup rows,
 Three things follow, and two of them change the design above:
 
 1. Completeness and schedule lag are cheap enough to run hourly over every
-   series. The production fleet is about 100 series, so these numbers are an
-   upper bound rather than a forecast.
+   series. The probe is *smaller* than production, so its milliseconds are a
+   lower bound rather than a forecast: it covers six metric names, while a single
+   Agent report can reach 35 distinct names — a fixed list of 14, up to 17
+   conditional ones from the same function (`cpu.interval`, three cgroup, four RAM
+   details, both `disk.mount.*` kinds, three TCP, `uptime`, two backup, one GPU
+   average and four per-GPU-device kinds), plus three `traffic.interval.*` and
+   `system.restarts` written by the batcher — before per-mount and per-device
+   series multiply. The panel's live roster is **21 registrations**, so production
+   is of order 600 series, roughly twice this probe. Only the query shapes and
+   their ratios transfer; the absolute times are a floor.
 2. Reconciliation is not cheap and its cost is a property of the query shape,
    not of the data: the totals-only join is thirty times the bucket-aligned one
    because the planner multiplies the window against itself, and the
