@@ -3,6 +3,71 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.14 panel cutover (2026-12-06, UTC)
+
+The first release to change account structure. `v1.8.14` adds a `role` column to
+`users` and a backfill that writes `admin` onto every row that predates it; the
+permission layer reads an empty role as `admin` regardless, so the backfill is an
+explicitness pass rather than the thing that keeps an install working. Nothing
+else in the schema moved.
+
+**Verified before touching the host.** The published arm64 image was pulled and
+its binary run: `v1.8.14 (hash: 29f4e2d)`, `arch=arm64`. The image's `Cmd` is
+`/app/nekomari server`, not `/nekomari`, which a first attempt at `--entrypoint`
+got wrong. On a throwaway install the full cycle was measured on built binaries
+before the tag: v1.8.13 → v1.8.14 upgrade (889 ms, column added, `admin`
+backfilled, pre-existing node survived, a viewer created), then rollback to
+v1.8.13 (starts, logs in, reads nodes).
+
+**The data mount was checked before the container was recreated.** The image
+warns at startup that a mount root resembles an anonymous volume; on this host the
+warning is a false positive because `docker-compose.yml` binds
+`./data:/app/data`, confirmed with `docker inspect` (`bind /opt/nekomari/data ->
+/app/data`). The two databases live on the host at
+`/opt/nekomari/data/{komari,metrics}.db` and were not replaced.
+
+Preflight at 14:23: `quick_check` **ok** on the main database, **21
+registrations**, **14 probe definitions**, **0 rollout targets**, Agents at
+19 × v1.8.12, 1 × v1.8.7, 1 × v1.8.13. `users` had no `role` column, and its one
+row was `AONE2233`.
+
+Backup before the switch: `data/backup/pre-v1.8.14-20261206-142359.tgz`
+(310 MB, main and metrics databases). It was **restored into a scratch directory
+and checked** — `quick_check` ok and 21 rows — before being relied on, because an
+unverified archive is not a rollback point. The previous Compose file is kept as
+`docker-compose.yml.pre-v1.8.14`.
+
+At 14:24 the Compose file's `image:` line alone changed, from the pinned v1.8.13
+digest to
+`ghcr.io/aone2233/nekomari:v1.8.14@sha256:0f1b02d971829af9b4455033a86ad11b1ee8d7ba6ffaeff66476212f392c0323`;
+`docker compose up -d` recreated the container and it answered `/api/version` two
+seconds later, reporting `v1.8.14` / `29f4e2d`. Container start
+`2026-12-06T14:25:25Z`, **0 restarts**.
+
+`panel-upgrade-check.sh` returned **9 passed, 0 failed, 0 skipped**: healthy,
+restart count 0, version and hash as expected, `/api/public` and `GET /` 200,
+`quick_check` ok on a read-only connection, three upgrade archives, and zero
+ERROR lines in the five-minute window.
+
+Post-switch data checks: main database `quick_check` **ok**, **21
+registrations** (unchanged), `role` column present, and `AONE2233` backfilled to
+`admin`. **All 21 Agents kept reporting** — every node's last sample was within
+14 minutes, which is each host's own heartbeat, and 20 of 21 reported inside a
+ten-minute window. No rollout target was set, so no Agent was moved by this
+cutover.
+
+The panel's own `/admin` shell is served by the panel (`admin-BqF1ZXqc.js`, 200)
+even though the active public theme is the third-party `emerald-insights`, so
+`/admin/users` is reachable. Unauthenticated `admin:listUsers` and
+`admin:listClients` both answer `Private site is enabled, please login first`,
+which is the expected pair with a private site.
+
+Not done, and left to the operator: a signed-in visual confirmation that the
+roles menu and the account page render as expected on the third-party theme, and
+24 hours of observation. The rollback is the previous Compose file plus
+`docker compose up -d`; the databases were never replaced, and the verified
+archive above is the data-level fallback.
+
 ## v1.8.13 panel cutover (2026-12-01, UTC)
 
 The operator confirmed DAL01 had been sold and removed. Both its old registration

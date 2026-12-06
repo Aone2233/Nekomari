@@ -14,12 +14,16 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-02):** OC424 runs the pinned v1.8.13 panel (`b5cd5f4`);
-the [cutover and off-host recovery](./DEPLOY-OC424.md#v1813-panel-cutover-2026-12-01-utc) passed.
-The [December 2 reconciliation](./DEPLOY-OC424.md#v1812-fleet-rollout-and-roster-reconciliation)
-verified the later start of that same container and KRKT's registration. Use
-**21 live registrations and 14 probe definitions**. DAL01 was sold; do not
-contact or re-register it. Keep the prior pinned image and recovery points.
+**Production panel (2026-12-06):** OC424 runs the pinned v1.8.14 panel (`29f4e2d`,
+image digest `sha256:0f1b02d9…`); the [cutover](./DEPLOY-OC424.md#v1814-panel-cutover-2026-12-06-utc)
+passed `panel-upgrade-check.sh` 9/9 with zero restarts and all 21 Agents kept
+reporting. v1.8.14 adds a `users.role` column; the single account was backfilled
+to `admin`, which is what it already was. Use **21 live registrations and 14
+probe definitions**. DAL01 was sold; do not contact or re-register it. Keep the
+pre-v1.8.14 archive and the previous Compose file as the rollback pair. **Still
+needs an operator's signed-in check** that the roles menu and `/admin/users`
+render correctly under the third-party `emerald-insights` theme — the backend and
+the panel's own admin shell are verified, the theme's menu is not.
 
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
