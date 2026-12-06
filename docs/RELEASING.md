@@ -2,6 +2,28 @@
 
 ## Cut a release
 
+**v1.8.14 staff roles (2026-12-06, 10:59 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.14)
+from `29f4e2d8a7f1b5c5e0af5cad512d914190c656f0` (release ID `471109945`).
+[Release workflow](https://github.com/Aone2233/Nekomari/actions/runs/47640902958) passed 11/11:
+`resolve version`, `require green ci on the release commit`, five Agent builds,
+`create release`, and `verify the release deploys` on both amd64 and arm64.
+Ten assets, standard `komari-agent-*` filenames (the v1.8.2 policy), GitHub
+Latest unchanged at `v1.8.2`, and no Docker moving alias advanced.
+
+The release changes accounts, so the upgrade order is what matters: an existing
+row carries `role = ''` until the backfill runs and is read as `admin` either way,
+so the account that already runs the panel keeps working with or without the
+backfill. Verified on the published artifact rather than the source tree — the
+downloaded `nekomari-linux-amd64` reports `v1.8.14 (hash: 29f4e2d)` and serves
+`/install` with its own `entry-index-CrIT2Xyh.js`. The full cycle was measured on
+binaries before tagging: v1.8.13 install → v1.8.14 upgrade (889 ms, `role` column
+added, `admin` backfilled, the pre-existing node survived, a viewer could be
+created) → rollback to v1.8.13 (starts, logs in, reads nodes).
+
+Not done here, and required before a production switch: the OC424 canary
+(`panel-upgrade-check.sh`) and the repository's fresh off-host backup. This record
+is publication and artifact acceptance, not a deployment.
+
 **v1.8.13 panel opening diagnostics (2026-11-30, 10:06 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.13)
 from `b5cd5f4953e108e19a45ba308b801d3e3d64b202` (release ID `463187276`).
 [PR CI](https://github.com/Aone2233/Nekomari/actions/runs/46392662471) and
