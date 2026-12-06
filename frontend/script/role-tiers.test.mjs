@@ -206,6 +206,8 @@ const GATED_CONTROLS = [
   // Selection feeds the bulk editor, whose own methods are operator-level.
   ["RowSelectCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
   ["SelectAllCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
+  // The dashboard's "I've renewed" writes client/edit.
+  ["Button", "src/pages/admin/dashboard.tsx", "editClient"],
 ];
 
 /** Radix/React primitives that appear inside any block and own no RPC call. */
@@ -214,8 +216,12 @@ const GATED_CONTROLS = [
 // an identity of its own: `NodeSelection` is the thing that has a tier, and it
 // wraps a `Checkbox`. So primitives are skipped here and the gated control around
 // them is what must appear in GATED_CONTROLS.
+//
+// `Button` is deliberately absent: a bare `<Button>` inside a gate is a control
+// with a real write behind it (the dashboard's "I've renewed" is exactly that),
+// so it must be named in GATED_CONTROLS like any other.
 const UI_PRIMITIVES = new Set([
-  "Button", "Dialog", "Flex", "Text", "TextField", "Plus", "Suspense", "IconButton",
+  "Dialog", "Flex", "Text", "TextField", "Plus", "Suspense", "IconButton",
   "Badge", "Table", "Select", "Link", "TextArea", "Checkbox", "Tooltip", "TableHead",
   "TableCell", "TableRow", "TableHeader", "label",
 ]);

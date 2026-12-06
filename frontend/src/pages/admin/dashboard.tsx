@@ -28,6 +28,8 @@ import {
 } from "recharts";
 import { useNodeList, type NodeBasicInfo } from "@/contexts/NodeListContext";
 import { useRPC2Call } from "@/contexts/RPC2Context";
+import { useAccount, effectiveRole } from "@/contexts/AccountContext";
+import { RequireRole } from "@/components/admin/RequireRole";
 import { formatBytes } from "@/utils/unitHelper";
 import Loading from "@/components/loading";
 import Tips from "@/components/ui/tips";
@@ -371,6 +373,12 @@ const DashboardContent = () => {
     }
   }, [call]);
 
+  // The database size is an admin-tier read; a viewer must not request it at all.
+  // Asking and letting the server refuse leaves a 403 in the console on every
+  // dashboard load, which reads as a broken page rather than an absent figure.
+  const { account } = useAccount();
+  const canSeeDbSize = effectiveRole(account) === "admin";
+
   const fetchAll = useCallback(async () => {
     setRefreshing(true);
     miniChartCache.clear();
@@ -379,13 +387,16 @@ const DashboardContent = () => {
         refresh(),
         fetchLatest(),
         fetchMetrics(),
-        fetchDbSize(),
+        // `admin:getDatabaseSize` is admin-tier, and this request fires on every
+        // mount, so a viewer's dashboard produced a 403 on each load. Skip it
+        // rather than show an error for a figure that tier cannot have.
+        canSeeDbSize ? fetchDbSize() : Promise.resolve(),
         fetchPingStats(),
       ]);
     } finally {
       setRefreshing(false);
     }
-  }, [refresh, fetchLatest, fetchMetrics, fetchDbSize, fetchPingStats]);
+  }, [refresh, fetchLatest, fetchMetrics, fetchDbSize, fetchPingStats, canSeeDbSize]);
 
   useEffect(() => {
     // Entering the "refreshing" state is deferred past the first await so the
@@ -829,21 +840,25 @@ const DashboardContent = () => {
                           </Badge>
                         </Flex>
                       </Flex>
-                      <Button
-                        size="1"
-                        variant="soft"
-                        aria-label={t("dashboard.renewed", "I've renewed")}
-                        disabled={
-                          renewingUuid === node.uuid ||
-                          !node.billing_cycle ||
-                          node.billing_cycle <= 0
-                        }
-                        onClick={() => handleRenew(node)}
-                      >
-                        {renewingUuid === node.uuid
-                          ? t("dashboard.renewing", "Renewing...")
-                          : t("dashboard.renewed", "I've renewed")}
-                      </Button>
+                      {/* Renewing writes `client/edit`, an operator-tier method,
+                          so a viewer must not be offered the button. */}
+                      <RequireRole minRole="operator">
+                        <Button
+                          size="1"
+                          variant="soft"
+                          aria-label={t("dashboard.renewed", "I've renewed")}
+                          disabled={
+                            renewingUuid === node.uuid ||
+                            !node.billing_cycle ||
+                            node.billing_cycle <= 0
+                          }
+                          onClick={() => handleRenew(node)}
+                        >
+                          {renewingUuid === node.uuid
+                            ? t("dashboard.renewing", "Renewing...")
+                            : t("dashboard.renewed", "I've renewed")}
+                        </Button>
+                      </RequireRole>
                     </Flex>
                   );
                 })}
