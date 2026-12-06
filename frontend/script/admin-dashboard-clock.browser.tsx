@@ -5,6 +5,7 @@ import { Theme } from "@radix-ui/themes";
 import Dashboard from "../src/pages/admin/dashboard";
 import { NodeListContext, type NodeBasicInfo } from "../src/contexts/NodeListContext";
 import { RPC2Context, type RPC2ContextType } from "../src/contexts/RPC2Context";
+import { AccountContext } from "../src/contexts/AccountContext";
 import { DAY_MS } from "../src/pages/admin/expiry";
 
 const start = Date.UTC(2026, 8, 23, 12);
@@ -59,7 +60,16 @@ root.render(
         refresh: () => { refreshCount++; },
       }}>
         <RPC2Context.Provider value={rpc}>
-          <Dashboard />
+          {/* The dashboard reads the caller's tier to decide whether it may ask
+              for the database size, so the fixture has to supply an account the
+              way the real shell does. Admin here: this fixture is about clock
+              movement, not about roles. */}
+          <AccountContext.Provider value={{
+            account: { logged_in: true, username: "fixture", uuid: "fixture", sso_id: "", sso_type: "", "2fa_enabled": false, role: "admin" },
+            loading: false, error: null, refresh: () => {},
+          }}>
+            <Dashboard />
+          </AccountContext.Provider>
         </RPC2Context.Provider>
       </NodeListContext.Provider>
     </Theme>
