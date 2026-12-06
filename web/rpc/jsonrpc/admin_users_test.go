@@ -10,6 +10,7 @@ import (
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/pkg/rpc"
 	"gorm.io/gorm"
 )
 
@@ -216,4 +217,36 @@ func countAuditRows(db *gorm.DB, prefix string) int64 {
 	var n int64
 	_ = db.Model(&models.Log{}).Where("message LIKE ?", prefix+"%").Count(&n).Error
 	return n
+}
+
+// Deleting the account you are signed in as signs you out of the panel you are
+// standing in. The last-admin rule already refuses it when it is the only one,
+// but with a second admin it used to succeed and lock the operator out — with no
+// hint that the "you" badge next to the row meant anything.
+func TestCannotDeleteYourOwnAccount(t *testing.T) {
+	seedRoleUser(t, "self-a", "self-a", models.UserRoleAdmin)
+	seedRoleUser(t, "self-b", "self-b", models.UserRoleAdmin)
+
+	req := &rpc.JsonRpcRequest{
+		Version: rpc.RPC_VERSION,
+		Method:  "admin:deleteUser",
+		Params:  map[string]any{"uuid": "self-a"},
+	}
+	ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{
+		Principal: rpc.NewUserPrincipalWithRole("self-a", models.UserRoleAdmin),
+		UserUUID:  "self-a",
+	})
+	if _, jerr := adminDeleteUser(ctx, req); jerr == nil {
+		t.Fatal("an admin deleted their own account while another admin existed")
+	}
+
+	// Deleting a different account still works.
+	other := &rpc.JsonRpcRequest{
+		Version: rpc.RPC_VERSION,
+		Method:  "admin:deleteUser",
+		Params:  map[string]any{"uuid": "self-b"},
+	}
+	if _, jerr := adminDeleteUser(ctx, other); jerr != nil {
+		t.Fatalf("deleting another admin was refused: %+v", jerr)
+	}
 }

@@ -120,6 +120,14 @@ func adminDeleteUser(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Js
 	if params.UUID == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "uuid is required", nil)
 	}
+	// Deleting the acting account signs the operator out of the panel they are
+	// standing in, and on a single-admin install the data layer's last-admin rule
+	// would refuse it anyway. Refuse here with a message that says what to do
+	// instead, rather than relying on the operator to notice the "you" badge.
+	if meta := rpc.MetaFromContext(ctx); meta != nil && meta.UserUUID == params.UUID {
+		return nil, rpc.MakeError(rpc.InvalidParams,
+			"You cannot delete the account you are signed in as; sign in as another admin first", nil)
+	}
 	if err := accounts.DeleteAccountByUUID(params.UUID); err != nil {
 		return nil, roleError("Failed to delete account: ", err)
 	}
