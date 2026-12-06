@@ -104,6 +104,10 @@ func RequireStaffTier() gin.HandlerFunc {
 var staffRoutes = map[string]string{
 	"GET /api/admin/client/list":  "viewer",
 	"GET /api/admin/client/:uuid": "viewer",
+	// The panel shell reads settings on every page. `admin:getSettings` omits the
+	// API key and is viewer-tier in admin.tiers.go, so this endpoint has to agree
+	// with it or a viewer's first page load is a 403.
+	"GET /api/admin/settings/": "viewer",
 }
 
 func staffRouteAllowed(role, verb, route string) bool {

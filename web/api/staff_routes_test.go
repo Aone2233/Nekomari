@@ -36,6 +36,7 @@ func staffTestEngine() *gin.Engine {
 	handler := func(c *gin.Context) { c.Status(http.StatusOK) }
 	group.GET("/client/list", handler)
 	group.GET("/client/:uuid", handler)
+	group.GET("/settings/", handler)
 	for _, route := range []string{
 		"/download/backup", "/upload/init", "/ip-info/v1/refresh", "/update/mmdb",
 		"/update/user", "/theme/list", "/theme/update", "/theme/settings",
@@ -66,6 +67,9 @@ func TestStaffRoutesAllowReadOnlyNodeAccess(t *testing.T) {
 		}
 		if code := staffProbe(t, engine, role, "GET", "/api/admin/client/abc"); code != http.StatusOK {
 			t.Errorf("%s GET /api/admin/client/abc = %d, want 200", role, code)
+		}
+		if code := staffProbe(t, engine, role, "GET", "/api/admin/settings/"); code != http.StatusOK {
+			t.Errorf("%s GET /api/admin/settings/ = %d, want 200", role, code)
 		}
 	}
 }
@@ -125,7 +129,9 @@ func TestStaffRouteAllowlistIsWellFormed(t *testing.T) {
 		if !valid[tier] {
 			t.Errorf("%s declares unknown tier %q", route, tier)
 		}
-		if !strings.HasPrefix(route, "GET /api/admin/client/") {
+		// Read-only routes the panel shell needs; anything that writes or reaches
+		// a credential must not appear here.
+		if !strings.HasPrefix(route, "GET /api/admin/client/") && route != "GET /api/admin/settings/" {
 			t.Errorf("%s: this allowlist is for read-only node routes; adding another needs a look", route)
 		}
 	}
