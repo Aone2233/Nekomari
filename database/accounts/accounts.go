@@ -212,6 +212,9 @@ func CreateAccountWithRole(username, passwd, role string) (models.User, error) {
 	if err := ValidateRole(role); err != nil {
 		return models.User{}, err
 	}
+	if utf8.RuneCountInString(passwd) < MinPasswordLength {
+		return models.User{}, fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+	}
 	hashed, hashErr := hashPassword(passwd)
 	if hashErr != nil {
 		return models.User{}, hashErr
@@ -319,6 +322,16 @@ func CountAdmins() (int64, error) {
 // driver that does enforce it — or in the UI, when the name is rendered.
 const MaxUsernameLength = 50
 
+// MinUsernameLength and MinPasswordLength match the rule the password-change path
+// already enforced (`web/api/admin/update.go`: "at least 3 characters",
+// "at least 6 characters"). Account creation had neither, so `admin:createUser`
+// could mint an account with a one-character password that the panel's own edit
+// form would refuse to set.
+const (
+	MinUsernameLength = 3
+	MinPasswordLength = 6
+)
+
 // NormalizeUsername trims and validates an account name before it is stored.
 //
 // The RPC layer refuses an empty string, but that is not the same check: "   "
@@ -334,7 +347,9 @@ func NormalizeUsername(username string) (string, error) {
 	if trimmed != username {
 		return "", errors.New("username must not start or end with whitespace")
 	}
-	if utf8.RuneCountInString(trimmed) > MaxUsernameLength {
+	if n := utf8.RuneCountInString(trimmed); n < MinUsernameLength {
+		return "", fmt.Errorf("username must be at least %d characters", MinUsernameLength)
+	} else if n > MaxUsernameLength {
 		return "", fmt.Errorf("username must be at most %d characters", MaxUsernameLength)
 	}
 	if strings.ContainsAny(trimmed, "\n\r\t") {

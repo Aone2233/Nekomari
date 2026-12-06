@@ -28,7 +28,7 @@ func TestNormalizeUsername(t *testing.T) {
 		}
 	}
 
-	accepted := []string{"admin", "v", "user-1", "用户", strings.Repeat("x", 50)}
+	accepted := []string{"admin", "abc", "user-1", "用户名", strings.Repeat("x", 50)}
 	for _, input := range accepted {
 		got, err := NormalizeUsername(input)
 		if err != nil {
@@ -55,22 +55,54 @@ func TestNormalizeUsernameCountsCharacters(t *testing.T) {
 	if _, err := NormalizeUsername(strings.Repeat("用", 51)); err == nil {
 		t.Fatal("a 51-character CJK name was accepted")
 	}
+	// Two characters is under the minimum, three CJK characters is not.
+	if _, err := NormalizeUsername("两字"); err == nil {
+		t.Fatal("a 2-character CJK name was accepted below the minimum")
+	}
+	if _, err := NormalizeUsername("三个字"); err != nil {
+		t.Fatalf("a 3-character CJK name was refused: %v", err)
+	}
 }
 
 // CreateAccountWithRole must apply the same rule, or the check is only advisory.
 func TestCreateAccountWithRoleRefusesBadNames(t *testing.T) {
 	restoreSessionCaches(t)
 	db := dbcore.GetDBInstance()
-	for _, name := range []string{"", "  ", "a\nb", strings.Repeat("y", 51)} {
-		if u, err := CreateAccountWithRole(name, "pw", models.UserRoleViewer); err == nil {
+	for _, name := range []string{"", "  ", "a\nb", strings.Repeat("y", 51), "ab"} {
+		if u, err := CreateAccountWithRole(name, "password", models.UserRoleViewer); err == nil {
 			_ = DeleteAccountByUUID(u.UUID)
 			t.Errorf("CreateAccountWithRole(%q) created an account", name)
 		}
 	}
 	// And a good one still works, so the test is not passing because everything fails.
-	u, err := CreateAccountWithRole("username-ok", "pw", models.UserRoleViewer)
+	u, err := CreateAccountWithRole("username-ok", "password", models.UserRoleViewer)
 	if err != nil {
 		t.Fatalf("a valid name was refused: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = DeleteAccountByUUID(u.UUID)
+		db.Where("uuid = ?", u.UUID).Delete(&models.User{})
+	})
+}
+
+// Account creation must enforce the same minimums the password-change path
+// already did. Before this, `admin:createUser` could mint an account with a
+// one-character password that the panel's own edit form refused to set — the two
+// doors disagreed about what a credential is.
+func TestCreationMatchesTheChangePathMinimums(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	if u, err := CreateAccountWithRole("shortpw", "short", models.UserRoleViewer); err == nil {
+		_ = DeleteAccountByUUID(u.UUID)
+		t.Fatal("a 5-character password was accepted; the change path requires 6")
+	} else if !strings.Contains(err.Error(), "at least") {
+		t.Fatalf("refusal did not say why: %v", err)
+	}
+
+	u, err := CreateAccountWithRole("exactly6", "123456", models.UserRoleViewer)
+	if err != nil {
+		t.Fatalf("a 6-character password was refused: %v", err)
 	}
 	t.Cleanup(func() {
 		_ = DeleteAccountByUUID(u.UUID)
