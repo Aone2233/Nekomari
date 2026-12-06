@@ -147,9 +147,19 @@ func UpdateUser(uuid string, name, password, sso_type *string) error {
 	}
 	updates := make(map[string]interface{})
 	if name != nil {
-		updates["username"] = *name
+		// The REST handler's `len(*req.Name) < 3` counts bytes, so a two-character
+		// CJK name (6 bytes) passed it, and the data layer checked nothing at all.
+		// One rule, in one place, in characters.
+		normalized, err := NormalizeUsername(*name)
+		if err != nil {
+			return err
+		}
+		updates["username"] = normalized
 	}
 	if password != nil {
+		if utf8.RuneCountInString(*password) < MinPasswordLength {
+			return fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+		}
 		hashed, err := hashPassword(*password)
 		if err != nil {
 			return err

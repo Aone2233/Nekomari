@@ -5,12 +5,13 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/utils/geoip"
 	"github.com/Aone2233/nekomari/web/api"
+	"github.com/gin-gonic/gin"
 )
 
 // update.go
@@ -33,11 +34,14 @@ func UpdateUser(c *gin.Context) {
 		api.RespondError(c, 400, "At least one field (username or password) must be provided")
 		return
 	}
-	if req.Name != nil && len(*req.Name) < 3 {
+	// Counted in characters, not bytes: `len("两字")` is 6 and used to pass a rule
+	// that said 3 characters. The data layer now enforces the same minimums, so
+	// this is only here to answer 400 instead of 500.
+	if req.Name != nil && utf8.RuneCountInString(*req.Name) < accounts.MinUsernameLength {
 		api.RespondError(c, 400, "Username must be at least 3 characters long")
 		return
 	}
-	if req.Password != nil && len(*req.Password) < 6 {
+	if req.Password != nil && utf8.RuneCountInString(*req.Password) < accounts.MinPasswordLength {
 		api.RespondError(c, 400, "Password must be at least 6 characters long")
 		return
 	}

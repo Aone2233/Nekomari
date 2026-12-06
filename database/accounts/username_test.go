@@ -109,3 +109,42 @@ func TestCreationMatchesTheChangePathMinimums(t *testing.T) {
 		db.Where("uuid = ?", u.UUID).Delete(&models.User{})
 	})
 }
+
+// The rename path had its own check in the REST handler and none in the data
+// layer. That handler used `len()`, which counts bytes: a two-character CJK name
+// is six bytes and passed a rule that said "at least 3 characters".
+func TestUpdateUserRefusesWhatCreationRefuses(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	u, err := CreateAccountWithRole("renametest", "password", models.UserRoleViewer)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = DeleteAccountByUUID(u.UUID)
+		db.Where("uuid = ?", u.UUID).Delete(&models.User{})
+	})
+
+	two := "两字"
+	if len(two) < MinUsernameLength {
+		t.Fatalf("%q is %d bytes, so this test does not exercise the byte/character gap", two, len(two))
+	}
+	if err := UpdateUser(u.UUID, &two, nil, nil); err == nil {
+		t.Fatal("a 2-character CJK name was accepted by the rename path")
+	}
+
+	three := "三个字"
+	if err := UpdateUser(u.UUID, &three, nil, nil); err != nil {
+		t.Fatalf("a 3-character CJK name was refused: %v", err)
+	}
+
+	short := "abc"
+	if err := UpdateUser(u.UUID, nil, &short, nil); err == nil {
+		t.Fatal("a 3-character password was accepted by the rename path")
+	}
+	long := "longenough"
+	if err := UpdateUser(u.UUID, nil, &long, nil); err != nil {
+		t.Fatalf("a valid password was refused: %v", err)
+	}
+}
