@@ -8,6 +8,68 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.14] — 2026-12-06 (opt-in panel release)
+
+**Accounts have roles.** The panel previously had exactly one kind of
+authenticated user: `NewUserPrincipal` set `Roles: [RoleAdmin]` unconditionally
+and the `User` table had no role column. There are now three staff tiers —
+`viewer`, `operator`, `admin` — with a `role` column, a backfill, an account
+management page at `/admin/users`, menu and control gating, and audit lines for
+every account mutation.
+
+Compatibility: a row written before this release carries `role = ''`, which the
+permission layer reads as `admin`. An upgrade therefore never demotes the account
+that could already administer the panel, and rolling the binary back works —
+measured against a database that has the extra column.
+
+Tiers are a rank chain among staff (a higher tier can do what a lower one can),
+while agent/client methods keep the existing exact match, so no staff tier can
+impersonate an Agent. Methods stay admin-only unless listed: forgetting to tier a
+new one fails closed. **Default behaviour for existing installs is unchanged**,
+because the only account becomes `admin`.
+
+**The panel no longer offers a control it will refuse.** Menu entries declare a
+minimum tier, buttons and selection controls are wrapped in `RequireRole`, and
+the dashboard no longer requests the database size (admin-tier) on every mount,
+which used to leave a 403 in a viewer's console on each load. The `/api/admin`
+REST gate became an allowlist of the read-only routes a staff tier may reach;
+widening the whole group instead would have handed a viewer theme install,
+backup download and 2FA generation, because those are plain handlers whose only
+gate is that middleware.
+
+**Engineering checks that can now fail a build**, replacing two targets that
+could not:
+
+- the signed-in first open has a JS-request ceiling (75, with a floor of 10 to
+  catch a harness that measures nothing), measured at 58–59 on this release;
+- the frontend payload has a 2 % ratchet against a recorded baseline instead of
+  the unreachable "< 160 KB" — the entry is 176 KB and 81 % third-party, and the
+  three reachable fixes were measured and closed;
+- every visible interactive element on four signed-in routes must have an
+  accessible name. This is not a screen-reader pass; reading order, announcement
+  quality and focus order still need a human.
+
+**Fixes found by testing this work rather than by reading it:**
+
+- a demotion could race another one and leave the panel with no admin; the
+  last-admin rule now lives inside the same transaction as the write;
+- the authenticated request path gained and then lost a second query — the role
+  rides on the session lookup's existing `users` JOIN;
+- a viewer's first page load was a 403 because `/api/admin/settings/` was missing
+  from the REST allowlist though its method was already viewer-tier;
+- the node list's search box was named only by its placeholder, and both about-page
+  collapse toggles announced as just "button".
+
+**Documentation corrections**, each verifiable rather than remembered: the Agent
+asset prefix changed at v1.8.2 (the README still said `manual-komari-agent-*`),
+the long-term plan was five releases stale, the trust-budget design carried four
+unverified claims, and 138 places cited the upgrade check as "9/9" when it prints
+`N passed, M failed, K skipped` and passes seven checks on a healthy host.
+
+Agent binaries keep the standard filenames introduced in v1.8.2, GitHub Latest
+remains `v1.8.2`, and no Docker moving alias advances. No Agent upgrade is
+required for the panel changes.
+
 ## [1.8.13] — 2026-11-30 (opt-in panel release)
 
 - The panel now reports its time to start a non-cacheable login response in
