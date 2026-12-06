@@ -3,7 +3,9 @@ package accounts
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
@@ -203,12 +205,16 @@ func ListUsers() ([]UserSummary, error) {
 
 // CreateAccountWithRole creates a second account at an explicit tier.
 func CreateAccountWithRole(username, passwd, role string) (models.User, error) {
+	username, err := NormalizeUsername(username)
+	if err != nil {
+		return models.User{}, err
+	}
 	if err := ValidateRole(role); err != nil {
 		return models.User{}, err
 	}
-	hashed, err := hashPassword(passwd)
-	if err != nil {
-		return models.User{}, err
+	hashed, hashErr := hashPassword(passwd)
+	if hashErr != nil {
+		return models.User{}, hashErr
 	}
 	user := models.User{
 		UUID:     uuid.New().String(),
@@ -306,6 +312,35 @@ func CountAdmins() (int64, error) {
 		Where("role = ? OR role = ? OR role IS NULL", models.UserRoleAdmin, "").
 		Count(&n).Error
 	return n, err
+}
+
+// MaxUsernameLength is the column width. SQLite does not enforce `varchar(50)`,
+// so without this an 5000-character name is stored happily and only breaks on a
+// driver that does enforce it — or in the UI, when the name is rendered.
+const MaxUsernameLength = 50
+
+// NormalizeUsername trims and validates an account name before it is stored.
+//
+// The RPC layer refuses an empty string, but that is not the same check: "   "
+// and "line\nbreak" both passed it, and a newline in a username ends up in the
+// audit log, the session list and any CSV export verbatim. Refused rather than
+// silently coerced, because quietly turning " admin" into "admin" would let a
+// second account collide with the first and the operator would never be told.
+func NormalizeUsername(username string) (string, error) {
+	trimmed := strings.TrimSpace(username)
+	if trimmed == "" {
+		return "", errors.New("username must not be empty")
+	}
+	if trimmed != username {
+		return "", errors.New("username must not start or end with whitespace")
+	}
+	if utf8.RuneCountInString(trimmed) > MaxUsernameLength {
+		return "", fmt.Errorf("username must be at most %d characters", MaxUsernameLength)
+	}
+	if strings.ContainsAny(trimmed, "\n\r\t") {
+		return "", errors.New("username must not contain newlines or tabs")
+	}
+	return trimmed, nil
 }
 
 // ValidateRole rejects anything that is not one of the three tiers. Refused
