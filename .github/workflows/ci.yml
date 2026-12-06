@@ -85,6 +85,7 @@ jobs:
           python script/probe-state.browser.spec.py
           python script/account-sso-2fa.browser.spec.py
           python script/api-keys.browser.spec.py
+          python script/users.browser.spec.py
           python script/client-token.browser.spec.py
 
   # The fixtures above mount one component against stubs. This job boots the
