@@ -224,3 +224,70 @@ func TestConcurrentDemotionsKeepOneAdmin(t *testing.T) {
 		t.Fatalf("both demotions succeeded and left %d admins; errors = %v", admins, errs)
 	}
 }
+
+// A `users` write empties the session cache, by design, and this pins why.
+//
+// `loadSession` caches rows from a JOIN against `users`, so any change to that
+// table has to invalidate the cache — a demoted account must not keep resolving
+// with its old role. The cost is that demoting one account also costs every
+// other logged-in user one query on their next request.
+//
+// I tried to narrow that to the affected account and the test below is what
+// stopped me: the cache is keyed on the `users` revision, not on a per-account
+// token list, so a targeted delete is dead code — the revision bump clears
+// everything on the next read anyway. Narrowing it for real would mean keying
+// the cache per account, which is a different change. Recording the trade-off so
+// the next person does not "optimise" it into something that looks cheaper and
+// is not.
+func TestAUserWriteInvalidatesTheSessionCache(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	seed := func(uuid, name, role string) string {
+		if err := db.Create(&models.User{
+			UUID: uuid, Username: name, Passwd: "x", Role: role,
+			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		}).Error; err != nil {
+			t.Fatalf("create %s: %v", uuid, err)
+		}
+		t.Cleanup(func() {
+			db.Where("uuid = ?", uuid).Delete(&models.User{})
+			db.Where("uuid = ?", uuid).Delete(&models.Session{})
+		})
+		token, err := CreateSession(uuid, 3600, "test", "127.0.0.1", "password")
+		if err != nil {
+			t.Fatalf("session for %s: %v", uuid, err)
+		}
+		t.Cleanup(func() { _ = DeleteSession(token) })
+		return token
+	}
+
+	victim := seed("cache-a", "cache-a", models.UserRoleAdmin)
+	seed("cache-b", "cache-b", models.UserRoleAdmin)
+	bystander := seed("cache-c", "cache-c", models.UserRoleViewer)
+
+	if _, err := GetSessionPrincipal(victim); err != nil {
+		t.Fatalf("warm victim: %v", err)
+	}
+	if _, err := GetSessionPrincipal(bystander); err != nil {
+		t.Fatalf("warm bystander: %v", err)
+	}
+
+	if _, err := SetUserRole("cache-a", models.UserRoleViewer); err != nil {
+		t.Fatalf("SetUserRole: %v", err)
+	}
+
+	// The demoted account's cookie must not resolve with its old role.
+	if _, err := GetSessionPrincipal(victim); err == nil {
+		t.Fatal("the demoted account's session still resolves")
+	}
+
+	// And the cache was cleared for everyone, which is the documented cost.
+	queries := countQueriesFrom(t, "sessions", "users")
+	if _, err := GetSessionPrincipal(bystander); err != nil {
+		t.Fatalf("bystander session broke: %v", err)
+	}
+	if got := queries(); got == 0 {
+		t.Fatal("the users revision did not invalidate the cache; a demoted account could keep its old role")
+	}
+}
