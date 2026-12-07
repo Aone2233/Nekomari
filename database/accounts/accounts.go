@@ -237,13 +237,21 @@ func CreateAccountWithRole(username, passwd, role string) (models.User, error) {
 	if hashErr != nil {
 		return models.User{}, hashErr
 	}
+	db := dbcore.GetDBInstance()
+	var count int64
+	if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
+		return models.User{}, err
+	}
+	if count >= MaxAccounts {
+		return models.User{}, fmt.Errorf("this panel already holds %d accounts, the maximum", MaxAccounts)
+	}
 	user := models.User{
 		UUID:     uuid.New().String(),
 		Username: username,
 		Passwd:   hashed,
 		Role:     role,
 	}
-	if err := dbcore.GetDBInstance().Create(&user).Error; err != nil {
+	if err := db.Create(&user).Error; err != nil {
 		return models.User{}, err
 	}
 	return user, nil
@@ -349,6 +357,16 @@ const (
 	MinUsernameLength = 3
 	MinPasswordLength = 6
 )
+
+// MaxAccounts bounds how many accounts one panel will hold.
+//
+// Nothing bounded this before: `admin:createUser` could be called in a loop and
+// `ListUsers` returns every row without paging, so the account list grew without
+// limit in both the database and the response. The rest of the panel bounds its
+// inputs (see `web/rpc/jsonrpc/budget.go`), and an account is not a resource that
+// a monitoring panel needs hundreds of. 100 is deliberately far above any real
+// use — this is a runaway guard, not a licence tier.
+const MaxAccounts = 100
 
 // NormalizeUsername trims and validates an account name before it is stored.
 //

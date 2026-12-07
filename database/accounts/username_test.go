@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -146,5 +147,46 @@ func TestUpdateUserRefusesWhatCreationRefuses(t *testing.T) {
 	long := "longenough"
 	if err := UpdateUser(u.UUID, nil, &long, nil); err != nil {
 		t.Fatalf("a valid password was refused: %v", err)
+	}
+}
+
+// Nothing bounded the account count: the create RPC could be called in a loop and
+// `ListUsers` returns every row without paging, so both the table and the response
+// grew without limit. The rest of the panel bounds its inputs (`budget.go`).
+func TestAccountCountIsBounded(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	// Fill to one below the limit, then prove the last two behave.
+	existing := int64(0)
+	if err := db.Model(&models.User{}).Count(&existing).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	created := make([]string, 0, MaxAccounts)
+	t.Cleanup(func() {
+		for _, uuid := range created {
+			db.Where("uuid = ?", uuid).Delete(&models.User{})
+		}
+	})
+	for int64(len(created))+existing < MaxAccounts-1 {
+		name := fmt.Sprintf("filler%03d", len(created))
+		u, err := CreateAccountWithRole(name, "password", models.UserRoleViewer)
+		if err != nil {
+			t.Fatalf("fill at %d: %v", len(created), err)
+		}
+		created = append(created, u.UUID)
+	}
+
+	// The one that reaches the limit is allowed.
+	last, err := CreateAccountWithRole("lastslot", "password", models.UserRoleViewer)
+	if err != nil {
+		t.Fatalf("the account that reaches the limit was refused: %v", err)
+	}
+	created = append(created, last.UUID)
+
+	// The next one is not.
+	if u, err := CreateAccountWithRole("overflow", "password", models.UserRoleViewer); err == nil {
+		db.Where("uuid = ?", u.UUID).Delete(&models.User{})
+		t.Fatalf("the %dth account was accepted past the limit", MaxAccounts+1)
 	}
 }
