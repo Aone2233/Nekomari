@@ -6,6 +6,7 @@ import (
 
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
 
@@ -137,5 +138,59 @@ func TestListClientsHidesAgentTokensForAPIKeys(t *testing.T) {
 		if client.Token != "" {
 			t.Fatalf("an API key received the agent token for %s: %q", client.Name, client.Token)
 		}
+	}
+}
+
+// `admin:getSettings` is viewer-tier and redacted exactly one key. It leaked
+// `auto_discovery_key`, which authenticates node registration — a viewer holding it
+// can register arbitrary nodes. Measured before the fix: a viewer's
+// `admin:getSettings` returned `"auto_discovery_key": "<the real key>"`.
+//
+// The shape is the one `admin.configxport.go` already uses: an allowlist of
+// reviewed scalars, because a denylist cannot work when settings are free-form.
+func TestGetSettingsHidesUnreviewedKeysBelowAdmin(t *testing.T) {
+	previous, _ := config.GetAs[string](config.AutoDiscoveryKeyKey, "")
+	t.Cleanup(func() { _ = config.Set(config.AutoDiscoveryKeyKey, previous) })
+	previousName, _ := config.GetAs[string](config.SitenameKey, "")
+	t.Cleanup(func() { _ = config.Set(config.SitenameKey, previousName) })
+
+	const secret = "SUPER-SECRET-ADKEY-123"
+	if err := config.Set(config.AutoDiscoveryKeyKey, secret); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := config.Set(config.SitenameKey, "Visible name"); err != nil {
+		t.Fatalf("seed sitename: %v", err)
+	}
+
+	settings := func(principal *rpc.Principal) map[string]any {
+		ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: principal})
+		result, jerr := adminGetSettings(ctx, &rpc.JsonRpcRequest{
+			Version: rpc.RPC_VERSION, Method: "admin:getSettings",
+		})
+		if jerr != nil {
+			t.Fatalf("getSettings: %+v", jerr)
+		}
+		return result.(map[string]any)
+	}
+
+	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
+		got := settings(rpc.NewUserPrincipalWithRole("u", role))
+		if value, present := got[config.AutoDiscoveryKeyKey]; present {
+			t.Fatalf("%s received %s = %v", role, config.AutoDiscoveryKeyKey, value)
+		}
+		// A reviewed scalar is still there, so the filter is not just "empty".
+		if got[config.SitenameKey] != "Visible name" {
+			t.Fatalf("%s lost a reviewed setting; the filter is too broad", role)
+		}
+	}
+
+	scoped := rpc.NewScopedAPIKeyPrincipal("key-3", []string{rpc.ScopeNodesRead})
+	if _, present := settings(scoped)[config.AutoDiscoveryKeyKey]; present {
+		t.Fatal("an API key received the auto-discovery key")
+	}
+
+	// The admin still needs the full set: the settings form edits these keys.
+	if got := settings(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin)); got[config.AutoDiscoveryKeyKey] != secret {
+		t.Fatalf("the admin lost %s: %v", config.AutoDiscoveryKeyKey, got[config.AutoDiscoveryKeyKey])
 	}
 }

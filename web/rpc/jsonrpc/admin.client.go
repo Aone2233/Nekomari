@@ -209,19 +209,20 @@ func resetClientCredential(uuid string) {
 	filemanager.ResetClientOperations(uuid)
 }
 
-// callerMaySeeAgentTokens reports whether this call may include an Agent's token.
+// callerIsAdmin reports whether this call comes from a human administrator
+// session, as opposed to an API key or a lower staff tier.
 //
-// An agent token is a credential: whoever holds it can post as that node. Two
-// methods return client records (`admin:getClient` and `admin:listClients`) and
-// both are viewer-tier, so both must answer this the same way — which is why it is
-// one function rather than a condition copied into each.
+// This is the condition for "may see a credential": agent tokens
+// (`admin:getClient`, `admin:listClients`) and unreviewed settings
+// (`admin:getSettings`, whose viewer tier leaked `auto_discovery_key`). It is one
+// function because the same question kept being answered by a copied `if` — and the
+// copies drifted: the token check was applied to the list method and not to the
+// single-node one.
 //
 // `HasRole(RoleAdmin)` alone would be wrong: an API-key principal carries that role
-// as a routing label (`NewAPIKeyPrincipal`), so a scoped key would pass. The answer
-// is "a human administrator session", the same condition
-// `admin:getClientToken` uses for the deliberate read. A regression test covers both
-// methods and both non-admin cases.
-func callerMaySeeAgentTokens(ctx context.Context) bool {
+// as a routing label (`NewAPIKeyPrincipal`), so a scoped key would pass. The
+// `PrincipalUser` requirement is what makes this a session.
+func callerIsAdmin(ctx context.Context) bool {
 	meta := rpc.MetaFromContext(ctx)
 	if meta == nil || meta.Principal == nil {
 		return false
@@ -241,7 +242,7 @@ func adminGetClient(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Jso
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
-	if !callerMaySeeAgentTokens(ctx) {
+	if !callerIsAdmin(ctx) {
 		result.Token = ""
 	}
 	return result, nil
@@ -261,7 +262,7 @@ func adminListClients(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.Jso
 	// Only an admin sees it, and only because `admin:getClientToken` already
 	// limits the deliberate read to that tier; `rotateClientToken` is admin-only
 	// for the same reason.
-	if !callerMaySeeAgentTokens(ctx) {
+	if !callerIsAdmin(ctx) {
 		for i := range cls {
 			cls[i].Token = ""
 		}

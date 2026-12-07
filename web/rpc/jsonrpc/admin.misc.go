@@ -104,12 +104,27 @@ func adminDeleteAllSessions(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *r
 	return nil, nil
 }
 
-func adminGetSettings(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminGetSettings(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	cst, err := config.GetAll()
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to get settings: "+err.Error(), nil)
 	}
-	delete(cst, config.ApiKeyKey)
+	// This method is viewer-tier, and it used to redact exactly one key. It
+	// leaked `auto_discovery_key`, which authenticates node registration: a
+	// viewer holding it can register arbitrary nodes. Measured before the fix.
+	//
+	// The right shape already existed next door — `ordinaryExportSettings` in
+	// admin.configxport.go lists the reviewed non-secret scalars and sends
+	// everything else to the explicit sensitive export. A denylist cannot work
+	// here: settings are free-form, and a key that does not sound secret can hold
+	// a DSN or a URL with credentials.
+	if !callerIsAdmin(ctx) {
+		for key := range cst {
+			if _, reviewed := ordinaryExportSettings[key]; !reviewed {
+				delete(cst, key)
+			}
+		}
+	}
 	return cst, nil
 }
 
