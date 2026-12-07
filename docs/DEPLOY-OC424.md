@@ -3,6 +3,33 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.15 panel cutover (2026-12-07, UTC)
+
+A correctness release for the v1.8.14 account paths, not a schema change: no
+column moved, so the only data risk was a bad binary.
+
+Preflight at 01:25: main database `quick_check` **ok**, **21 registrations**,
+one account (`AONE2233`, `admin`). Backup
+`data/backup/pre-v1.8.15-20261207-012511.tgz` (311 MB) taken and **restored into a
+scratch directory and checked** — `quick_check` ok, 21 rows, `AONE2233|admin` —
+before being relied on. Previous Compose file kept as
+`docker-compose.yml.pre-v1.8.15`.
+
+The Compose `image:` line alone changed, pinning
+`ghcr.io/aone2233/nekomari:v1.8.15@sha256:9ddead9cef0c2b1c5e7e74d4bd18e602520e327168c143e49c1090e8cb818d26`
+(arm64, binary reporting `v1.8.15 (hash: d5d951e)` before the switch).
+`docker compose up -d` recreated the container; `/api/version` answered 14 seconds
+later with `v1.8.15` / `d5d951e`, container start **2026-12-07T01:26:35Z**, **0
+restarts**.
+
+`panel-upgrade-check.sh` returned **9 passed, 0 failed, 0 skipped**. After the
+switch: **21 registrations**, **21 of 21 reporting inside ten minutes**, the single
+account unchanged at `admin`, and **0 ERROR** lines.
+
+Rollback is `docker-compose.yml.pre-v1.8.15` plus `docker compose up -d`; the
+databases were not replaced. The verified archive above is the data-level
+fallback.
+
 ## v1.8.14 panel cutover (2026-12-06, UTC)
 
 The first release to change account structure. `v1.8.14` adds a `role` column to

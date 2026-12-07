@@ -2,6 +2,16 @@
 
 ## Cut a release
 
+**v1.8.15 account-input validation (2026-12-07, 01:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.15)
+from `d5d951e5` (release ID `471693173`), release workflow passing 11/11 on both
+amd64 and arm64. Four defects in the v1.8.14 account paths: creation accepted an
+empty, whitespace-only, newline-bearing or 5000-character username and enforced no
+password minimum, the rename path counted bytes so a two-character CJK name passed
+a "3 characters" rule, and an admin could delete the account they were signed in
+as when a second admin existed. No schema change, no Agent upgrade. Deployed to
+OC424 the same day: [cutover](./DEPLOY-OC424.md#v1815-panel-cutover-2026-12-07-utc)
+passed 9/9 with 21/21 Agents reporting.
+
 **v1.8.14 staff roles (2026-12-06, 10:59 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.14)
 from `29f4e2d8a7f1b5c5e0af5cad512d914190c656f0` (release ID `471109945`).
 [Release workflow](https://github.com/Aone2233/Nekomari/actions/runs/47640902958) passed 11/11:
