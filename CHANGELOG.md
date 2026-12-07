@@ -8,6 +8,34 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.15] — 2026-12-06 (opt-in panel release)
+
+Four defects in the v1.8.14 account paths, each found by comparing those paths
+against each other rather than by reading one of them. **An existing install is
+unaffected**: the only account keeps working, and the deletion guard below is the
+case the last-admin rule already covered on a single-account panel.
+
+- Account creation refused an empty username but accepted `"   "`, a newline, and
+  5000 characters. `Username` is declared `varchar(50)` and SQLite does not enforce
+  that, so an unusable name was stored and surfaced verbatim in the session list,
+  the audit log and CSV exports. Names are now trimmed and bounded, and refused
+  rather than silently coerced — quietly turning `" admin"` into `"admin"` would let
+  a second account collide with the first without telling the operator.
+- Creation had no password minimum while the password-change path has required six
+  characters for longer than this fork has existed, so `admin:createUser` could
+  mint a credential the panel's own edit form refused to set. Both minimums now
+  live in one place.
+- The rename path guarded with `len()`, which counts bytes: a two-character CJK
+  name is six bytes and passed a rule that says "at least 3 characters". Counting
+  is now in characters, and the data layer enforces it rather than relying on the
+  REST handler.
+- An admin could delete the account they were signed in as whenever a second admin
+  existed, which signed them out of the panel they were standing in. Refused, with
+  a message that says to sign in as another admin first.
+
+No Agent upgrade is required. GitHub Latest stays `v1.8.2` and no Docker moving
+alias advances.
+
 ## [1.8.14] — 2026-12-06 (opt-in panel release)
 
 **Accounts have roles.** The panel previously had exactly one kind of
