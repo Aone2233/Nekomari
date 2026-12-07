@@ -35,7 +35,7 @@ var methodTiers = map[string]map[string]struct{}{
 		"getTrafficForecast",
 		"agentVersions",
 		"listMaintenanceWindows",
-		"getPluginConfiguration",
+
 		"listPlugins",
 		"getPluginLogs",
 		"getPingScheduleState",
@@ -57,6 +57,13 @@ var methodTiers = map[string]map[string]struct{}{
 		"saveMaintenanceWindow",
 		"deleteMaintenanceWindow",
 		"setTrafficCycleDay",
+		// A plugin's stored configuration is free-form and the manifest has no way
+		// to mark an item secret, so this returns whatever a plugin chose to save —
+		// which for some plugins is an API key. `setPluginConfiguration` is
+		// admin-only; leaving the read at viewer made that asymmetry the only guard.
+		// Operator, not viewer: reading it is part of running plugins, writing them
+		// is not.
+		"getPluginConfiguration",
 		"netcheck",
 	),
 }

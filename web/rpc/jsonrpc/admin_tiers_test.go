@@ -94,3 +94,30 @@ func TestUnlistedAdminMethodStaysAdminOnly(t *testing.T) {
 		t.Fatal("an unlisted admin method must still be callable by an admin")
 	}
 }
+
+// A plugin's stored configuration is free-form: the manifest has no way to mark an
+// item secret, so `getPluginConfiguration` returns whatever the plugin saved — and
+// for some plugins that is an API key. `setPluginConfiguration` is admin-only, so a
+// viewer-tier read made the write restriction the only guard.
+func TestPluginConfigurationRequiresOperator(t *testing.T) {
+	cases := []struct {
+		role string
+		want bool
+	}{
+		{rpc.RoleViewer, false},
+		{rpc.RoleOperator, true},
+		{rpc.RoleAdmin, true},
+	}
+	for _, tc := range cases {
+		principal := rpc.NewUserPrincipalWithRole("u", tc.role)
+		if got := rpc.CheckPrincipal(principal, "admin:getPluginConfiguration"); got != tc.want {
+			t.Errorf("%s reading plugin configuration = %v, want %v", tc.role, got, tc.want)
+		}
+	}
+	// Writing stays admin-only, which is the asymmetry this closes from the other side.
+	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
+		if rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", role), "admin:setPluginConfiguration") {
+			t.Errorf("%s can write plugin configuration", role)
+		}
+	}
+}
