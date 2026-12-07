@@ -250,3 +250,42 @@ func TestCannotDeleteYourOwnAccount(t *testing.T) {
 		t.Fatalf("deleting another admin was refused: %+v", jerr)
 	}
 }
+
+// A refused account mutation must leave a line, and must not leave the password.
+// The panel already audits a rejected 2FA re-enrollment; repeated refusals here
+// are the same kind of signal (name probing, or a client stuck at the account
+// ceiling).
+func TestRefusedAccountMutationsAreAudited(t *testing.T) {
+	db := dbcore.GetDBInstance()
+	seedRoleUser(t, "audit-refuse", "audit-refuse", models.UserRoleAdmin)
+	ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{
+		Principal: rpc.NewUserPrincipalWithRole("audit-refuse", models.UserRoleAdmin),
+		UserUUID:  "audit-refuse",
+	})
+	t.Cleanup(func() { db.Where("message LIKE ?", "user: %refused%").Delete(&models.Log{}) })
+
+	const secret = "DoNotLogMe123"
+	req := &rpc.JsonRpcRequest{
+		Version: rpc.RPC_VERSION,
+		Method:  "admin:createUser",
+		Params: map[string]any{
+			// One character: refused by the minimum, so the call never reaches
+			// the audit line that records a success.
+			"username": "x", "password": secret, "role": "viewer",
+		},
+	}
+	if _, jerr := adminCreateUser(ctx, req); jerr == nil {
+		t.Fatal("the short name was accepted")
+	}
+
+	var entry models.Log
+	if err := db.Where("message LIKE ?", "user: create account%refused%").Order("time desc").First(&entry).Error; err != nil {
+		t.Fatalf("a refused creation left no audit row: %v", err)
+	}
+	if strings.Contains(entry.Message, secret) {
+		t.Fatalf("the audit row contains the password: %q", entry.Message)
+	}
+	if !strings.Contains(entry.Message, `"x"`) {
+		t.Fatalf("the audit row does not name the refused account: %q", entry.Message)
+	}
+}

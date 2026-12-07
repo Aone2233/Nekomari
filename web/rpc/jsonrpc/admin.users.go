@@ -79,7 +79,11 @@ func adminCreateUser(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Js
 	}
 	user, err := accounts.CreateAccountWithRole(params.Username, params.Password, params.Role)
 	if err != nil {
-		// A duplicate username is a user error, not a server fault.
+		// A refusal is worth a line: repeated refusals are a signal (someone
+		// probing names, or a runaway client at the account ceiling), and the
+		// panel already audits a rejected 2FA re-enrollment for the same reason.
+		// The name is included but the password never is.
+		auditUserChange(ctx, "create account %q refused: %v", params.Username, err)
 		return nil, rpc.MakeError(rpc.InvalidParams, "Failed to create account: "+err.Error(), nil)
 	}
 	auditUserChange(ctx, "create account %q (%s)", user.Username, user.Role)
@@ -101,6 +105,7 @@ func adminSetUserRole(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.J
 	// cannot race another demotion. This only translates the refusal.
 	previous, err := accounts.SetUserRole(params.UUID, params.Role)
 	if err != nil {
+		auditUserChange(ctx, "set role on %s to %s refused: %v", params.UUID, params.Role, err)
 		return nil, roleError("Failed to set role: ", err)
 	}
 	// A role change is the most privilege-relevant action in this file; the
@@ -129,6 +134,7 @@ func adminDeleteUser(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Js
 			"You cannot delete the account you are signed in as; sign in as another admin first", nil)
 	}
 	if err := accounts.DeleteAccountByUUID(params.UUID); err != nil {
+		auditUserChange(ctx, "delete account %s refused: %v", params.UUID, err)
 		return nil, roleError("Failed to delete account: ", err)
 	}
 	auditUserChange(ctx, "delete account %s", params.UUID)
