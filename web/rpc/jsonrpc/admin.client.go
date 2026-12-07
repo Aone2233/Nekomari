@@ -232,7 +232,21 @@ func adminListClients(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.Jso
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
-	if meta := rpc.MetaFromContext(ctx); meta != nil && meta.Principal != nil && meta.Principal.Type == rpc.PrincipalAPIKey {
+	// The agent token is a credential: anyone holding it can post as that node.
+	// It used to be stripped for API keys only, so a `viewer` session — a tier
+	// added in v1.8.14 that can call this method — received every node's token in
+	// the list. Measured: `admin:listClients` as a viewer returned
+	// `"token": "<real agent token>"`.
+	//
+	// Only an admin sees it, and only because `admin:getClientToken` already
+	// limits the deliberate read to that tier; `rotateClientToken` is admin-only
+	// for the same reason.
+	// `HasRole(RoleAdmin)` alone is not enough: an API-key principal carries that
+	// role as a routing label (`NewAPIKeyPrincipal`), so a scoped key would have
+	// passed. The check is "a human administrator session", which is the same
+	// condition `admin:getClientToken` uses.
+	if meta := rpc.MetaFromContext(ctx); meta == nil || meta.Principal == nil ||
+		meta.Principal.Type != rpc.PrincipalUser || !meta.Principal.HasRole(rpc.RoleAdmin) {
 		for i := range cls {
 			cls[i].Token = ""
 		}
