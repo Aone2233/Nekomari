@@ -67,6 +67,14 @@ func CreateAccount(username, passwd string) (user models.User, err error) {
 	return CreateAccountWithDB(dbcore.GetDBInstance(), username, passwd)
 }
 
+// CreateAccountWithDB inserts an account without applying NormalizeUsername or the
+// password minimum, and that is deliberate rather than an oversight.
+//
+// Its only caller is the first-run installer, which enforces a stronger policy
+// before reaching here — 8-256 characters, mixed case and a digit, verified
+// through `POST /api/install/complete`. Adding the RPC-facing 3/6 rule inside this
+// function would make the installer's guard look like the weaker one and invite
+// someone to delete it. If a second caller appears, it needs its own guard.
 func CreateAccountWithDB(db *gorm.DB, username, passwd string) (user models.User, err error) {
 	hashedPassword, err := hashPassword(passwd)
 	if err != nil {
