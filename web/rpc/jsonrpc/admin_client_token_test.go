@@ -70,6 +70,49 @@ func TestListClientsHidesAgentTokensBelowAdmin(t *testing.T) {
 	}
 }
 
+// `admin:getClient` returns one node and is viewer-tier too, so the same rule has
+// to hold there. It had the same one-branch check as the list method, which is how
+// a single missing condition became two leaks.
+func TestGetClientHidesAgentTokenBelowAdmin(t *testing.T) {
+	db := dbcore.GetDBInstance()
+	const uuid = "token-visibility-single-node"
+	if err := db.Create(&models.Client{
+		UUID: uuid, Name: "token-visibility-single", Token: "secret-agent-token",
+	}).Error; err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+	t.Cleanup(func() { db.Where("uuid = ?", uuid).Delete(&models.Client{}) })
+
+	get := func(principal *rpc.Principal) models.Client {
+		ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: principal})
+		result, jerr := adminGetClient(ctx, &rpc.JsonRpcRequest{
+			Version: rpc.RPC_VERSION, Method: "admin:getClient",
+			Params: map[string]any{"uuid": uuid},
+		})
+		if jerr != nil {
+			t.Fatalf("getClient: %+v", jerr)
+		}
+		client, ok := result.(models.Client)
+		if !ok {
+			t.Fatalf("getClient returned %T", result)
+		}
+		return client
+	}
+
+	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
+		if got := get(rpc.NewUserPrincipalWithRole("u", role)).Token; got != "" {
+			t.Fatalf("%s received the agent token from getClient: %q", role, got)
+		}
+	}
+	scoped := rpc.NewScopedAPIKeyPrincipal("key-2", []string{rpc.ScopeNodesRead})
+	if got := get(scoped).Token; got != "" {
+		t.Fatalf("an API key received the agent token from getClient: %q", got)
+	}
+	if got := get(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin)).Token; got != "secret-agent-token" {
+		t.Fatalf("the admin lost the token from getClient: %q", got)
+	}
+}
+
 // An API key keeps the behaviour it already had, so the change above cannot have
 // regressed it.
 func TestListClientsHidesAgentTokensForAPIKeys(t *testing.T) {

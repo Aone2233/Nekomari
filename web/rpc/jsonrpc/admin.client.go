@@ -209,6 +209,26 @@ func resetClientCredential(uuid string) {
 	filemanager.ResetClientOperations(uuid)
 }
 
+// callerMaySeeAgentTokens reports whether this call may include an Agent's token.
+//
+// An agent token is a credential: whoever holds it can post as that node. Two
+// methods return client records (`admin:getClient` and `admin:listClients`) and
+// both are viewer-tier, so both must answer this the same way — which is why it is
+// one function rather than a condition copied into each.
+//
+// `HasRole(RoleAdmin)` alone would be wrong: an API-key principal carries that role
+// as a routing label (`NewAPIKeyPrincipal`), so a scoped key would pass. The answer
+// is "a human administrator session", the same condition
+// `admin:getClientToken` uses for the deliberate read. A regression test covers both
+// methods and both non-admin cases.
+func callerMaySeeAgentTokens(ctx context.Context) bool {
+	meta := rpc.MetaFromContext(ctx)
+	if meta == nil || meta.Principal == nil {
+		return false
+	}
+	return meta.Principal.Type == rpc.PrincipalUser && meta.Principal.HasRole(rpc.RoleAdmin)
+}
+
 func adminGetClient(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		UUID string `json:"uuid"`
@@ -221,7 +241,7 @@ func adminGetClient(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Jso
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
-	if meta := rpc.MetaFromContext(ctx); meta != nil && meta.Principal != nil && meta.Principal.Type == rpc.PrincipalAPIKey {
+	if !callerMaySeeAgentTokens(ctx) {
 		result.Token = ""
 	}
 	return result, nil
@@ -241,12 +261,7 @@ func adminListClients(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.Jso
 	// Only an admin sees it, and only because `admin:getClientToken` already
 	// limits the deliberate read to that tier; `rotateClientToken` is admin-only
 	// for the same reason.
-	// `HasRole(RoleAdmin)` alone is not enough: an API-key principal carries that
-	// role as a routing label (`NewAPIKeyPrincipal`), so a scoped key would have
-	// passed. The check is "a human administrator session", which is the same
-	// condition `admin:getClientToken` uses.
-	if meta := rpc.MetaFromContext(ctx); meta == nil || meta.Principal == nil ||
-		meta.Principal.Type != rpc.PrincipalUser || !meta.Principal.HasRole(rpc.RoleAdmin) {
+	if !callerMaySeeAgentTokens(ctx) {
 		for i := range cls {
 			cls[i].Token = ""
 		}
