@@ -291,3 +291,58 @@ func TestAUserWriteInvalidatesTheSessionCache(t *testing.T) {
 		t.Fatal("the users revision did not invalidate the cache; a demoted account could keep its old role")
 	}
 }
+
+// A demotion must revoke the account's sessions, not merely change its tier: the
+// requirement is that the old cookie stops working, and the tier change alone
+// would leave the holder signed in with fewer rights but a live session.
+//
+// This was checked by hand end to end and the answer was "already correct", but
+// the handbook step that made me doubt it is worth removing: a JSON-RPC refusal
+// is HTTP 200 with an error envelope (`transport.go:198`), so reading the status
+// code of an RPC call tells you nothing. Assert on the session row and on
+// `/api/me`, which are the things that actually answer the question.
+func TestDemotionRevokesSessionsNotJustTheTier(t *testing.T) {
+	restoreSessionCaches(t)
+	db := dbcore.GetDBInstance()
+
+	seed := func(uuid, name, role string) string {
+		if err := db.Create(&models.User{
+			UUID: uuid, Username: name, Passwd: "x", Role: role,
+			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		}).Error; err != nil {
+			t.Fatalf("create %s: %v", uuid, err)
+		}
+		t.Cleanup(func() {
+			db.Where("uuid = ?", uuid).Delete(&models.User{})
+			db.Where("uuid = ?", uuid).Delete(&models.Session{})
+		})
+		token, err := CreateSession(uuid, 3600, "test", "127.0.0.1", "password")
+		if err != nil {
+			t.Fatalf("session for %s: %v", uuid, err)
+		}
+		return token
+	}
+
+	victim := seed("revoke-a", "revoke-a", models.UserRoleAdmin)
+	seed("revoke-b", "revoke-b", models.UserRoleAdmin)
+
+	if _, err := GetSessionPrincipal(victim); err != nil {
+		t.Fatalf("warm victim: %v", err)
+	}
+	if _, err := SetUserRole("revoke-a", models.UserRoleViewer); err != nil {
+		t.Fatalf("SetUserRole: %v", err)
+	}
+
+	// The row is gone...
+	var sessions int64
+	if err := db.Model(&models.Session{}).Where("uuid = ?", "revoke-a").Count(&sessions).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if sessions != 0 {
+		t.Fatalf("%d session(s) survived the demotion, want 0", sessions)
+	}
+	// ...and the old cookie no longer identifies anyone.
+	if _, err := GetSessionPrincipal(victim); err == nil {
+		t.Fatal("the demoted account's old cookie still resolves")
+	}
+}
