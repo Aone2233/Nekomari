@@ -1,12 +1,14 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
@@ -47,7 +49,17 @@ func TestDownloadBackupWritesAnAuditLine(t *testing.T) {
 	if err := metricstore.InitializeStore(); err != nil {
 		t.Fatalf("initialise the test metric store: %v", err)
 	}
-	t.Cleanup(func() { _ = metricstore.CloseStoreContext(t.Context()) })
+	// `t.Context()` is already cancelled when cleanups run, so passing it here would
+	// make the close give up and leave metrics.db open — which on Windows makes the
+	// TempDir removal fail and the test report an error that has nothing to do with
+	// what it checks. A fresh context is what the close needs.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := metricstore.CloseStoreContext(ctx); err != nil {
+			t.Errorf("close the test metric store: %v", err)
+		}
+	})
 
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)
