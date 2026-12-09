@@ -2255,7 +2255,20 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 | Scoped API-key remaining consumers | `internal/apikeys/`, `pkg/rpc/apikey_scopes.go`, `docs/API-KEYS.md`, `docs/HERMES-NODE-CLIENT.md` | v1.7.0 delivered; owner-configured Hermes key and actual disposable CLI writes pass; dsh records owner API-key UI acceptance. Reconcile other callers before retiring the migrated30-day read-only key; no complete runtime inventory or new owner session is claimed |
 | Audit-log pagination hardening owner acceptance | `web/rpc/jsonrpc/admin.system.go` | Released/deployed as v1.6.28: 1-1000 rows, checked offsets, strict binding and cancellation. REST/filter/CSV compatibility verified in exact-source CI; **closed in dsh's 2026-10-27 owner-acceptance record**, without a new owner session in this review |
 | `/plugin/*` is still owned by the installed theme | `web/public/public.go` | **Accepted**: the panel took back only its own pages. Tightening it would break installed themes |
-| Roles: delivered, with field gating to finish per page | `pkg/rpc/permission.go`; `web/rpc/jsonrpc/admin.tiers.go`; `web/api/Auth.go` | **Delivered and guarded.** `User.Role` + backfill (empty/unknown reads as admin, so an upgrade never demotes), the staff chain (viewer < operator < admin by rank, while agent methods stay exact-match so no tier can impersonate an agent), 31 method tiers, `/admin/users`, `minRole` menu filtering, `<RequireRole>` control gating, audit lines for account mutations, and a transaction-scoped last-admin rule. Four tests keep it honest: the tier table vs the menu, the tier table vs gated controls, the `/api/admin` REST allowlist, and a query-count assertion. **Staff-tier credential disclosures (2026-12-07 → 09, released in v1.8.16):** four
+| Roles: delivered, with field gating to finish per page | `pkg/rpc/permission.go`; `web/rpc/jsonrpc/admin.tiers.go`; `web/api/Auth.go` | **Delivered and guarded.** `User.Role` + backfill (empty/unknown reads as admin, so an upgrade never demotes), the staff chain (viewer < operator < admin by rank, while agent methods stay exact-match so no tier can impersonate an agent), 31 method tiers, `/admin/users`, `minRole` menu filtering, `<RequireRole>` control gating, audit lines for account mutations, and a transaction-scoped last-admin rule. Four tests keep it honest: the tier table vs the menu, the tier table vs gated controls, the `/api/admin` REST allowlist, and a query-count assertion. **Tier boundaries reviewed end to end (2026-12-09, partly released):** the viewer
+tier's 12 methods and the operator tier's 16 were each checked for credentials,
+alongside the API-key path (which is scope-gated separately and was already
+correct: a `nodes:read` key gets the node list with an empty token and is refused
+`admin:getSettings` outright, because an unmapped method is denied). Two tier
+decisions came out of it and shipped after v1.8.16: `getPluginLogs` moved to
+operator so it matches `getPluginConfiguration` — a plugin's console output prints
+the configuration it was given — and `getClientToken` moved to operator because
+`addClient` already returns a new node's token to that tier, so refusing the
+deliberate read blocked only the honest path. `rotateClientToken` stays admin:
+reading a credential and invalidating it are different acts, and rotation
+disconnects the running Agent.
+
+**Staff-tier credential disclosures (2026-12-07 → 09, released in v1.8.16):** four
 methods reachable by the `viewer` tier returned credentials or credential-bearing
 configuration. `admin:listClients` and `admin:getClient` returned Agent tokens;
 `admin:getSettings` returned `auto_discovery_key`; `admin:getPluginConfiguration`
