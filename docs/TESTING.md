@@ -442,6 +442,38 @@ These are hermetic (no network) unless noted:
 | `utils` — `TestClientCanReachFamily` | address-family classification, including the two cases that must **not** filter: a hostname target, and a node with no addresses recorded yet |
 | `utils` — `TestFilterClientsByTargetFamily` | the filter: drops mismatches and deleted nodes, keeps order, passes everything through for a hostname target |
 
+### A check that skips is not a check
+
+`frontend/script/role-tiers.test.mjs` compares the menu's declared tiers against
+the server's. It passed for months while covering **twenty of thirty-one** menu
+entries, in two ways at once:
+
+- `pageFor()` resolved a menu path through a regex over `routes.ts`. Eleven entries
+  did not match — the settings and notification subtrees nest two levels deep,
+  `servers` renders `pages/admin` itself, `logs` maps to `log.tsx`, and the ping
+  page's tabs are sub-routes of one component — and the loop did `if (!page)
+  continue`, so being unresolvable counted as being fine.
+- The authoritative method set was parsed from
+  `RegisterWithGroupAndMeta("name", rpc.RoleAdmin`. Sixty-one of the hundred and
+  twenty-two admin methods are registered through the local `reg(name, handler,
+  description)` helper instead, so they were in no set at all — and the classifier
+  fell through to `viewer`. An admin-only method read as the weakest tier can never
+  make the menu look too weak.
+
+Both are fixed, and both are now loud: every `/admin` menu path must resolve to a
+page or the test fails, every method named in `admin.tiers.go` must appear at a
+registration site, and the coverage assertion prints what it inspected. The two
+failures it then found were real: `/admin/notification/channels` was declared
+`operator` while its three methods are admin (the configuration values it reads are
+unmasked: an SMTP password, a bot token), and `/admin/dashboard` calls
+`getDatabaseSize`, which is only exempt because the call site is guarded by
+`canSeeDbSize` — the exemption is listed in `CONDITIONALLY_CALLED` and asserted to
+keep its guard, so a rename removes the exemption rather than the guard.
+
+The general rule: a test that cannot resolve its input must fail, not continue. The
+`-run` allowlist that silently stopped every later test is the same failure in a
+different place.
+
 ## Known failures in unprivileged environments
 
 The opt-in `NEKOMARI_ORDINARY_EXEC_E2E=1 go test -race ./web/api/client

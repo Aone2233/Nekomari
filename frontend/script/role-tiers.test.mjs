@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -24,6 +24,7 @@ import test from 'node:test';
 // path.join turns it into `D:\D:\a\...` (this bit the licence test too).
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = (relative) => readFileSync(new URL('../' + relative, import.meta.url), 'utf8');
+const fileExists = (relative) => existsSync(new URL('../' + relative, import.meta.url));
 
 /** Method names the server pins at a given tier, from admin.tiers.go. */
 async function serverTiers() {
@@ -35,17 +36,70 @@ async function serverTiers() {
   }
   // Everything registered in the admin namespace that is not listed stays admin,
   // so the authoritative list of names is the registration sites, not this file.
+  //
+  // All three registration forms have to be read. Packages here register either
+  // through the exported `Register`/`RegisterWithGroupAndMeta` or through the local
+  // `reg(name, handler, description)` helper that admin.notification.go and its
+  // neighbours use. Matching only `RegisterWithGroupAndMeta("name", rpc.RoleAdmin`
+  // missed sixty-one of the hundred and twenty-two admin methods — and a method
+  // that is in no set is classified `viewer` below, so the audit silently passed
+  // for pages that call admin-tier methods (the whole notification subtree did).
   const { readdirSync } = await import("node:fs");
   const dir = new URL("../../web/rpc/jsonrpc/", import.meta.url);
   for (const file of readdirSync(dir)) {
     if (!file.endsWith(".go") || file.endsWith("_test.go")) continue;
     const text = readFileSync(new URL(file, dir), "utf8");
-    for (const match of text.matchAll(/RegisterWithGroupAndMeta\("([A-Za-z]+)",\s*rpc\.RoleAdmin/g)) {
+    for (const match of text.matchAll(/\b(?:RegisterWithGroupAndMeta|Register|reg)\(\s*"([A-Za-z]+)"/g)) {
       const name = match[1];
       if (!tiers.viewer.has(name) && !tiers.operator.has(name)) tiers.admin.add(name);
     }
   }
   return tiers;
+}
+
+/**
+ * Duplicate keys anywhere in a JSON text, in document order.
+ *
+ * `JSON.parse` keeps the last value and says nothing, so a second `"minRole"` in
+ * one menu entry silently wins over the first. That happened while writing this
+ * file: an inserted `"minRole": "admin"` sat beside the original
+ * `"minRole": "operator"` and the menu still read as operator, which is exactly the
+ * kind of wrong that looks correct in a diff.
+ */
+function duplicateKeys(text) {
+  const stack = [new Set()];
+  const duplicates = [];
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i];
+    if (char === '"') {
+      let j = i + 1;
+      let value = '';
+      while (j < text.length) {
+        if (text[j] === '\\') {
+          value += text[j + 1];
+          j += 2;
+          continue;
+        }
+        if (text[j] === '"') break;
+        value += text[j];
+        j += 1;
+      }
+      let k = j + 1;
+      while (k < text.length && /\s/.test(text[k])) k += 1;
+      if (text[k] === ':') {
+        const keys = stack[stack.length - 1];
+        if (keys.has(value)) duplicates.push(value);
+        keys.add(value);
+      }
+      i = j + 1;
+      continue;
+    }
+    if (char === '{') stack.push(new Set());
+    else if (char === '}') stack.pop();
+    i += 1;
+  }
+  return duplicates;
 }
 
 /** The menu's declared minimum role per entry, keyed by path. */
@@ -84,24 +138,50 @@ function callsIn(relative) {
 /**
  * Page component file for an admin route path.
  *
- * `path: "<seg>"` is followed by the lazy import that renders it, but several
- * menu entries share a page (`/admin/servers` and `/admin/dashboard` are both
- * chunks under `pages/admin`), and the settings subtree nests. Matching is
- * therefore segment-based with the same 400-character window the router uses,
- * rather than assuming one file per menu entry.
+ * Resolving this through the router text is not reliable: the settings subtree and
+ * the notification channels nest two levels deep, `servers` renders `pages/admin`
+ * itself, `logs` maps to `log.tsx`, and the ping page's tabs (`bulk`, `maintenance`,
+ * `config`, `forecast`) are sub-routes of one component. A segment-regex over
+ * `routes.ts` silently failed on eleven of the thirty-one menu entries, so half the
+ * panel went unaudited while the check passed. The file convention is the authority
+ * now (path → `src/pages<path>.tsx`), with the exceptions written down, and
+ * `every admin menu entry resolves to a page` fails if a new entry lands unmapped.
  */
+/**
+ * Calls the page only makes for tiers that satisfy it.
+ *
+ * `callsIn` reads the file as text, so it cannot see a call guarded by a role
+ * check. Listing the guard's identifier keeps the exemption honest: if the guard
+ * is renamed or removed, the string disappears and this check stops applying.
+ */
+const CONDITIONALLY_CALLED = [
+  {
+    page: 'src/pages/admin/dashboard.tsx',
+    method: 'getDatabaseSize',
+    guard: 'canSeeDbSize',
+  },
+];
+
+const PAGE_OVERRIDES = {
+  // The ping/workbench page is one component hosting these tabs.
+  '/admin/ping': 'src/pages/admin/pingTask.tsx',
+  '/admin/bulk': 'src/pages/admin/pingTask.tsx',
+  '/admin/maintenance': 'src/pages/admin/pingTask.tsx',
+  '/admin/config': 'src/pages/admin/pingTask.tsx',
+  '/admin/forecast': 'src/pages/admin/pingTask.tsx',
+  // The node list is the index page of the admin chunk.
+  '/admin/servers': 'src/pages/admin/index.tsx',
+  // Singular filename, plural route.
+  '/admin/logs': 'src/pages/admin/log.tsx',
+  // The plugin configuration form lives beside the plugin list.
+  '/admin/plugins/config': 'src/pages/admin/plugin_config.tsx',
+};
+
 function pageFor(pathname) {
-  const routes = source('src/routes.ts');
-  const segment = pathname.replace('/admin', '').replace(/^\//, '').replace(/\/$/, '');
-  if (!segment) return null;
-  const pattern = new RegExp(`path:\\s*"${segment}"`, "g");
-  const match = pattern.exec(routes);
-  if (!match) return null;
-  const tail = routes.slice(match.index + match[0].length, match.index + match[0].length + 400);
-  const importMatch = /import\("(\.\/pages\/[^"]+)"\)/.exec(tail);
-  if (!importMatch) return null;
-  // The router writes "./pages/...", which would otherwise yield "src/./pages/...".
-  return 'src/' + importMatch[1].replace(/^\.\//, '').replace(/\.tsx$/, '') + '.tsx';
+  if (PAGE_OVERRIDES[pathname]) return PAGE_OVERRIDES[pathname];
+  if (!pathname.startsWith('/admin')) return null;
+  const candidate = `src/pages${pathname}.tsx`;
+  return fileExists(candidate) ? candidate : null;
 }
 
 const TIERS = await serverTiers();
@@ -113,6 +193,20 @@ test('the server tier table is the one this test expects', () => {
   assert.ok(TIERS.viewer.size >= 10, `parsed only ${TIERS.viewer.size} viewer methods`);
   assert.ok(TIERS.operator.size >= 10, `parsed only ${TIERS.operator.size} operator methods`);
   assert.ok(TIERS.admin.size >= 10, `parsed only ${TIERS.admin.size} admin methods`);
+  // The registration parse must see every method the tier table names. If
+  // admin.tiers.go lists a method that no registration mentions, the name is a
+  // typo and its ACL rule gates nothing.
+  const named = new Set([...TIERS.viewer, ...TIERS.operator]);
+  const rpcDir = new URL('../../web/rpc/jsonrpc/', import.meta.url);
+  const registered = new Set();
+  for (const file of readdirSync(rpcDir)) {
+    if (!file.endsWith('.go') || file.endsWith('_test.go')) continue;
+    const text = readFileSync(new URL(file, rpcDir), 'utf8');
+    for (const m of text.matchAll(/\b(?:RegisterWithGroupAndMeta|Register|reg)\(\s*"([A-Za-z]+)"/g)) registered.add(m[1]);
+  }
+  for (const name of named) {
+    assert.ok(registered.has(name), `admin.tiers.go names "${name}", which nothing registers`);
+  }
   // Methods that must never be reachable below admin.
   //
   // `getClientToken` used to be on this list and was deliberately moved to
@@ -124,6 +218,11 @@ test('the server tier table is the one this test expects', () => {
   for (const name of ['dbQuery', 'dbExec', 'rotateClientToken', 'exportConfigSecrets']) {
     assert.ok(TIERS.admin.has(name), `${name} must be admin-only`);
   }
+});
+
+test('the menu config has no duplicate keys', () => {
+  const duplicates = duplicateKeys(source('src/config/menuConfig.json'));
+  assert.deepEqual(duplicates, [], `duplicate keys in menuConfig.json: ${duplicates.join(', ')}`);
 });
 
 test('every menu entry declares a role the server can enforce', () => {
@@ -145,6 +244,15 @@ test('a menu entry is never weaker than the methods its page calls', () => {
     if (!page) continue;
     const calls = callsIn(page);
     if (!calls || calls.size === 0) continue;
+    for (const exemption of CONDITIONALLY_CALLED) {
+      if (exemption.page !== page || !calls.has(exemption.method)) continue;
+      assert.ok(
+        source(page).includes(exemption.guard),
+        `${exemption.page} no longer checks ${exemption.guard}, so its ${exemption.method} ` +
+          'call is unguarded — remove the exemption from CONDITIONALLY_CALLED',
+      );
+      calls.delete(exemption.method);
+    }
     const strongest = [...calls]
       .map((method) =>
         TIERS.admin.has(method) ? 'admin' : TIERS.operator.has(method) ? 'operator' : 'viewer',
