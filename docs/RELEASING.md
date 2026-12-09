@@ -2,6 +2,15 @@
 
 ## Cut a release
 
+**v1.8.17 tier boundaries (2026-12-09, 11:44 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.17)
+from `42443bd7`, release 11/11 on both architectures. Not a security release:
+`getPluginLogs` moved to operator so it matches `getPluginConfiguration` (a plugin
+prints the configuration it was given), and `getClientToken` moved to operator
+because `admin:addClient` already returns a new node's token to that tier.
+`rotateClientToken` stays admin. Deployed to OC424 the same day:
+[cutover](./DEPLOY-OC424.md#v1817-panel-cutover-2026-12-09-utc) passed 9/9 with
+22/22 Agents reporting.
+
 **v1.8.16 credential disclosures (2026-12-09, 09:52 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.16)
 from `c45d9f0e`, release workflow passing 11/11 on both architectures. Security
 release: three staff-tier credential disclosures and one resource cap, all enabled

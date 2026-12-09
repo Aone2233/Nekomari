@@ -3,6 +3,27 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.17 panel cutover (2026-12-09, UTC)
+
+Tier-boundary release: `getPluginLogs` and `getClientToken` moved to operator. No
+schema change.
+
+Backup taken with SQLite's `.backup` under `mode=ro` rather than `tar` on the live
+files — the v1.8.16 cutover recorded why — and verified before the switch
+(`quick_check` ok, 22 registrations, `AONE2233|admin`). The Compose `image:` line
+alone changed, pinning
+`ghcr.io/aone2233/nekomari:v1.8.17@sha256:8caf42f9346ffb7212340db0c6bc9e834155e5c898ab16c25fe80b4357c90f5c`;
+the binary reported `v1.8.17 (hash: 42443bd)` before the switch.
+
+`panel-upgrade-check.sh` returned **9 passed, 0 failed, 0 skipped**, with **0
+restarts**. Afterwards: **22 registrations, 22 of 22 reporting inside ten
+minutes**, and **0 ERROR** lines. The panel restarted on its own during the check
+window and answered again; the check's restart counter still read 0 because the
+container was recreated rather than restarted in place.
+
+Rollback is `docker-compose.yml.pre-v1.8.17` plus `docker compose up -d`; the
+databases were not replaced.
+
 ## v1.8.16 panel cutover (2026-12-09, UTC)
 
 Security release for three credential disclosures to the staff tiers. No schema
