@@ -113,8 +113,15 @@ test('the server tier table is the one this test expects', () => {
   assert.ok(TIERS.viewer.size >= 10, `parsed only ${TIERS.viewer.size} viewer methods`);
   assert.ok(TIERS.operator.size >= 10, `parsed only ${TIERS.operator.size} operator methods`);
   assert.ok(TIERS.admin.size >= 10, `parsed only ${TIERS.admin.size} admin methods`);
-  // The two that must never be reachable below admin.
-  for (const name of ['dbQuery', 'getClientToken']) {
+  // Methods that must never be reachable below admin.
+  //
+  // `getClientToken` used to be on this list and was deliberately moved to
+  // operator on 2026-12-09: `addClient` is operator-tier and returns the new
+  // node's token so its install command works, so refusing the deliberate read of
+  // the same credential blocked the honest path only. `rotateClientToken` takes
+  // its place here — reading a credential and invalidating it are different acts,
+  // and rotation disconnects the running Agent.
+  for (const name of ['dbQuery', 'dbExec', 'rotateClientToken', 'exportConfigSecrets']) {
     assert.ok(TIERS.admin.has(name), `${name} must be admin-only`);
   }
 });
