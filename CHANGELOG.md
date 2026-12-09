@@ -8,6 +8,25 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.18] — 2026-12-09 (opt-in panel release)
+
+Corrects a tier decision from v1.8.17. **No security impact** either way — the
+previous arrangement was more restrictive in practice than it claimed, not less.
+
+- **Plugin management is one tier, and that tier is admin.** v1.8.17 moved
+  `getPluginConfiguration` and `getPluginLogs` to operator on the reasoning that
+  reading plugin configuration is part of running plugins. Checking the result
+  against the panel showed the mistake: the menu entry that leads to those pages
+  is admin-only, so an operator held a permission for pages it could not reach,
+  and `listPlugins` was still viewer. The spread was three-way against a menu that
+  said admin. A plugin declares capabilities it asks the panel to grant —
+  `allowSystemRPC` lets it call RPCs with admin authority — so listing and
+  configuring one is not a read-only act. Every `theme.*` method was already
+  admin for the same reason.
+
+No schema change, no Agent upgrade. GitHub Latest stays `v1.8.2` and no Docker
+moving alias advances.
+
 ## [1.8.17] — 2026-12-09 (opt-in panel release)
 
 Two tier boundaries that disagreed with each other, found by reviewing every
