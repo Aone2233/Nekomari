@@ -121,3 +121,30 @@ func TestPluginConfigurationRequiresOperator(t *testing.T) {
 		}
 	}
 }
+
+// Plugin configuration and plugin logs leak the same values by different doors: a
+// plugin's console output regularly prints the configuration it was given. Moving
+// one to operator and leaving the other at viewer would have fixed nothing.
+func TestPluginConfigurationAndLogsShareATier(t *testing.T) {
+	pairs := []string{"admin:getPluginConfiguration", "admin:getPluginLogs"}
+	tiers := make([]string, len(pairs))
+	for i, method := range pairs {
+		switch {
+		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleViewer), method):
+			tiers[i] = "viewer"
+		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleOperator), method):
+			tiers[i] = "operator"
+		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin), method):
+			tiers[i] = "admin"
+		default:
+			t.Fatalf("%s is not reachable by any tier", method)
+		}
+	}
+	if tiers[0] != tiers[1] {
+		t.Fatalf("%s is %s but %s is %s; they expose the same values",
+			pairs[0], tiers[0], pairs[1], tiers[1])
+	}
+	if tiers[0] != "operator" {
+		t.Fatalf("plugin configuration and logs are %s; operator was the decided tier", tiers[0])
+	}
+}

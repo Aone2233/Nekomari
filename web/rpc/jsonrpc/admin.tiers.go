@@ -37,7 +37,7 @@ var methodTiers = map[string]map[string]struct{}{
 		"listMaintenanceWindows",
 
 		"listPlugins",
-		"getPluginLogs",
+
 		"getPingScheduleState",
 		"getPinnedPingDiagnostic",
 		"getUploadStats",
@@ -64,6 +64,12 @@ var methodTiers = map[string]map[string]struct{}{
 		// Operator, not viewer: reading it is part of running plugins, writing them
 		// is not.
 		"getPluginConfiguration",
+		// A plugin's console output is whatever the plugin chose to print, which
+		// regularly includes the configuration it was given — the same free-form
+		// problem as getPluginConfiguration. Keeping the logs at viewer while the
+		// configuration moved to operator would have left the same values reachable
+		// through the other door.
+		"getPluginLogs",
 		"netcheck",
 	),
 }
