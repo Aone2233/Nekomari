@@ -3,6 +3,23 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.18 panel cutover (2026-12-09, UTC)
+
+Tier correction from v1.8.17: plugin management is admin in all six methods. No
+schema change.
+
+Backup with SQLite's `.backup` under `mode=ro`, verified before the switch
+(`quick_check` ok, 22 registrations). The Compose `image:` line alone changed,
+pinning
+`ghcr.io/aone2233/nekomari:v1.8.18@sha256:24d4135905ef4758a1a346b701eb491d4dfbbd0713294153ea9fabe0fa930045`;
+the binary reported `v1.8.18 (hash: 1d1932f)` first.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, 0 restarts. Afterwards
+**22 registrations, 22 reporting inside ten minutes, 0 ERROR**.
+
+Rollback is `docker-compose.yml.pre-v1.8.18` plus `docker compose up -d`; the
+databases were not replaced.
+
 ## v1.8.17 panel cutover (2026-12-09, UTC)
 
 Tier-boundary release: `getPluginLogs` and `getClientToken` moved to operator. No

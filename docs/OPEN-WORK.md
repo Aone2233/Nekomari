@@ -14,8 +14,10 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-09):** OC424 runs the pinned v1.8.17 panel (`42443bd`,
-image digest `sha256:8caf42f9…`); the [cutover](./DEPLOY-OC424.md#v1817-panel-cutover-2026-12-09-utc)
+**Production panel (2026-12-09):** OC424 runs the pinned v1.8.18 panel (`1d1932f`,
+image digest `sha256:24d41359…`), 22 registrations with all of them reporting and
+zero ERROR lines. The prior entry, kept for its evidence: v1.8.17 panel (`42443bd`,
+`sha256:8caf42f9…`); the [cutover](./DEPLOY-OC424.md#v1817-panel-cutover-2026-12-09-utc)
 passed 9/9 with 22/22 Agents reporting and zero ERROR lines. The prior entry, kept
 for its evidence: v1.8.16 panel (`c45d9f0`, `sha256:a8fa5030…`), the
 [cutover](./DEPLOY-OC424.md#v1816-panel-cutover-2026-12-09-utc)
