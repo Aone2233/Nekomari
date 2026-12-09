@@ -8,6 +8,32 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.17] — 2026-12-09 (opt-in panel release)
+
+Two tier boundaries that disagreed with each other, found by reviewing every
+`viewer` and `operator` method for credential exposure after the v1.8.16 fixes.
+**No security impact**: both are about a boundary blocking an honest path rather
+than admitting a dishonest one, and production still holds one `admin` account.
+
+- **`getPluginLogs` is operator, like `getPluginConfiguration`.** A plugin's
+  console output regularly prints the configuration it was given, and a manifest
+  cannot mark an item secret — so the two expose the same values through different
+  doors. Moving one to operator and leaving the other at viewer fixed nothing.
+- **`getClientToken` is operator.** `admin:addClient` is operator-tier and returns
+  the new node's token, which it must, or the install command it generates cannot
+  work. Refusing the deliberate read of the same credential therefore blocked the
+  honest path while the equivalent one stayed open. `rotateClientToken` stays
+  admin: reading a credential and invalidating it are different acts, and rotation
+  disconnects the running Agent until someone reinstalls it.
+
+Also verified and recorded rather than changed: the API-key path is scope-gated
+independently of the staff tiers, and a `nodes:read` key gets the node list with an
+empty token and is refused `admin:getSettings` outright, because an unmapped method
+is denied by default.
+
+No schema change, no Agent upgrade. GitHub Latest stays `v1.8.2` and no Docker
+moving alias advances.
+
 ## [1.8.16] — 2026-12-07 (opt-in panel release, security)
 
 **Three credential disclosures to staff tiers, and one resource cap.** All four
