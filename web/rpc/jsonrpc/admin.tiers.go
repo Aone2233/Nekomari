@@ -70,6 +70,12 @@ var methodTiers = map[string]map[string]struct{}{
 		// configuration moved to operator would have left the same values reachable
 		// through the other door.
 		"getPluginLogs",
+		// `addClient` already hands an operator the new node's token — it has to,
+		// or the install command it generates cannot work — so refusing the
+		// deliberate read of the same credential produced a boundary that blocked
+		// the honest path and not the equivalent one. Same tier for both, decided
+		// 2026-12-09.
+		"getClientToken",
 		"netcheck",
 	),
 }

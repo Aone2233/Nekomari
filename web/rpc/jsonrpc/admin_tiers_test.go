@@ -45,7 +45,14 @@ func TestAdminMethodTiers(t *testing.T) {
 		{rpc.RoleOperator, "admin:clearRecords", true},
 		{rpc.RoleOperator, "admin:setTrafficCycleDay", true},
 		// operator still must not reach credentials, SQL, config, sessions
-		{rpc.RoleOperator, "admin:getClientToken", false},
+		// Operator, not admin: `addClient` already hands an operator the new node's
+		// token so the install command it generates can work, and refusing the
+		// deliberate read of the same credential blocked the honest path only.
+		// Decided 2026-12-09.
+		{rpc.RoleOperator, "admin:getClientToken", true},
+		// Rotating is a different act from reading: it disconnects the running
+		// Agent until someone reinstalls it.
+		{rpc.RoleOperator, "admin:rotateClientToken", false},
 		{rpc.RoleOperator, "admin:rotateClientToken", false},
 		{rpc.RoleOperator, "admin:dbQuery", false},
 		{rpc.RoleOperator, "admin:exportConfigSecrets", false},
