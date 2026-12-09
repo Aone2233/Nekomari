@@ -102,56 +102,32 @@ func TestUnlistedAdminMethodStaysAdminOnly(t *testing.T) {
 	}
 }
 
-// A plugin's stored configuration is free-form: the manifest has no way to mark an
-// item secret, so `getPluginConfiguration` returns whatever the plugin saved — and
-// for some plugins that is an API key. `setPluginConfiguration` is admin-only, so a
-// viewer-tier read made the write restriction the only guard.
-func TestPluginConfigurationRequiresOperator(t *testing.T) {
-	cases := []struct {
-		role string
-		want bool
-	}{
-		{rpc.RoleViewer, false},
-		{rpc.RoleOperator, true},
-		{rpc.RoleAdmin, true},
+// Plugin management is one tier, not three.
+//
+// It used to be spread across all three — `listPlugins` at viewer,
+// `getPluginConfiguration`/`getPluginLogs` at operator, the writes at admin — while
+// the menu entry that leads to them is admin-only. A plugin declares capabilities it
+// asks the panel to grant (`allowSystemRPC` even lets it call RPCs as an admin), so
+// listing and configuring one is not a read-only act. A plugin's stored values are
+// also free-form: a manifest cannot mark an item secret, and a plugin's console
+// output prints the configuration it was given.
+func TestPluginManagementIsOneTier(t *testing.T) {
+	methods := []string{
+		"admin:listPlugins",
+		"admin:getPluginConfiguration",
+		"admin:getPluginLogs",
+		"admin:setPluginConfiguration",
+		"admin:setPluginEnabled",
+		"admin:deletePlugin",
 	}
-	for _, tc := range cases {
-		principal := rpc.NewUserPrincipalWithRole("u", tc.role)
-		if got := rpc.CheckPrincipal(principal, "admin:getPluginConfiguration"); got != tc.want {
-			t.Errorf("%s reading plugin configuration = %v, want %v", tc.role, got, tc.want)
+	for _, method := range methods {
+		for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
+			if rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", role), method) {
+				t.Errorf("%s can call %s; plugin management is admin-only", role, method)
+			}
 		}
-	}
-	// Writing stays admin-only, which is the asymmetry this closes from the other side.
-	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
-		if rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", role), "admin:setPluginConfiguration") {
-			t.Errorf("%s can write plugin configuration", role)
+		if !rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin), method) {
+			t.Errorf("the admin cannot call %s", method)
 		}
-	}
-}
-
-// Plugin configuration and plugin logs leak the same values by different doors: a
-// plugin's console output regularly prints the configuration it was given. Moving
-// one to operator and leaving the other at viewer would have fixed nothing.
-func TestPluginConfigurationAndLogsShareATier(t *testing.T) {
-	pairs := []string{"admin:getPluginConfiguration", "admin:getPluginLogs"}
-	tiers := make([]string, len(pairs))
-	for i, method := range pairs {
-		switch {
-		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleViewer), method):
-			tiers[i] = "viewer"
-		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleOperator), method):
-			tiers[i] = "operator"
-		case rpc.CheckPrincipal(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin), method):
-			tiers[i] = "admin"
-		default:
-			t.Fatalf("%s is not reachable by any tier", method)
-		}
-	}
-	if tiers[0] != tiers[1] {
-		t.Fatalf("%s is %s but %s is %s; they expose the same values",
-			pairs[0], tiers[0], pairs[1], tiers[1])
-	}
-	if tiers[0] != "operator" {
-		t.Fatalf("plugin configuration and logs are %s; operator was the decided tier", tiers[0])
 	}
 }
