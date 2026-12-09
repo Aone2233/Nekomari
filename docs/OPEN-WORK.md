@@ -14,11 +14,12 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-07):** OC424 runs the pinned v1.8.15 panel (`d5d951e`,
-image digest `sha256:9ddead9c…`); the [cutover](./DEPLOY-OC424.md#v1815-panel-cutover-2026-12-07-utc)
-passed `panel-upgrade-check.sh` 9/9 with zero restarts, 21/21 Agents reporting and
-zero ERROR lines. v1.8.15 is the input-validation fix for the v1.8.14 account
-paths; v1.8.14 added the `users.role` column, and the single account is `admin`. Use **21 live registrations and 14
+**Production panel (2026-12-09):** OC424 runs the pinned v1.8.16 panel (`c45d9f0`,
+image digest `sha256:a8fa5030…`); the [cutover](./DEPLOY-OC424.md#v1816-panel-cutover-2026-12-09-utc)
+passed `panel-upgrade-check.sh` 9/9 with zero restarts, 22/22 Agents reporting and
+zero ERROR lines. v1.8.16 is the security release for three credential disclosures
+that the `viewer` tier enabled; production held one `admin` account and no viewer
+or operator, so nothing was exposed. v1.8.14 added the `users.role` column. Use **21 live registrations and 14
 probe definitions**. DAL01 was sold; do not contact or re-register it. Keep the
 pre-v1.8.14 archive and the previous Compose file as the rollback pair. **Still
 needs an operator's signed-in check** that the roles menu and `/admin/users`

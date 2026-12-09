@@ -3,6 +3,36 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.16 panel cutover (2026-12-09, UTC)
+
+Security release for three credential disclosures to the staff tiers. No schema
+change.
+
+Preflight: the archived `tar` of the two live databases reported "file changed as
+we read it" for `metrics.db`, which is what an active writer looks like. That
+archive was therefore **not** used as the rollback point. A second backup was taken
+with SQLite's own `.backup` under `mode=ro`
+(`pre-v1.8.16-consistent-<ts>.tgz`, 336 MB), restored into a scratch directory and
+verified — `quick_check` ok, 22 registrations, `AONE2233|admin` — before the
+switch. Recording this because `tar` on a live SQLite file is a plausible-looking
+backup that can be inconsistent.
+
+The Compose `image:` line alone changed, pinning
+`ghcr.io/aone2233/nekomari:v1.8.16@sha256:a8fa5030fbaaa5a5bfb5d0b6768a4a5d50912c6c6e8c59707ca39ed1e87b5912`
+(arm64, binary reporting `v1.8.16 (hash: c45d9f0)` before the switch).
+`docker compose up -d` recreated the container and `/api/version` answered 18
+seconds later with `v1.8.16` / `c45d9f0`; **0 restarts**.
+
+`panel-upgrade-check.sh` returned **9 passed, 0 failed, 0 skipped**. Afterwards:
+**22 registrations, 22 of 22 reporting inside ten minutes**, one account unchanged
+at `admin`, and **0 ERROR** lines. Unauthenticated `admin:getSettings` and
+`admin:listClients` both still answer
+`Private site is enabled, please login first`.
+
+Rollback is `docker-compose.yml.pre-v1.8.16` plus `docker compose up -d`; the
+databases were not replaced, and the verified consistent archive above is the
+data-level fallback.
+
 ## v1.8.15 panel cutover (2026-12-07, UTC)
 
 A correctness release for the v1.8.14 account paths, not a schema change: no

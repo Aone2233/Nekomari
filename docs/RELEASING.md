@@ -2,6 +2,17 @@
 
 ## Cut a release
 
+**v1.8.16 credential disclosures (2026-12-09, 09:52 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.16)
+from `c45d9f0e`, release workflow passing 11/11 on both architectures. Security
+release: three staff-tier credential disclosures and one resource cap, all enabled
+by the `viewer` tier v1.8.14 added — `admin:listClients` and `admin:getClient`
+returned Agent tokens, `admin:getSettings` returned `auto_discovery_key`, and
+`admin:getPluginConfiguration` returned a plugin's stored values. No exploitation
+is known: production held one `admin` account and no viewer or operator, with no
+401/403 in the preceding eight hours. Deployed to OC424 the same day:
+[cutover](./DEPLOY-OC424.md#v1816-panel-cutover-2026-12-09-utc) passed 9/9 with
+22/22 Agents reporting.
+
 **v1.8.15 account-input validation (2026-12-07, 01:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.15)
 from `d5d951e5` (release ID `471693173`), release workflow passing 11/11 on both
 amd64 and arm64. Four defects in the v1.8.14 account paths: creation accepted an
