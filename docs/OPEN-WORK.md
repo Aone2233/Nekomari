@@ -2259,19 +2259,29 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 | Client-token rotation owner acceptance | PR81, `docs/CLIENT-TOKEN-ROTATION.md` | Published/deployed in v1.7.0. Owner accepts edit/import restrictions and requests no rotation now; no production rotation canary is required. Owner UI acceptance remains; future rotation requires independent per-node recovery, never SQLite edits |
 | Scoped API-key remaining consumers | `internal/apikeys/`, `pkg/rpc/apikey_scopes.go`, `docs/API-KEYS.md`, `docs/HERMES-NODE-CLIENT.md` | v1.7.0 delivered; owner-configured Hermes key and actual disposable CLI writes pass; dsh records owner API-key UI acceptance. Reconcile other callers before retiring the migrated30-day read-only key; no complete runtime inventory or new owner session is claimed |
 | Audit-log pagination hardening owner acceptance | `web/rpc/jsonrpc/admin.system.go` | Released/deployed as v1.6.28: 1-1000 rows, checked offsets, strict binding and cancellation. REST/filter/CSV compatibility verified in exact-source CI; **closed in dsh's 2026-10-27 owner-acceptance record**, without a new owner session in this review |
+| Audit coverage of privileged actions | `web/api/admin/audit.go`, `web/rpc/jsonrpc/admin.plugin.go`, `web/rpc/jsonrpc/admin.notification.go` | **Partly closed (2026-12-09).** The backup download (`GET /api/admin/download/backup`) handed out a zip containing `users` (password hashes, sessions) and every Agent token and wrote **nothing**, while its RPC neighbours (`exportConfigSecrets`, `clearRecords`, `vacuumDatabase`) and the 2FA/user-update handlers beside it all did — so a stolen admin session could take the whole database and leave only the login. Theme install/import/update/delete/switch and the market install, plus the plugin lifecycle (`setPluginEnabled` including the `approved` permission grant, `deletePlugin`, `setPluginConfiguration`) and `setNotificationChannelConfiguration`, now log actor + action + target (never the values). Settings updates and file/database operations were already covered. **Still unaudited:** theme-market *source* create/update/delete (adding a distribution channel; installing from it is audited), and the chunked upload session endpoints, which only move bytes into a staging area. The plugin half is pinned by `TestPluginLifecycleWritesAuditLines`; the backup half by `TestDownloadBackupWritesAnAuditLine`, which fails if the log line is removed |
 | `/plugin/*` is still owned by the installed theme | `web/public/public.go` | **Accepted**: the panel took back only its own pages. Tightening it would break installed themes |
 | Roles: delivered, with field gating to finish per page | `pkg/rpc/permission.go`; `web/rpc/jsonrpc/admin.tiers.go`; `web/api/Auth.go` | **Delivered and guarded.** `User.Role` + backfill (empty/unknown reads as admin, so an upgrade never demotes), the staff chain (viewer < operator < admin by rank, while agent methods stay exact-match so no tier can impersonate an agent), 31 method tiers, `/admin/users`, `minRole` menu filtering, `<RequireRole>` control gating, audit lines for account mutations, and a transaction-scoped last-admin rule. Four tests keep it honest: the tier table vs the menu, the tier table vs gated controls, the `/api/admin` REST allowlist, and a query-count assertion. **Tier boundaries reviewed end to end (2026-12-09, partly released):** the viewer
 tier's 12 methods and the operator tier's 16 were each checked for credentials,
 alongside the API-key path (which is scope-gated separately and was already
 correct: a `nodes:read` key gets the node list with an empty token and is refused
 `admin:getSettings` outright, because an unmapped method is denied). Two tier
-decisions came out of it and shipped after v1.8.16: `getPluginLogs` moved to
-operator so it matches `getPluginConfiguration` — a plugin's console output prints
-the configuration it was given — and `getClientToken` moved to operator because
-`addClient` already returns a new node's token to that tier, so refusing the
-deliberate read blocked only the honest path. `rotateClientToken` stays admin:
-reading a credential and invalidating it are different acts, and rotation
-disconnects the running Agent.
+decisions came out of it and shipped after v1.8.16: `getClientToken` moved to
+operator because `addClient` already returns a new node's token to that tier, so
+refusing the deliberate read blocked only the honest path (`rotateClientToken`
+stays admin: reading a credential and invalidating it are different acts, and
+rotation disconnects the running Agent); and the whole plugin group moved to
+admin in v1.8.18. The plugin group is worth reading as a corrected mistake rather
+than a decision: v1.8.17 moved `getPluginConfiguration`/`getPluginLogs` to
+operator on the reasoning that reading plugin configuration is part of running
+plugins, which ignored that the menu entry leading to them is admin-only — so
+operators held a permission for pages they could not reach — and left
+`listPlugins` at viewer. A plugin declares capabilities the panel grants it, and
+`allowSystemRPC` lets it call admin RPCs with admin authority, so listing and
+configuring one is not a read-only act. All six are admin now, and the tier
+audit itself is fixed: it had been resolving twenty of thirty-one menu entries
+and classifying sixty-one of a hundred and twenty-two methods as viewer, so it
+passed while covering two thirds of the panel.
 
 **Staff-tier credential disclosures (2026-12-07 → 09, released in v1.8.16):** four
 methods reachable by the `viewer` tier returned credentials or credential-bearing

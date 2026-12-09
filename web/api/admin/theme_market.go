@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/web/api"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -352,6 +352,7 @@ func InstallThemeFromMarket(c *gin.Context) {
 		api.RespondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	auditAdminAction(c, "install theme from market:"+installed.Short, "warn")
 	api.RespondSuccessMessage(c, "Theme installed from market", installed)
 }
 

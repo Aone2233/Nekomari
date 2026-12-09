@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/Aone2233/nekomari/web/public"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -101,6 +101,7 @@ func DeleteTheme(c *gin.Context) {
 		return
 	}
 
+	auditAdminAction(c, "delete theme:"+req.Short, "warn")
 	api.RespondSuccessMessage(c, "主题删除成功", nil)
 }
 
@@ -133,6 +134,7 @@ func SetTheme(c *gin.Context) {
 		return
 	}
 
+	auditAdminAction(c, "set theme:"+themeName, "warn")
 	api.RespondSuccessMessage(c, "主题设置成功", gin.H{"theme": themeName})
 }
 
@@ -590,6 +592,7 @@ func UpdateTheme(c *gin.Context) {
 	// 	}
 	// }
 
+	auditAdminAction(c, "update theme:"+req.Short, "warn")
 	api.RespondSuccessMessage(c, "主题更新成功", updatedThemeInfo)
 }
 
@@ -735,6 +738,7 @@ func ImportTheme(c *gin.Context) {
 		msg = "主题导入成功（已覆盖同名主题）"
 	}
 
+	auditAdminAction(c, "install theme:"+installedTheme.Short, "warn")
 	api.RespondSuccessMessage(c, msg, installedTheme)
 }
 
@@ -763,5 +767,6 @@ func UpdateThemeSettings(c *gin.Context) {
 	db.Where("short = ?", theme).
 		Assign(models.ThemeConfiguration{Short: theme, Data: string(data)}).
 		FirstOrCreate(&themeCfg)
+	auditAdminAction(c, "update theme settings", "warn")
 	api.RespondSuccess(c, nil)
 }

@@ -269,6 +269,14 @@ func DownloadBackup(c *gin.Context) {
 	}
 
 	// 6) 发送给客户端
+	//
+	// 审计放在这里而不是函数开头：走到这一步备份才真的生成完毕并被发出。这条日志
+	// 是本次下载唯一的痕迹 —— 这个 zip 里有 users 表（密码哈希、会话）、每个节点的
+	// Agent token 和完整配置，它的 RPC 同类（exportConfigSecrets、clearRecords、
+	// vacuumDatabase）都会写日志，唯独这条最彻底的导出没有，等于被盗用的 admin 会话
+	// 导走整个库之后不留痕迹。
+	auditAdminAction(c, "downloaded backup archive:"+archiveName, "warn")
+
 	c.Writer.Header().Set("Content-Type", "application/zip")
 	c.Writer.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", archiveName))
 

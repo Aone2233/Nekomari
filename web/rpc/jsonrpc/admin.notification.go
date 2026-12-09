@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/database"
+	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/database/models/messageEvent"
@@ -70,7 +71,7 @@ func adminGetNotificationChannelConfiguration(_ context.Context, req *rpc.JsonRp
 	return map[string]any{"configuration": cfg, "data": values}, nil
 }
 
-func adminSetNotificationChannelConfiguration(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminSetNotificationChannelConfiguration(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		ID   string         `json:"id"`
 		Data map[string]any `json:"data"`
@@ -92,6 +93,11 @@ func adminSetNotificationChannelConfiguration(_ context.Context, req *rpc.JsonRp
 	if err := database.SaveMessageSenderConfig(&models.MessageSenderProvider{Name: selectionID, Addition: string(raw)}); err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to save notification configuration", nil)
 	}
+	// These values include an SMTP password or a bot token, so changing them can
+	// redirect alerts to somewhere the operator did not choose — worth a line, and
+	// deliberately without the values.
+	actor, ip := auditActor(ctx)
+	auditlog.Log(ip, actor, "set notification channel configuration:"+params.ID, "warn")
 	return nil, nil
 }
 

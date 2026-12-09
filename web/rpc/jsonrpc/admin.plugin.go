@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
@@ -50,7 +51,7 @@ func adminListPlugins(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonR
 // declared permissions differ from the approved hash, enabling it returns
 // { requires_approval: true } instead of an error; the caller then shows a
 // permission dialog and retries with approved=true.
-func adminSetPluginEnabled(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminSetPluginEnabled(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	short, ok := rpc.GetParamAs[string](req, "short")
 	if !ok || strings.TrimSpace(short) == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "short is required", nil)
@@ -63,6 +64,19 @@ func adminSetPluginEnabled(_ context.Context, req *rpc.JsonRpcRequest) (any, *rp
 		}
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
+	// A plugin declares capabilities the panel grants it, and `allowSystemRPC` lets
+	// it call admin RPCs with admin authority. Turning one on is therefore closer to
+	// installing a user than to flipping a display option, and `approved` says the
+	// operator was shown the permission list it is agreeing to.
+	message := "disable plugin:" + short
+	if enabled {
+		message = "enable plugin:" + short
+		if approved {
+			message += " (approved declared permissions)"
+		}
+	}
+	actor, ip := auditActor(ctx)
+	auditlog.Log(ip, actor, message, "warn")
 	return nil, nil
 }
 
@@ -74,7 +88,7 @@ func adminGetPluginLogs(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.J
 	return map[string]any{"logs": plugin.GetLogs(short)}, nil
 }
 
-func adminDeletePlugin(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminDeletePlugin(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	short, ok := rpc.GetParamAs[string](req, "short")
 	if !ok || strings.TrimSpace(short) == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "short is required", nil)
@@ -85,6 +99,8 @@ func adminDeletePlugin(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Js
 		}
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
+	actor, ip := auditActor(ctx)
+	auditlog.Log(ip, actor, "delete plugin:"+short, "warn")
 	return nil, nil
 }
 
@@ -104,7 +120,7 @@ func adminGetPluginConfiguration(_ context.Context, req *rpc.JsonRpcRequest) (an
 	return map[string]any{"configuration": info.Configuration, "data": values}, nil
 }
 
-func adminSetPluginConfiguration(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminSetPluginConfiguration(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	short, ok := rpc.GetParamAs[string](req, "short")
 	if !ok || strings.TrimSpace(short) == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "short is required", nil)
@@ -116,5 +132,7 @@ func adminSetPluginConfiguration(_ context.Context, req *rpc.JsonRpcRequest) (an
 	if err := plugin.Reload(short); err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "plugin configuration saved but reload failed: "+err.Error(), nil)
 	}
+	actor, ip := auditActor(ctx)
+	auditlog.Log(ip, actor, "set plugin configuration:"+short, "warn")
 	return nil, nil
 }
