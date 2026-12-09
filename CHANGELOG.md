@@ -8,6 +8,44 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.16] — 2026-12-07 (opt-in panel release, security)
+
+**Three credential disclosures to staff tiers, and one resource cap.** All four
+were introduced or enabled by v1.8.14's `viewer` tier and are fixed here. **No
+exploitation is known**: production runs a single `admin` account and has no
+viewer or operator, and its logs show no 401/403 in the eight hours before this
+release. Anyone who created a viewer account on v1.8.14 or v1.8.15 should treat
+these as exposed and rotate the Agent tokens.
+
+- **`admin:listClients` returned every node's Agent token to a viewer.** An Agent
+  token is a credential: whoever holds it can post as that node — invent
+  telemetry, move traffic counters, close an alert by reporting recovery. The
+  method withheld the token from API keys and from nobody else. `admin:getClient`
+  had the same one-branch check, so a viewer could also ask for a single node
+  directly; fixing only the list method would have left the door open.
+- **`admin:getSettings` returned `auto_discovery_key`**, which authenticates
+  `POST /api/clients/register`. A viewer holding it can register arbitrary nodes.
+  The method redacted exactly one key (`api_key`); it now filters every unreviewed
+  setting through the same allowlist `admin:exportConfig` already uses, because a
+  denylist cannot work when settings are free-form.
+- **`admin:getPluginConfiguration` returned a plugin's stored values verbatim** to
+  a viewer. A plugin manifest has no way to mark an item secret, so this is
+  whatever the plugin saved — for some plugins, an API key. It is operator-tier
+  now; writing it was already admin-only.
+- **Account creation had no count limit**, and `admin:listUsers` returns every row
+  without paging. `MaxAccounts = 100`, checked inside the create path.
+
+The three identity checks that had drifted apart are now one `callerIsAdmin`,
+which requires a human session — `HasRole(RoleAdmin)` alone is not enough, because
+an API-key principal carries that role as a routing label.
+
+Also in this release: refused account mutations are audited (the name and reason,
+never the password), and account names and passwords are validated in one place
+rather than once per entry point.
+
+No Agent upgrade is required. GitHub Latest stays `v1.8.2` and no Docker moving
+alias advances.
+
 ## [1.8.15] — 2026-12-06 (opt-in panel release)
 
 Four defects in the v1.8.14 account paths, each found by comparing those paths
