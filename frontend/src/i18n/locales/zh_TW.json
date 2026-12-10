@@ -1551,7 +1551,8 @@
       "title": "站點",
       "ws_allowed_origins": "WebSocket Origin 允許列表",
       "ws_origin_check_enabled": "WebSocket Origin 校驗",
-      "ws_origin_check_enabled_description": "開啟後 WebSocket 請求只允許同源或允許列表中的 Origin"
+      "ws_origin_check_enabled_description": "開啟後 WebSocket 請求只允許同源或允許列表中的 Origin",
+      "backup_restore_code_hint": "還原備份會取代整個資料庫。請輸入驗證器應用程式產生的一次性密碼以繼續。"
     },
     "sso": {
       "callback_url_tips": "回調地址：{{url}}",

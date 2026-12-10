@@ -14,11 +14,19 @@ import (
 )
 
 func NewArchiveUploadHandler() *upload.Handler {
-	return upload.NewHandler(upload.DefaultStore, map[upload.Purpose]upload.Finalizer{
+	handler := upload.NewHandler(upload.DefaultStore, map[upload.Purpose]upload.Finalizer{
 		upload.PurposeBackup: finalizeBackupUpload,
 		upload.PurposePlugin: finalizePluginUpload,
 		upload.PurposeTheme:  finalizeThemeUpload,
 	})
+	// Restoring a backup replaces the whole database — users, sessions, API keys,
+	// settings — and restarts into it. That is more than `admin:dbExec` does, and
+	// `dbExec` needs a second factor; so did this not, and the pair was reachable
+	// with one session cookie: download the backup, edit it, stage it, restart into
+	// an account of your own. The plugin and theme purposes stay open because an
+	// installed package is inert until it is enabled, and enabling is now gated.
+	handler.SensitivePurposes = map[upload.Purpose]bool{upload.PurposeBackup: true}
+	return handler
 }
 
 func finalizeBackupUpload(session upload.Session) (upload.Result, error) {

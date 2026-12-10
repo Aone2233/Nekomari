@@ -1737,7 +1737,8 @@
       "title": "站点",
       "ws_allowed_origins": "WebSocket Origin 允许列表",
       "ws_origin_check_enabled": "WebSocket Origin 校验",
-      "ws_origin_check_enabled_description": "开启后 WebSocket 请求只允许同源或允许列表中的 Origin"
+      "ws_origin_check_enabled_description": "开启后 WebSocket 请求只允许同源或允许列表中的 Origin",
+      "backup_restore_code_hint": "恢复备份会替换整个数据库。请输入身份验证应用生成的一次性口令以继续。"
     },
     "sso": {
       "callback_url_tips": "回调地址：{{url}}",

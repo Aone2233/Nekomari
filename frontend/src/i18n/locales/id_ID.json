@@ -1551,7 +1551,8 @@
       "title": "Situs",
       "ws_allowed_origins": "Daftar izin Origin WebSocket",
       "ws_origin_check_enabled": "Pemeriksaan Origin WebSocket",
-      "ws_origin_check_enabled_description": "Jika diaktifkan, permintaan WebSocket hanya diizinkan dari Origin yang sama atau dalam daftar izin"
+      "ws_origin_check_enabled_description": "Jika diaktifkan, permintaan WebSocket hanya diizinkan dari Origin yang sama atau dalam daftar izin",
+      "backup_restore_code_hint": "Memulihkan cadangan akan menggantikan basis data. Masukkan kata sandi sekali pakai dari aplikasi autentikator untuk melanjutkan."
     },
     "sso": {
       "callback_url_tips": "Konfigurasikan penyedia SSO Anda dengan URL callback berikut: {{url}}",

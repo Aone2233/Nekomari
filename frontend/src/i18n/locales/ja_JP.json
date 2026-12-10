@@ -1551,7 +1551,8 @@
       "title": "サイト",
       "ws_allowed_origins": "WebSocket オリジン許可リスト",
       "ws_origin_check_enabled": "WebSocket オリジンチェック",
-      "ws_origin_check_enabled_description": "有効にすると、WebSocket リクエストは同一オリジンまたは許可リストにあるオリジンのみを許可します"
+      "ws_origin_check_enabled_description": "有効にすると、WebSocket リクエストは同一オリジンまたは許可リストにあるオリジンのみを許可します",
+      "backup_restore_code_hint": "バックアップの復元はデータベースを置き換えます。続行するには認証アプリのワンタイムパスワードを入力してください。"
     },
     "sso": {
       "callback_url_tips": "コールバックURL：{{url}}",

@@ -166,7 +166,14 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-export function createChunkUploadTask(basePath: string): ChunkUploadTask {
+export function createChunkUploadTask(
+  basePath: string,
+  options?: { headers?: Record<string, string> },
+): ChunkUploadTask {
+  // Extra headers go on the requests that create and publish the upload. The
+  // restoring-a-backup purpose is behind the sensitive-operation second factor, and
+  // that middleware reads `X-2FA-Code`; nothing else needs to.
+  const extraHeaders = options?.headers ?? {};
   const controller = new AbortController();
   const activeXhrs = new Set<XMLHttpRequest>();
   let uploadID = "";
@@ -380,7 +387,7 @@ export function createChunkUploadTask(basePath: string): ChunkUploadTask {
           (signal) =>
             fetch(`${basePath}/init`, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", ...extraHeaders },
               body: JSON.stringify({
                 purpose,
                 size: file.size,
@@ -472,7 +479,7 @@ export function createChunkUploadTask(basePath: string): ChunkUploadTask {
             (signal) =>
               fetch(`${basePath}/merge`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...extraHeaders },
                 body: JSON.stringify({ upload_id: id }),
                 signal,
               }),

@@ -22,6 +22,13 @@ type Finalizer func(Session) (Result, error)
 type Handler struct {
 	Store      *Store
 	Finalizers map[Purpose]Finalizer
+	// SensitivePurposes names the purposes that must not begin without the
+	// sensitive-operation second factor.
+	//
+	// Checked in Init rather than at merge because the purpose is fixed for the
+	// life of the session: refusing the start is what stops the upload, and it
+	// fails before a byte is staged rather than after half a gigabyte.
+	SensitivePurposes map[Purpose]bool
 }
 
 func NewHandler(store *Store, finalizers map[Purpose]Finalizer) *Handler {
@@ -41,6 +48,12 @@ func (h *Handler) Init(c *gin.Context) {
 	if _, ok := h.Finalizers[request.Purpose]; !ok {
 		api.RespondError(c, http.StatusBadRequest, "unsupported upload purpose")
 		return
+	}
+	if h.SensitivePurposes[request.Purpose] {
+		if err := api.VerifySensitive2FA(c); err != nil {
+			api.RespondError(c, http.StatusForbidden, err.Error())
+			return
+		}
 	}
 	session, err := h.Store.Init(request.Purpose, request.Filename, request.Size)
 	if err != nil {

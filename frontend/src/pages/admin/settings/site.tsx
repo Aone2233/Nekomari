@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { formatTime } from "@/components/status/slaFormat";
-import { Button, Dialog, Flex, Text } from "@radix-ui/themes";
+import { Button, Dialog, Flex, Text, TextField } from "@radix-ui/themes";
 import { updateSettingsWithToast, useSettings } from "@/lib/api";
 import {
   SettingCardButton,
@@ -17,10 +17,15 @@ import { DownloadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
+import { useAccount } from "@/contexts/AccountContext";
 
 export default function SiteSettings() {
   const { t } = useTranslation();
   const { settings, loading, error, refetch } = useSettings();
+  const { account } = useAccount();
+  // Restoring a backup replaces the database and restarts into it, so the server
+  // asks for the sensitive-operation second factor before the upload starts.
+  const needsRestoreCode = Boolean(account?.["2fa_enabled"]);
   const [shareHours, setShareHours] = useState(1);
 
   // favicon 预览的缓存版本号：上传/恢复默认后自增，让 <img> 重新取图。
@@ -30,6 +35,8 @@ export default function SiteSettings() {
 
   // 恢复备份对话框与上传状态
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreCodeGate, setRestoreCodeGate] = useState(false);
+  const [restoreCode, setRestoreCode] = useState("");
   const [restoring, setRestoring] = useState(false);
   const [restoreProgress, setRestoreProgress] = useState(0);
   const restoreTaskRef = useRef<ChunkUploadTask | null>(null);
@@ -44,7 +51,12 @@ export default function SiteSettings() {
 
     setRestoring(true);
     setRestoreProgress(0);
-    const task = createChunkUploadTask("/api/admin/upload");
+    const task = createChunkUploadTask(
+      "/api/admin/upload",
+      needsRestoreCode && restoreCode.trim()
+        ? { headers: { "X-2FA-Code": restoreCode.trim() } }
+        : undefined,
+    );
     restoreTaskRef.current = task;
     try {
       await task.upload("backup", file, setRestoreProgress);
@@ -421,11 +433,67 @@ export default function SiteSettings() {
       <SettingCardButton
         title={t("settings.site.backup_restore")}
         description={t("settings.site.backup_restore_description")}
-        onClick={() => setRestoreOpen(true)}
+        onClick={() =>
+          needsRestoreCode ? setRestoreCodeGate(true) : setRestoreOpen(true)
+        }
         className="km-setting-card"
       >
         {t("common.select")}
       </SettingCardButton>
+
+      {/* 恢复备份需要二次验证：服务端在 /api/admin/upload/init 上就拒绝没有口令的
+          backup 用途，所以先在门口要口令，再打开选文件对话框。 */}
+      <Dialog.Root
+        open={restoreCodeGate}
+        onOpenChange={(open) => {
+          setRestoreCodeGate(open);
+          if (!open) setRestoreCode("");
+        }}
+      >
+        <Dialog.Content maxWidth="420px">
+          <Dialog.Title>
+            {t("settings.site.backup_restore", "Restore backup")}
+          </Dialog.Title>
+          <Text as="p" size="2" color="gray" className="mb-3">
+            {t(
+              "settings.site.backup_restore_code_hint",
+              "Restoring a backup replaces the database. Enter the one-time password from your authenticator app to continue.",
+            )}
+          </Text>
+          <Flex direction="column" gap="2">
+            <Text as="label" size="2" htmlFor="restore-otp">
+              {t("account.2fa_otp_input_prompt", "One-time password")}
+            </Text>
+            <TextField.Root
+              id="restore-otp"
+              value={restoreCode}
+              onChange={(event) => setRestoreCode(event.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={8}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || !restoreCode.trim()) return;
+                setRestoreCodeGate(false);
+                setRestoreOpen(true);
+              }}
+            />
+          </Flex>
+          <Flex gap="2" justify="end" mt="4">
+            <Button variant="soft" onClick={() => setRestoreCodeGate(false)}>
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button
+              disabled={!restoreCode.trim()}
+              onClick={() => {
+                setRestoreCodeGate(false);
+                setRestoreOpen(true);
+              }}
+            >
+              {t("common.confirm", "Confirm")}
+            </Button>
+          </Flex>
+        </Dialog.Content>
+      </Dialog.Root>
 
       {/* 上传备份对话框 */}
       <UploadDialog

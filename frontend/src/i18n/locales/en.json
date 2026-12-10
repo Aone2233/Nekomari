@@ -1551,7 +1551,8 @@
       "title": "Site",
       "ws_allowed_origins": "WebSocket allowed origins",
       "ws_origin_check_enabled": "WebSocket origin check",
-      "ws_origin_check_enabled_description": "When enabled, WebSocket requests are only allowed from the same origin or origins in the allowed list"
+      "ws_origin_check_enabled_description": "When enabled, WebSocket requests are only allowed from the same origin or origins in the allowed list",
+      "backup_restore_code_hint": "Restoring a backup replaces the database. Enter the one-time password from your authenticator app to continue."
     },
     "sso": {
       "callback_url_tips": "Configure your SSO provider with this callback URL: {{url}}",

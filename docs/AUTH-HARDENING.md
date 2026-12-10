@@ -186,6 +186,19 @@ not put a code in front of every plugin RPC, which would make plugins unusable.
 `frontend/script/sensitive-callers.test.mjs` fails if a page names a sensitive
 method without setting `2fa_code`.
 
+The same reasoning reached the backup restore, which was not on that list because it
+is not an RPC method. `POST /api/admin/upload/init` with `purpose=backup` stages an
+archive that replaces users, sessions, API keys and settings and then restarts into
+it — strictly more than `dbExec`, which needs a code — and it needed none. With the
+backup download open to the same session, the whole takeover was: download, edit,
+stage, restart. The gate is now on the purpose (`upload.Handler.SensitivePurposes`,
+checked in `Init` so nothing is staged before the refusal), the panel asks for the
+code before opening the file picker, and `frontend/src/lib/chunkUpload.ts` carries
+`X-2FA-Code` on the requests that create and publish an upload. Theme and plugin
+uploads stay open: a package is inert until it is enabled, and enabling is gated.
+Pinned by `TestSensitivePurposeRequiresASecondFactorAtInit`, whose control case is
+a theme purpose that must still return 200.
+
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
