@@ -156,6 +156,36 @@ that is worse for a single-admin panel. The mitigations in place:
 The endpoint derives the account from the session, so an account whose session has
 also expired still needs the `disable2FA` CLI command on the host.
 
+### Where the second factor is actually checked
+
+`rpc.MarkSensitive` (`pkg/rpc/sensitive.go`) is the registry, and
+`web/rpc/jsonrpc/transport.go` is the **single** place it is consulted: every HTTP
+entry point (API, WebSocket, and the gin handlers bridged with `CallFromGin`) goes
+through `dispatchWithSensitive` before the handler runs. The reviewed list is pinned
+by `TestSensitiveMethodsAreAnExplicitList`, and
+`TestEverySensitiveMethodRefusesASessionWithoutASecondFactor` walks that whole list
+to prove each one refuses a session that has 2FA and no code. Accounts without 2FA
+pass the gate — `VerifySensitive2FACore` returns nil for them — which is why the
+panel only prompts when the account has a factor enrolled.
+
+**One path does not pass through it.** A plugin declaring `allowSystemRPC` calls
+`server.call`, which reaches `rpc.CallWithContext` → `pkg/rpc/invoke.go` and invokes
+the handler directly. So a plugin could call `admin:dbExec` or `admin:exec` without
+a code, and until 2026-12-09 nothing gated the grant either: `admin:setPluginEnabled`
+was not sensitive, `POST /api/admin/plugin/enabled` carried no `RequireSensitive2FA`,
+and the plugin page never asked. A session cookie alone could therefore install a
+plugin and let it run the statements `admin.dbquery.go` says a stolen session must
+not reach.
+
+`admin:setPluginEnabled` is now in the reviewed sensitive list, and the plugin page
+asks for the code before the switch moves (the approval dialog reuses the same
+field, prefilled, because a TOTP window can expire while someone reads the
+permission list). Disabling goes through the same gate because the mark is per
+method — one gate, checked in one place. What this closes is the *grant*; it does
+not put a code in front of every plugin RPC, which would make plugins unusable.
+`frontend/script/sensitive-callers.test.mjs` fails if a page names a sensitive
+method without setting `2fa_code`.
+
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.

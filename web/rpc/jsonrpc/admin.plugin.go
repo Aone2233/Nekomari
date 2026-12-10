@@ -16,6 +16,17 @@ func init() {
 		Summary: "List installed plugins with enabled/running state",
 		Returns: "Plugin[]",
 	})
+	// Enabling a plugin is how an operator agrees to the capabilities it declares, and
+	// `allowSystemRPC` in that list lets the plugin call admin RPCs with admin
+	// authority — including `admin:dbExec` and `admin:exec`, which the HTTP path
+	// guards with a second factor. Without this mark the gate had a two-request
+	// bypass: a session cookie alone could enable such a plugin and let it run the
+	// same statements `admin.dbquery.go` says a stolen session must not reach.
+	//
+	// Disabling goes through the same gate because the mark is per method. That is a
+	// little more friction than a stop-the-bleeding switch deserves, and it is the
+	// trade this file makes everywhere else: one gate, checked in one place.
+	rpc.MarkSensitive("admin:setPluginEnabled")
 	RegisterWithGroupAndMeta("setPluginEnabled", rpc.RoleAdmin, adminSetPluginEnabled, &rpc.MethodMeta{
 		Name:    "admin:setPluginEnabled",
 		Summary: "Enable or disable a plugin by short name",

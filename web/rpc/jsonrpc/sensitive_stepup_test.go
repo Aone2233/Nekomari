@@ -30,6 +30,7 @@ var sensitiveMethodsAllowlist = []string{
 	"admin:rollAgentUpdate",
 	"admin:rotateAPIKey",
 	"admin:rotateClientToken",
+	"admin:setPluginEnabled",
 }
 
 func createStepUpAccount(t *testing.T, username, password string) models.User {

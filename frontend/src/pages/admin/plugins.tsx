@@ -11,6 +11,7 @@ import {
   Separator,
   Switch,
   Text,
+  TextField,
 } from "@radix-ui/themes";
 import {
   Blocks,
@@ -27,6 +28,7 @@ import Loading from "@/components/loading";
 import InlineSvgIcon from "@/components/InlineSvgIcon";
 import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
+import { useAccount } from "@/contexts/AccountContext";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { resolveI18nText, type I18nText } from "@/utils/i18nText";
@@ -68,7 +70,13 @@ export default function PluginsPage() {
   const { call } = useRPC2Call();
   const { refreshNavigation } = useAdminNavigation();
   const { t, i18n } = useTranslation();
+  const { account } = useAccount();
   const navigate = useNavigate();
+  // Enabling a plugin hands it the capabilities it declares, so the server puts the
+  // method behind the sensitive-operation second factor. Without 2FA the server lets
+  // the call through and this asks for nothing, which is why the prompt is keyed on
+  // the account rather than on the plugin.
+  const needsCode = Boolean(account?.["2fa_enabled"]);
   const language = i18n.resolvedLanguage || i18n.language || "";
   const displayText = useCallback(
     (value: I18nText | undefined) => resolveI18nText(value, language) || "",
@@ -85,6 +93,12 @@ export default function PluginsPage() {
   const [pendingApproval, setPendingApproval] = useState<PluginInfo | null>(
     null,
   );
+  // The toggle the operator asked for, held while the code dialog is open.
+  const [pendingToggle, setPendingToggle] = useState<{
+    plugin: PluginInfo;
+    enabled: boolean;
+  } | null>(null);
+  const [code, setCode] = useState("");
   const [logPlugin, setLogPlugin] = useState<PluginInfo | null>(null);
   const [logContent, setLogContent] = useState("");
   const [logsLoading, setLogsLoading] = useState(false);
@@ -153,15 +167,21 @@ export default function PluginsPage() {
     setUploadProgress(0);
   };
 
-  const toggle = async (plugin: PluginInfo, enabled: boolean) => {
+  // One call site for both directions, so the code is attached in exactly one place.
+  const applyToggle = async (
+    plugin: PluginInfo,
+    enabled: boolean,
+    twoFactorCode: string,
+  ) => {
     setToggling(plugin.short);
     try {
       const result = await call<
-        { short: string; enabled: boolean },
+        { short: string; enabled: boolean; "2fa_code"?: string },
         SetEnabledResult
       >("admin:setPluginEnabled", {
         short: plugin.short,
         enabled,
+        ...(twoFactorCode ? { "2fa_code": twoFactorCode } : {}),
       });
       if (enabled && result?.requires_approval) {
         setPendingApproval(plugin);
@@ -182,8 +202,28 @@ export default function PluginsPage() {
     }
   };
 
+  const toggle = (plugin: PluginInfo, enabled: boolean) => {
+    // The server answers without a code only when the account has no second factor,
+    // so asking there would be a prompt that can never be satisfied.
+    if (!needsCode) {
+      void applyToggle(plugin, enabled, "");
+      return;
+    }
+    setCode("");
+    setPendingToggle({ plugin, enabled });
+  };
+
+  const confirmToggle = async () => {
+    if (!pendingToggle) return;
+    if (needsCode && !code.trim()) return;
+    const { plugin, enabled } = pendingToggle;
+    setPendingToggle(null);
+    await applyToggle(plugin, enabled, code.trim());
+  };
+
   const approveAndEnable = async () => {
     if (!pendingApproval) return;
+    if (needsCode && !code.trim()) return;
     const plugin = pendingApproval;
     setPendingApproval(null);
     setToggling(plugin.short);
@@ -192,6 +232,7 @@ export default function PluginsPage() {
         short: plugin.short,
         enabled: true,
         approved: true,
+        ...(needsCode ? { "2fa_code": code.trim() } : {}),
       });
       refreshNavigation();
       toast.success(t("plugin.enable_success", "Plugin enabled"));
@@ -403,6 +444,59 @@ export default function PluginsPage() {
         </Flex>
       )}
 
+      {/* 启停确认：服务端把 admin:setPluginEnabled 放在敏感操作二次验证之后，
+          所以开启 2FA 的账号必须在这里给出动态口令。关闭同样需要——门是按方法加的，
+          而不是按参数。 */}
+      <Dialog.Root
+        open={pendingToggle !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingToggle(null);
+        }}
+      >
+        <Dialog.Content maxWidth="420px">
+          <Dialog.Title>
+            {pendingToggle?.enabled
+              ? t("plugin.enable_confirm_title", "Enable plugin")
+              : t("plugin.disable_confirm_title", "Disable plugin")}
+          </Dialog.Title>
+          <Text as="p" size="2" color="gray" className="mb-3">
+            {pendingToggle?.enabled
+              ? t(
+                  "plugin.enable_confirm_desc",
+                  "Enabling a plugin grants it the permissions it declares. Enter the one-time password from your authenticator app to continue.",
+                )
+              : t(
+                  "plugin.disable_confirm_desc",
+                  "Enter the one-time password from your authenticator app to continue.",
+                )}
+          </Text>
+          <Flex direction="column" gap="2">
+            <Text as="label" size="2" htmlFor="plugin-toggle-otp">
+              {t("account.2fa_otp_input_prompt", "One-time password")}
+            </Text>
+            <TextField.Root
+              id="plugin-toggle-otp"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={8}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void confirmToggle();
+              }}
+            />
+          </Flex>
+          <Flex gap="2" justify="end" mt="4">
+            <Button variant="soft" onClick={() => setPendingToggle(null)}>
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button onClick={confirmToggle} disabled={!code.trim()}>
+              {t("common.confirm", "Confirm")}
+            </Button>
+          </Flex>
+        </Dialog.Content>
+      </Dialog.Root>
+
       {/* 权限确认弹窗 */}
       <Dialog.Root
         open={pendingApproval !== null}
@@ -448,11 +542,27 @@ export default function PluginsPage() {
               "Default granted: read plugin configuration, register plugin RPC, read/write files inside the plugin directory",
             )}
           </Text>
+          {needsCode && (
+            <Flex direction="column" gap="2" mb="3">
+              <Text as="label" size="2" htmlFor="plugin-approve-otp">
+                {t("account.2fa_otp_input_prompt", "One-time password")}
+              </Text>
+              {/* 预填上一步的值：同一个口令在有效窗口内可以再用一次，过期了这里也能改。 */}
+              <TextField.Root
+                id="plugin-approve-otp"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+              />
+            </Flex>
+          )}
           <Flex gap="2" justify="end">
             <Button variant="soft" onClick={() => setPendingApproval(null)}>
               {t("common.cancel", "Cancel")}
             </Button>
-            <Button onClick={approveAndEnable}>
+            <Button onClick={approveAndEnable} disabled={needsCode && !code.trim()}>
               {t("plugin.permission_approve", "Approve & Enable")}
             </Button>
           </Flex>
