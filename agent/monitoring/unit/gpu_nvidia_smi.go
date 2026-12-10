@@ -52,8 +52,9 @@ func (smi *NvidiaSMI) Start() error {
 }
 
 func (smi *NvidiaSMI) pollNvidiaSMI() []byte {
-	cmd := exec.Command(smi.BinPath, "-q", "-x")
-	output, err := cmd.CombinedOutput()
+	// Routed through the same seam as the cheap query so a test can observe
+	// which command the fallback actually ran.
+	output, err := nvidiaSMIExec(smi.BinPath, "-q", "-x")
 	if err != nil {
 		return nil
 	}

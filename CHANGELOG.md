@@ -20,6 +20,16 @@ Nekomari's own.
   (one per interval across six reports, one across a failing interval, host and
   info caches independent) and one test asserts `GenerateReport` itself cannot
   reach the poller more than once per interval.
+- **The GPU probe asks for five fields instead of the whole XML.** Measured on
+  an RTX 5070 Ti, `nvidia-smi -q -x` costs **125 ms** per call while
+  `--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu`
+  costs **23 ms** — 5.4x less for exactly the fields this Agent reports. The
+  cheap query is tried first and the XML path stays as the fallback for a driver
+  that rejects it or answers N/A. With the 30 s limit above, a GPU host goes
+  from ~36 min of `nvidia-smi` process time per day to ~1 min. Verified: parser
+  tests cover padding, multi-device output, MiB-to-bytes conversion and the
+  inputs that must fall back (N/A, wrong field count, non-numeric); a wiring
+  test proves the query runs first and the XML command is what follows.
 - **The basic-info identity is memoised per process.** `lspci` (19.9 ms),
   `systemd-detect-virt` (4.25 ms) and `uname -r` (0.83 ms) ran on every
   basic-info upload, every 5 minutes, forever. They now run once; with the G1
