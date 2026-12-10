@@ -181,13 +181,6 @@ func (m *Module) startAsync(work func()) bool {
 	return true
 }
 
-func (m *Module) OpenFileCount() int {
-	m.fileMu.Lock()
-	count := len(m.files)
-	m.fileMu.Unlock()
-	return count
-}
-
 func (m *Module) SetFileHooks(onOpen func(int, *os.File, uint64), onClose func(int)) {
 	m.fileMu.Lock()
 	m.onFileOpen = onOpen

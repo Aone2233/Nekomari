@@ -915,15 +915,3 @@ func SetNewConfig(newCfg NetStaticConfig) error {
 	purgeExpiredLocked()
 	return nil
 }
-
-func ForceReplaceRecord(rec map[string][]TrafficData) error {
-	mu.Lock()
-	defer mu.Unlock()
-	ensureInitLocked()
-	store.Interfaces = rec
-	storeDirty = true
-	// 不立即写盘，等下一次周期性保存或停止时写
-	// 同时做一次过期清理
-	purgeExpiredLocked()
-	return nil
-}
