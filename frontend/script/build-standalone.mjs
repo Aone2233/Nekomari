@@ -36,11 +36,14 @@ const site = path.join(root, "dist");
  * inlined into a single file because as a real application it needs code splitting.
  */
 const PAGES = [
+  // `sla` stays because it is the only public way to share a report: `/admin/sla` is
+  // behind the panel's login, and the standalone page is served unauthenticated so the
+  // link can be sent to someone without an account.
   { page: "sla", entry: "sla.html", config: "vite.standalone.sla.config.ts" },
-  { page: "bulk", entry: "bulk.html", config: "vite.standalone.bulk.config.ts" },
-  { page: "maintenance", entry: "maintenance.html", config: "vite.standalone.maintenance.config.ts" },
-  { page: "config", entry: "config.html", config: "vite.standalone.config.config.ts" },
-  { page: "forecast", entry: "forecast.html", config: "vite.standalone.forecast.config.ts" },
+  // bulk, maintenance, config and forecast used to be here. Each has an admin route that
+  // renders the same component (`/admin/bulk` and friends in routes.ts), so the separate
+  // build was a second copy of a page nobody could reach without a session anyway. Their
+  // old URLs answer 301 to the admin route (see web/public/public.go).
   { page: "admin", entry: "index.html", config: "vite.admin.config.ts", outDir: "dist-admin", renameFrom: "admin.html" },
 ];
 

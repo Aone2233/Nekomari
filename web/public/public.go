@@ -827,6 +827,33 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 	r.GET("/terminal", serveAdminDocument)
 	r.GET("/terminal/", serveAdminDocument)
 
+	// 2c. 已退役的独立页面 → 对应的面板路由。
+	//
+	// bulk / maintenance / config / forecast 曾各自有一份独立构建（`/standalone/<page>/<page>.html`）。
+	// 它们的组件在后台壳里就有同名路由（`/admin/bulk` 等，见 frontend/src/routes.ts），独立那份因此
+	// 只是「必须有会话才能用」的页面的第二份拷贝：四份 CSS 完全相同，每个页面还要一次自己的 Vite 构建。
+	//
+	// 为什么必须有这条 301 而不是让它们自然消失：归档里没有那些文件之后，请求会落到 noRoute 的 SPA
+	// 分支，于是 `/standalone/bulk/bulk.html` 返回 200 + 面板自己的文档 —— 状态码没错、内容是错的。
+	// 301 让旧书签落到同一个功能上（只是现在在面板里），并且保留查询串（SLA 那类页面的 `?window=7d`）。
+	//
+	// `/standalone/sla/` 不在此列：它是**公开**可读的状态页，`/admin/sla` 需要登录，两者用途不同。
+	for _, retired := range []string{"bulk", "maintenance", "config", "forecast"} {
+		page := retired
+		redirect := func(c *gin.Context) {
+			target := "/admin/" + page
+			if raw := c.Request.URL.RawQuery; raw != "" {
+				target += "?" + raw
+			}
+			c.Redirect(http.StatusMovedPermanently, target)
+		}
+		// Two patterns, not three: gin refuses a catch-all that sits beside an explicit
+		// sub-path at the same prefix, and `*path` already answers `/standalone/<page>/`
+		// (it captures "/") as well as anything deeper.
+		r.GET("/standalone/"+page, redirect)
+		r.GET("/standalone/"+page+"/*path", redirect)
+	}
+
 	// servePanelPath answers a path under a panel-owned prefix the way `/admin/*path` does: the
 	// embedded admin subtree first, the panel document for extensionless client-side routes, 404
 	// otherwise. `/install` and `/database-recovery` are routes of the panel's own app

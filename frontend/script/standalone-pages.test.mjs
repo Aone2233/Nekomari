@@ -30,12 +30,12 @@ import ts from 'typescript';
  * see the source.
  */
 
+// Only the public status page has a standalone build now. bulk, maintenance, config and
+// forecast each have an admin route rendering the same component, so their builds only
+// produced a second copy of a page that needed a session to be useful; the URLs answer 301
+// to those routes (web/public/public.go) and the build entries are gone.
 const PAGES = [
   { page: 'sla', entry: 'sla.html', tsx: 'src/entries/sla.tsx', component: 'src/pages/sla/index.tsx' },
-  { page: 'bulk', entry: 'bulk.html', tsx: 'src/entries/bulk.tsx', component: 'src/pages/bulk/index.tsx' },
-  { page: 'maintenance', entry: 'maintenance.html', tsx: 'src/entries/maintenance.tsx', component: 'src/pages/maintenance/index.tsx' },
-  { page: 'config', entry: 'config.html', tsx: 'src/entries/config.tsx', component: 'src/pages/config/index.tsx' },
-  { page: 'forecast', entry: 'forecast.html', tsx: 'src/entries/forecast.tsx', component: 'src/pages/forecast/index.tsx' },
   // The admin interface uses its own router on purpose: it is served from `/admin`, so its absolute routes
   // and API calls resolve without a basename, and `App` owns that router. `ownsItsOwnRouter` marks the one
   // page for which "does not use a router" is the wrong assertion — that rule exists because a *standalone
@@ -138,10 +138,6 @@ test('the build script lists exactly the pages that exist', () => {
   const script = read('script/build-standalone.mjs');
   for (const { page, entry, config } of [
     { page: 'sla', entry: 'sla.html', config: 'vite.standalone.sla.config.ts' },
-    { page: 'bulk', entry: 'bulk.html', config: 'vite.standalone.bulk.config.ts' },
-    { page: 'maintenance', entry: 'maintenance.html', config: 'vite.standalone.maintenance.config.ts' },
-    { page: 'config', entry: 'config.html', config: 'vite.standalone.config.config.ts' },
-    { page: 'forecast', entry: 'forecast.html', config: 'vite.standalone.forecast.config.ts' },
     // `index.html` is what ends up in the archive for the admin; the build emits `admin.html` and the script
     // renames it, which the `renameFrom` assertion below pins.
     { page: 'admin', entry: 'index.html', config: 'vite.admin.config.ts' },
@@ -156,6 +152,26 @@ test('the build script lists exactly the pages that exist', () => {
       assert.match(script, /renameFrom: "admin.html"/, 'and its document is renamed to index.html');
     }
   }
+});
+
+// The retirements have to stay retired. Deleting the rows above only removes them from
+// this file's expectations; nothing would notice the build script, a config or an html
+// entry coming back, and a resurrected page would be a second copy of a page that needs a
+// session — plus its own Vite build on every `npm run build`.
+test('the retired standalone pages are gone from the build', () => {
+  const retired = ['bulk', 'maintenance', 'config', 'forecast'];
+  const script = read('script/build-standalone.mjs');
+  const shared = read('vite.standalone.shared.ts');
+  for (const page of retired) {
+    assert.doesNotMatch(script, new RegExp(`page: "${page}"`), `${page} is back in build-standalone.mjs`);
+    assert.doesNotMatch(shared, new RegExp(`\\b${page}:`), `${page} is back in STANDALONE_PAGES`);
+    assert.equal(existsSync(`${page}.html`), false, `${page}.html is back`);
+    assert.equal(existsSync(`vite.standalone.${page}.config.ts`), false, `${page}'s vite config is back`);
+    assert.equal(existsSync(`src/entries/${page}.tsx`), false, `${page}'s entry is back`);
+  }
+  // And the one that was kept is still wired, so "none of them exist" cannot pass by accident.
+  assert.ok(existsSync('sla.html'), 'sla.html disappeared: the public status page has no build entry');
+  assert.match(script, /page: "sla"/, 'the build script no longer builds the public status page');
 });
 
 test('nothing new lives in /assets/, which an installed theme owns', () => {

@@ -120,19 +120,18 @@ test('initI18n, ensureLanguage and SUPPORTED_LANGUAGES are exported', () => {
   assert.match(config, /export default i18n;/, 'the default export stays the i18next instance');
 });
 
+// Every build entry: the main app, the admin interface, and the one standalone page that
+// is still built. bulk/config/forecast/maintenance were retired (they are admin routes
+// now), so their entries are gone with their builds.
 const ENTRIES = [
   'src/main.tsx',
   'src/entries/admin.tsx',
   'src/entries/sla.tsx',
-  'src/entries/bulk.tsx',
-  'src/entries/config.tsx',
-  'src/entries/forecast.tsx',
-  'src/entries/maintenance.tsx',
 ];
 
 test('every entry waits for the active language before the first frame', () => {
-  // 7 个入口全部算上：5 个 standalone 页面、/admin 和主 entry。谁漏了都等于首帧先画 key。
-  assert.equal(ENTRIES.length, 7);
+  // 3 个入口全部算上：主 entry、/admin、以及唯一还在构建的独立页面（sla）。谁漏了都等于首帧先画 key。
+  assert.equal(ENTRIES.length, 3);
   for (const entry of ENTRIES) {
     const source = read(entry);
     assert.match(

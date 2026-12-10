@@ -45,7 +45,17 @@ const server = createServer((request, response) => {
     });
     return;
   }
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/themes/')) {
+  // `/standalone/` is panel-owned, not a theme asset: the panel serves the surviving page
+  // from its embedded archive and answers 301 for the four retired ones. This harness used
+  // to serve those paths from `dist`, which made it disagree with the panel — the retired
+  // URLs came back 404 here while the shipped binary redirects them, and a browser spec
+  // cannot tell you which of the two production looks like.
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/themes/') ||
+    url.pathname === '/standalone' ||
+    url.pathname.startsWith('/standalone/')
+  ) {
     proxy(request, response);
     return;
   }

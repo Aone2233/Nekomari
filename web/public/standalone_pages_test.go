@@ -39,12 +39,14 @@ type standalonePage struct {
 // `admin/admin.html`. Bending this table to hold both shapes would make every assertion here conditional;
 // `admin_theme_test.go` holds its contract instead, with the same concerns (the document is embedded, its
 // assets resolve, it carries a manifest, it is a plausible size).
+// Four of the five pages that used to be listed here are gone: bulk, maintenance, config
+// and forecast each have an admin route rendering the same component, so their separate
+// build was a second copy of a page that needed a session anyway. `sla` is the one that is
+// genuinely different — it is served without a session, which is what makes a report
+// shareable — and it is the only row left. The retired URLs answer 301 to their admin
+// route; `TestRetiredStandalonePagesRedirectToTheirAdminRoute` below is what checks that.
 var standalonePages = []standalonePage{
 	{name: "sla", minBundleBytes: 200_000},
-	{name: "bulk", minBundleBytes: 200_000},
-	{name: "maintenance", minBundleBytes: 200_000},
-	{name: "config", minBundleBytes: 200_000},
-	{name: "forecast", minBundleBytes: 200_000},
 }
 
 // Each page must be in the embedded bundle. If the build script stops copying it, or the path

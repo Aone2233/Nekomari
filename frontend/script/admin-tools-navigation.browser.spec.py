@@ -33,6 +33,13 @@ PAGES = [
     ("config", "config", "config-page"),
     ("forecast", "forecast", "forecast-page"),
 ]
+# The five tools keep their admin routes. Only the public status page also keeps a
+# standalone build: the other four are admin-only features, so their separate bundle was a
+# second copy of a page that needed a session anyway. Their old URLs answer 301 to the admin
+# route, which is what `standalone_redirects` below exercises. (`/standalone/sla/` cannot be
+# retired — `/admin/sla` is behind the login, and the standalone page is what makes a report
+# shareable.)
+STANDALONE_KEPT = {"sla"}
 LOCALES = [("en-US", "en"), ("zh-CN", "zh_CN"), ("zh-TW", "zh_TW"),
            ("ja-JP", "ja_JP"), ("id-ID", "id_ID")]
 
@@ -261,10 +268,30 @@ def run(binary, dist, output):
                         errors = []
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         for name, _, test_id in PAGES:
+                            if name not in STANDALONE_KEPT:
+                                continue
                             page.goto(origin + f"/standalone/{name}/{name}.html")
                             expect(page.get_by_test_id(test_id)).to_be_visible(timeout=15000)
                         assert not errors, errors
-                        report["checks"].append("All five original standalone links still mount their real pages")
+
+                        # The retired ones must land on their admin route, in a real browser,
+                        # with the page mounted — a 301 that lands on a blank document would
+                        # pass a status-code check and fail a person.
+                        redirected = []
+                        for name, _, test_id in PAGES:
+                            if name in STANDALONE_KEPT:
+                                continue
+                            response = page.goto(origin + f"/standalone/{name}/{name}.html")
+                            assert response is not None and response.status == 200, (
+                                f"{name}: status={getattr(response, 'status', None)} url={page.url}")
+                            assert page.url.endswith(f"/admin/{name}"), page.url
+                            expect(page.get_by_test_id(test_id)).to_be_visible(timeout=15000)
+                            redirected.append(name)
+                        assert not errors, errors
+                        assert redirected == [name for name, _, _ in PAGES if name not in STANDALONE_KEPT], redirected
+                        report["checks"].append(
+                            "the public status page still mounts its standalone document, and the "
+                            f"retired ones ({', '.join(redirected)}) redirect to /admin/<tool> and render there")
                     finally:
                         context.close()
 

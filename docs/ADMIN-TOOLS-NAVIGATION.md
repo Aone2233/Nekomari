@@ -21,6 +21,16 @@ bookmarks and public sharing subject to the existing access policy. Public
 themes still cannot replace `/admin`. Documentation, home and terminal links
 retain their existing behavior.
 
+> **Update, 2026-12-10.** The last sentence narrowed: `bulk`, `maintenance`,
+> `config` and `forecast` no longer have standalone builds — each is an admin route
+> (`/admin/<tool>`) rendering the same component, so the separate bundle was a copy of
+> a page that needed a session anyway. Those four URLs answer **301** to their admin
+> route, query string preserved. `/standalone/sla/sla.html` stays: it is the only way
+> to share a status report with someone who has no account, and `/admin/sla` is behind
+> the login (see [`REJECTED.md`](./REJECTED.md), "Retiring all five legacy standalone
+> pages"). Measured: archive −152 KiB, unpacked cache −6.2 MiB, four fewer Vite builds;
+> one fewer such build now that the visualiser is opt-in.
+
 This is a bounded frontend patch on v1.6.26. It does not include the accumulated
 v1.7 development tree, backend/schema changes, API-key migrations, Agent
 changes or the deferred 200-node work. Existing API methods and authorization
