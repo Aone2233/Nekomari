@@ -8,6 +8,38 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.20] — 2026-12-10 (opt-in panel release)
+
+Smaller, with no behaviour change for anyone using the panel. Measured on
+linux/amd64 with each version's own release flags: **42.37 MiB → 36.76 MiB, −5.61 MiB
+(−13.2 %)** — 1.84 MiB from the embedded archive and 3.77 MiB from the symbol table.
+`npm run build` is ~18 s faster and a materialised theme cache is 14.7 MiB smaller.
+
+- **The embedded archive stored the admin bundle twice.** `standalone/admin/` and
+  `admin/` were byte-identical (283 files, 8.94 MiB). The in-memory loader already
+  deduped them; the archive — inside every binary and unpacked into every disk cache —
+  did not. The archive is 3.49 MiB instead of 5.59 MiB, and
+  `/themes/default/dist/standalone/admin/...` still serves the same bytes through an
+  alias. That alias is tried before the disk cache's "definitive miss" answer, because
+  that path had no fallback: removing the copy without it would have made the URL a
+  404 in production while every cache-disabled test still passed.
+- **Release builds drop the symbol table too** (`-s -w`, was `-w`): 40.67 MiB → 36.90 MiB
+  per artifact, paid per install and per Agent self-update. `runtime/pprof` and
+  `go tool pprof` symbolisation still work — they read the pclntab.
+- **The visualiser only runs with `VISUALIZE=1`.** It cost 9.7 s of every `vite build`
+  for a 2.19 MB report nothing reads.
+- **Four legacy standalone pages retired.** `bulk`, `maintenance`, `config` and
+  `forecast` each render the same component from `/admin/<tool>`, so the separate build
+  was a second copy of a page that needed a session anyway. Old URLs answer **301** to
+  the admin route. `/standalone/sla/sla.html` stays: it is the only way to share a
+  status report with someone who has no account.
+- **Dead code and declarations removed**: `utils/utils.go` (155 lines, zero callers),
+  seven frontend files with no importer, 207 lines of unused `RecordHelper` exports,
+  14 of 17 Tabler icons, and three npm dependencies that nothing imported.
+
+No schema change, no API change, no Agent upgrade. GitHub Latest stays `v1.8.2` and no
+Docker moving alias advances.
+
 ## [1.8.19] — 2026-12-09 (opt-in panel release)
 
 Two ways a stolen admin session could take the panel over without a second factor,
