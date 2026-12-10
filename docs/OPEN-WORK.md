@@ -2227,7 +2227,10 @@ remaining items are the feature gaps below, and the dated report holds their evi
 
 Things that are not engineering problems but need a person to choose. Each one says what
 it blocks, so it can be answered out of order. **Added 2026-10-13**, restoring a practice
-that `ROADMAP.md` §F had and lost when it was frozen.
+that `ROADMAP.md` §F had and lost when it was frozen. A row disappears when it is
+answered; where the answer landed is in the commit that acted on it (for example D13,
+the plugin/`allowSystemRPC` second factor, is now described in
+[`AUTH-HARDENING.md`](./AUTH-HARDENING.md)).
 
 | # | Decision | Options, and what I recommend | What it blocks |
 |---|---|---|---|
@@ -2239,6 +2242,8 @@ that `ROADMAP.md` §F had and lost when it was frozen.
 | D10 | **How much of the remaining frontend polish to do at once** | Three known batches: ~33 unconverted `toLocaleString*` sites (the helper now exists), ~24 re-implementations of the mutation-envelope check, and 8 `dangerouslySetInnerHTML` sites fed by locale strings | Each is mechanical but wide; they are the kind of change that is safe alone and risky mixed with a release |
 | D11 | **Agent privilege and platform footprint** | Non-root agents are still the exception (MAC-WAN); ICMP tasks force root on hosts without `setcap`. Windows/macOS agent footprint and peak memory are unmeasured. Ping precision shipped in v1.6.24, so it is no longer part of this decision | Moving agents between users/init systems is a fleet-wide change; the footprint gaps are measurements, not code |
 | D12 | **Independent-media recovery and legacy retention** | MAC-WAN custody, actual pre/post encrypted recovery, encrypted nightly schedule and v1.7.3 health/heartbeat alerts are delivered. Owner reports offline copy downloaded; actual independent-media restore remains unverified. | No identity on OC424/OVH; same-UID Hermes/root/Docker remain trusted. All old plaintext/manual rollback copies remain; deletion and periodic restore-drill policy still need explicit treatment |
+
+| D14 | **Can the five legacy standalone pages be retired?** Measured 2026-12-10: `frontend/dist/standalone/{sla,bulk,maintenance,config,forecast}` are no longer linked from the panel menu (`menuConfig.json` points at `/admin/<page>`), nothing under `site/content/` mentions them, and deleting them saves 207 KiB of archive but 7.8 MB of build output and ~9.7 s of `npm run build` (each is its own Vite build, and the five CSS files are identical). They are still pinned by `web/public/standalone_pages_test.go`, and the old URLs may exist in bookmarks or operator scripts. **Recommend:** retire with a 301 from `/standalone/<page>/` to `/admin/<page>`, then drop the five Vite configs, the build entries and the test table | Whether `dist` shrinks by 7.8 MB and the build by ten seconds |
 
 ## How to read this
 
@@ -2395,10 +2400,12 @@ to use `/admin/users`.
 | `docs/audits/` has no retention policy or owner, and one tree ships a production-mutating script | `docs/audits/2026-09-30/` | Keep audits as immutable dated evidence, but say so somewhere and decide what stays |
 | The React Compiler rules are advisory until the remaining findings are triaged | `docs/ROADMAP.md` A4, `frontend/script/audit-compiler.mjs` | Now a CI step and currently at 0; adoption needs the triage, not the gate |
 | Terminal dialog accessibility | `frontend/src/pages/terminal/TerminalDialog.tsx` | Deployed in v1.8.4 with mounted keyboard coverage and a [Linux Orca/IBus check](./TESTING.md#native-terminal-dialog-check), not a human or cross-platform acceptance |
+| `README_zh-cn.md` has drifted 110 lines behind `README.md` | `README_zh-cn.md` | Measured 2026-12-10: 173 lines and 20 local links against 283 lines and 92 links, with the same eleven section headings — so it is a stale copy, not a shorter edition. Its last edit predates the last `README.md` edit. A short page that points at the English index would stop the drift instead of chasing it |
+| `docs/V1.8.1-CURRENT-STATUS.md` is named "current" and is six versions old | `docs/V1.8.1-CURRENT-STATUS.md`, `README.md:253` | The file itself says OPEN-WORK is the live list, but the name and its README link say otherwise. Renaming it to an acceptance record (and updating the four references) needs a moment when nothing else is moving; see the [OPEN-WORK rule](./OPEN-WORK.md) about superseded states presented as current |
 | The mutation-envelope check is re-implemented at ~24 call sites | `frontend/src/lib/`, `frontend/src/pages/admin/` | Only the node table uses the shared helper; the loosest call site does not check `response.ok` at all |
 | Locale strings are injected as raw HTML at 8 sites with `escapeValue: false` | `frontend/src/i18n/config.ts` + 8 components | Today's values are benign markup, but `frontend/crowdin.yml` accepts outside contributions and `dompurify` is already a dependency |
 | Absolute asset URLs ignore the configurable `base` | `frontend/src/components/Flag.tsx` + 2 more | A sub-path deployment gets 404 flags and logos |
-| `utils.DataMasking` and its Levenshtein chain are dead code | `utils/utils.go` | ~150 lines with no caller, and it suggests log redaction happens there (the real redaction is regex-based in `internal/metricstore/redact.go`) |
+| Version comparison is parsed three times, in the panel's market pages | `frontend/src/pages/admin/market/{plugins,themes}.tsx`, `plugins.tsx:100` | Checked 2026-12-10: `isVersionNewer` is copy-pasted in both pages and a third parse sits inside `isKomariCompatible`. The plugin version gate is the one that silently rejects releases, so three parsers is how it drifts; one `frontend/src/lib/version.ts` would collapse them. Not done here because it touches the gate `docs/REJECTED.md` records as high-risk and needs its own test pass |
 | The theme extractor honours the archive's own file modes while the plugin extractor does not | `web/api/admin/theme.go` vs `internal/plugin/install.go` | Two hardening standards for the same untrusted input |
 | `/api/clients` re-identifies the principal on every WebSocket message | `web/api/ws.go` | A session lookup per frame, behind the same lock the session cache used to hold |
 
