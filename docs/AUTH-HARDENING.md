@@ -199,6 +199,20 @@ uploads stay open: a package is inert until it is enabled, and enabling is gated
 Pinned by `TestSensitivePurposeRequiresASecondFactorAtInit`, whose control case is
 a theme purpose that must still return 200.
 
+Measured end to end on a scratch instance with a real TOTP (secret written into
+`users.two_factor`, then a normal login carrying the code):
+
+| Request | Answer |
+|---|---|
+| `POST /api/admin/upload/init` `purpose=backup`, no header | **403** `2FA code is required` |
+| same, `X-2FA-Code: <code>` | **200** with an `upload_id` |
+| `purpose=theme`, no header | **200** — the gate is on the purpose, not the handler |
+| `admin:setPluginEnabled` over RPC2, no code | **-32041** `2FA code is required` |
+| same, `2fa_code` in params | reaches the handler (`-32603` no such plugin) |
+
+The last row is the one that matters for reading a refusal: `-32041` is the gate,
+`-32603` is a permitted call arriving at a handler that then fails.
+
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
