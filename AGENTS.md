@@ -47,7 +47,7 @@ already written for an operator. Do not add other `docs/` pages to the site navi
 
 ```bash
 ./build.sh                      # frontend -> embedded theme -> server -> agent
-go test ./... -count=1 -skip '^TestIpInfo$'
+go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'
 (cd agent && go test ./... -count=1 -skip 'TestICMPPing|TestTCPPing|TestHTTPPing')
 
 cd frontend && npm ci --no-audit --no-fund

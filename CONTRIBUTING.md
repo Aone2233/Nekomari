@@ -22,7 +22,7 @@ through CGO, so `CGO_ENABLED=0` will not build it.
 Run the hermetic tests the way CI does:
 
 ```bash
-go test ./... -count=1 -skip '^TestIpInfo$'
+go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'
 (cd agent && go test ./... -count=1 -skip 'TestICMPPing|TestTCPPing|TestHTTPPing')
 ```
 

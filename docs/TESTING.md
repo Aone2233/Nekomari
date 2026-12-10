@@ -23,9 +23,14 @@ CI runs the whole suite and excludes only the tests that genuinely need the
 network, root or IPv6 — a denylist, not an allowlist:
 
 ```bash
-go test ./... -count=1 -skip '^TestIpInfo$'
+go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'
 (cd agent && go test ./... -count=1 -skip 'TestICMPPing|TestTCPPing|TestHTTPPing')
 ```
+
+These are CI's own two commands. The list used to be written here with only
+`^TestIpInfo$`, so anyone following this file ran two tests that fail on a third-party
+quota rather than on their change — see
+[Why the three GeoIP ones are skipped](#why-the-three-geoip-ones-are-skipped-in-ci-and-how-they-fail).
 
 The anchors matter: `^TestIpInfo$` skips only the upstream `utils/geoip` test that
 requests ipinfo.io, while Nekomari's `TestIpInfo*` cases still run. This used to be
