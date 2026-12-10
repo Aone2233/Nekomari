@@ -2,6 +2,15 @@
 
 ## Cut a release
 
+**v1.8.20 payload (2026-12-10, 06:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.20)
+from `df1ce6e7`, 11/11 on both architectures. 42.37 MiB → 36.76 MiB per binary
+(no duplicated admin bundle in the archive, `-s -w`), four legacy standalone URLs
+retired with a 301, and three Go advisories fixed (GO-2026-6866, GO-2026-6860 on
+`x/net`; GO-2026-5932 on `x/crypto`) — those were found by this release's own
+`govulncheck` step, which failed the first tag. Deployed to OC424 the same day:
+[cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9, and the
+container image measured 66.7 MiB → 61.9 MiB.
+
 **v1.8.19 second-factor gates (2026-12-10, 03:10 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.19)
 from `f4d242f5`, 11/11 on both architectures. A plugin declaring `allowSystemRPC` could
 call `admin:dbExec` without a code, and restoring a backup needed none either; both

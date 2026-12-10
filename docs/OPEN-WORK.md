@@ -14,9 +14,13 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-10):** OC424 runs the pinned v1.8.19 panel (`f4d242f`,
-image digest `sha256:341e7c3a…`); the [cutover](./DEPLOY-OC424.md#v1819-panel-cutover-2026-12-10-utc)
-passed 9/9 with zero ERROR lines. The prior entry, kept for its evidence: v1.8.18
+**Production panel (2026-12-10):** OC424 runs the pinned v1.8.20 panel (`df1ce6e`,
+image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
+[cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
+lines, and the retired standalone URLs were confirmed 301 on the running instance. The
+prior entry, kept for its evidence: v1.8.19 panel (`f4d242f`, `sha256:341e7c3a…`), the
+[cutover](./DEPLOY-OC424.md#v1819-panel-cutover-2026-12-10-utc) with zero ERROR lines.
+Earlier: v1.8.18
 panel (`1d1932f`, `sha256:24d41359…`), 22 registrations with all of them reporting
 and zero ERROR lines. Earlier: v1.8.17 panel (`42443bd`,
 `sha256:8caf42f9…`); the [cutover](./DEPLOY-OC424.md#v1817-panel-cutover-2026-12-09-utc)

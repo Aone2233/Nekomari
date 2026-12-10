@@ -3,6 +3,38 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.20 panel cutover (2026-12-10, UTC)
+
+A payload release: the embedded archive no longer stores the admin bundle twice, release
+builds strip DWARF and the symbol table, four legacy standalone URLs answer 301, and three
+Go advisories are fixed. No schema change, no API change.
+
+Backup with SQLite's `.backup` under `mode=ro`, verified before the switch (`quick_check`
+ok, 22 registrations, `AONE2233|admin`). The Compose `image:` line alone changed, pinning
+`ghcr.io/aone2233/nekomari:v1.8.20@sha256:19193e57fee93915efde77297b7afd90ea6e27037f7bd2929cd33917a4d47431`;
+the binary reported `v1.8.20 (hash: df1ce6e)` first. The image itself went 66.7 MiB → 61.9 MiB.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, 0 restarts, 0 ERROR lines,
+22 registrations. Checked on the running production instance rather than only in tests:
+`/standalone/{bulk,config,forecast,maintenance}/…` all answer **301** to `/admin/<tool>`,
+and `/standalone/sla/sla.html` still answers 200 with the standalone document.
+
+Two things worth keeping from this release:
+
+- **The tag was moved.** The first `v1.8.20` pointed at `e04eb19b`; that build failed on
+  its own `govulncheck -mode=binary` step, in all five jobs, on `x/net` and `x/crypto`
+  advisories published after v1.8.19 was built. No release had been created, so the tag was
+  deleted and re-pointed at the fix (`df1ce6e7`) instead of burning a version number. Note
+  that the scanner installs `govulncheck` at run time: **a commit that passed yesterday can
+  fail today without changing a line**.
+- **Production serves the standalone SLA page plus the passkey plugin's injected script**
+  (~22 KB of `<script id="komari-passkey-ui">`), which is why its document is 22,692 B
+  while the archive's copy is 677 B. `allowHTMLInject` applies to that document like any
+  other; the page and its `sla.js` are correct.
+
+Rollback is `docker-compose.yml.pre-v1.8.20` plus `docker compose up -d`; the databases
+were not replaced.
+
 ## v1.8.19 panel cutover (2026-12-10, UTC)
 
 Two second-factor gates and the audit coverage that was missing beside them. No
