@@ -33,6 +33,10 @@ linux/amd64 with each version's own release flags: **42.37 MiB → 36.76 MiB, �
   was a second copy of a page that needed a session anyway. Old URLs answer **301** to
   the admin route. `/standalone/sla/sla.html` stays: it is the only way to share a
   status report with someone who has no account.
+- **Two Go module advisories fixed**: `golang.org/x/net` v0.60.0 → v0.64.0
+  (GO-2026-6866, GO-2026-6860) and `golang.org/x/crypto` v0.57.0 → v0.61.0
+  (GO-2026-5932). Found by the release build's `govulncheck -mode=binary`, in both the
+  server and the agent module.
 - **Dead code and declarations removed**: `utils/utils.go` (155 lines, zero callers),
   seven frontend files with no importer, 207 lines of unused `RecordHelper` exports,
   14 of 17 Tabler icons, and three npm dependencies that nothing imported.

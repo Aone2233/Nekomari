@@ -18,20 +18,27 @@ require (
 	github.com/prometheus-community/pro-bing v0.7.0
 	github.com/spf13/cobra v1.9.1
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.51.0
 	gorm.io/driver/sqlite v1.5.7
 	gorm.io/gorm v1.26.1
 )
 
 require github.com/dop251/base64dec v0.0.0-20231022112746-c6c9f9a96217 // indirect
 
-// Misuse of ServerConfig.PublicKeyCallback may cause authorization bypass in golang.org/x/crypto #1
-// golang.org/x/crypto Vulnerable to Denial of Service (DoS) via Slow or Incomplete Key Exchange #3
-require golang.org/x/crypto v0.57.0
+// These two are pinned rather than left to the resolver because the release workflow runs
+// `govulncheck -mode=binary` and fails on a finding, so each bump here has an advisory
+// behind it. Older advisories, still covered by the current pins:
+//   x/crypto #1 ServerConfig.PublicKeyCallback authorization bypass
+//   x/crypto #3 DoS via slow/incomplete key exchange
+//   x/net    #2 HTTP proxy bypass via IPv6 zone IDs
+//   x/net    #4 cross-site scripting
+// 2026-12-10, found by the v1.8.20 release build (fixed in the versions now pinned):
+//   x/net    GO-2026-6866, GO-2026-6860 (v0.60.0 → v0.62.0)
+//   x/crypto GO-2026-5932           (v0.57.0 → v0.58.1-0.20261009181718)
+// x/crypto v0.61.0 requires x/net v0.64.0, which is why the pin is above the minimum.
+require golang.org/x/crypto v0.61.0
 
-// HTTP Proxy bypass using IPv6 Zone IDs in golang.org/x/net #2
-// golang.org/x/net vulnerable to Cross-site Scripting #4
-require golang.org/x/net v0.60.0
+require golang.org/x/net v0.64.0
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
@@ -70,8 +77,8 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.2.12 // indirect
 	golang.org/x/arch v0.15.0 // indirect
-	golang.org/x/sync v0.23.0
-	golang.org/x/text v0.42.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.6 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
