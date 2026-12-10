@@ -516,6 +516,17 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 			} else if cacheIsTheArchive {
 				// 缓存是归档的完整副本，未命中就是归档里没有：不必再解一份内存副本
 				// （一个过期资源的 404 就会把 33 MiB 全解出来，收益一次归零）。
+				//
+				// 唯一的例外是 standalone/admin/...：归档不再存那一份副本（它与 admin/
+				// 逐字节相同，压缩后占内嵌载荷的 31.7%），而这条 URL 仍然可达，所以在
+				// 断言「没有」之前再看一眼它的别名。少了这一步，删掉副本会让
+				// /themes/default/dist/standalone/admin/... 在启用磁盘缓存的生产路径上
+				// 变成 404 —— 内存那条路径有 embeddedDistContent 的回退，磁盘缓存没有。
+				if alias, ok := standaloneAdminAlias(distRelative); ok {
+					if source, hit, _ := lookupDefaultThemeCachedAsset(alias); hit {
+						return source, true
+					}
+				}
 				return assetSource{}, false
 			}
 			// embeddedDistContent 而不是直接查内存 map：归档里 admin/ 与
@@ -540,6 +551,12 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 		if source, hit, cacheIsTheArchive := lookupDefaultThemeCachedAsset(embedPath); hit {
 			return source, true
 		} else if cacheIsTheArchive {
+			// 同上：/themes/default/standalone/admin/... 读的是同一棵子树，别名同样适用。
+			if alias, ok := standaloneAdminAlias(embedPath); ok {
+				if source, hit, _ := lookupDefaultThemeCachedAsset(alias); hit {
+					return source, true
+				}
+			}
 			return assetSource{}, false
 		}
 		if content, ok := embeddedDistContent(embedPath); ok {

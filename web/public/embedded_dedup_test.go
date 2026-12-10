@@ -3,24 +3,29 @@ package public
 import (
 	"bytes"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 )
 
-// 归档里 admin/ 与 standalone/admin/ 是同一批文件的两份副本。
+// 归档里只存一份后台界面。
 //
-// script/embed-theme.mjs 把 frontend/dist/standalone/admin 复制到归档根的 admin/（/admin 的字面
-// 路径），而 standalone/admin/ 下那一份原样留在归档里（/standalone/admin/... 的字面路径）。
-// 实测 248 个文件、8.26 MiB —— 同一个二进制里存了两遍，而它们来自同一个源目录，每次请求都只会
-// 用到其中一份。
+// 装配脚本曾经把 frontend/dist/standalone/admin 复制到归档根的 admin/（/admin 的字面路径），
+// 同时把 standalone/admin/ 那一份原样留在归档里（那是「/standalone/admin/...」的字面路径）。
+// 两棵子树来自同一个源目录、逐字节相同：283 个文件、8.94 MiB，在二进制的内嵌载荷里存了两遍，
+// 压缩后占 1.77 MiB（当时载荷的 31.7%），在每份磁盘缓存里又占 8.94 MiB。
 //
-// 去重本身是安全的，危险的是它的失效方式：如果将来两边真的分叉，而服务端仍按「只有一份」的
-// 假设回答，被删掉的那份才是新的，客户端拿到的却是旧的 —— 没有任何日志。所以实现只在**逐字节
-// 相同**时删，而下面第一条用例把「删掉的正好是相同的那些」和「不同的那些还在」同时钉住。
+// 现在只有 admin/ 一份，`/themes/default/dist/standalone/admin/...` 由 standaloneAdminAlias
+// 映射过去。两条用例分工：第一条钉住「归档里确实只有一份」，第二条钉住「那条 URL 仍然返回同一
+// 份字节」—— 只做第一条会让那条 URL 变成 404，只做第二条会让副本悄悄回来。
+//
+// dedupeAdminCopies 仍然保留，但它现在只对**手工打的旧归档**生效（那种归档里两份还在，
+// 内存里没必要留第二份）。它只在逐字节相同时删，所以真分叉时失效方式是「没有优化」。
 
-// TestTheEmbeddedArchiveStoresTheAdminOnlyOnce 检查真实归档：解压后的原始条目与去重后的结果
-// 之间，差值必须正好是那些逐字节相同的副本。
+// TestTheEmbeddedArchiveStoresTheAdminOnlyOnce 检查真实归档：装配脚本不该再放第二份进去，
+// 也就是解压后的原始条目里 standalone/admin/ 一个都不该有。
 func TestTheEmbeddedArchiveStoresTheAdminOnlyOnce(t *testing.T) {
 	raw, err := decodeEmbeddedDistEntries(embeddedDistArchive)
 	if err != nil {
@@ -50,6 +55,11 @@ func TestTheEmbeddedArchiveStoresTheAdminOnlyOnce(t *testing.T) {
 	t.Logf("the archive carries %d byte-identical admin copies (%d bytes); the loaded archive holds %d entries instead of %d",
 		duplicates, duplicateBytes, len(files), len(raw))
 
+	if duplicates != 0 {
+		t.Errorf("the archive still carries %d byte-identical admin copies (%d bytes, 1.77 MiB of the "+
+			"compressed payload): script/embed-theme.mjs must not stage standalone/admin/ at all",
+			duplicates, duplicateBytes)
+	}
 	if got, want := len(raw)-len(files), duplicates; got != want {
 		t.Errorf("dedupe removed %d entries, want exactly the %d byte-identical copies", got, want)
 	}
@@ -132,22 +142,22 @@ func TestDedupeAdminCopiesOnlyDropsIdenticalCopies(t *testing.T) {
 	}
 }
 
-// TestTheStandaloneAdminPathFallsBackToTheSharedCopy 检查去重的另一半：URL 上的
-// /standalone/admin/... 仍然可达，且与 /admin/... 返回同一份字节。
+// TestTheStandaloneAdminPathServesTheSharedCopy 检查另一半：/standalone/admin/... 这条 URL
+// 在归档只存一份之后仍然可达，且返回与 /admin/... 相同的字节。
 //
-// 这一条必须走真实路由：去重删掉的是内存里的键，而 openAsset 的回退是让那条 URL 还能工作的
-// 唯一原因 —— 只测 map 会得到「条目确实少了」却漏掉「少掉的那条 URL 变成了 404」。
-func TestTheStandaloneAdminPathFallsBackToTheSharedCopy(t *testing.T) {
+// 必须走真实路由：归档里少了那些键，让这条 URL 还能工作的唯一原因是 openAsset 的别名回退；
+// 只测 map 会得到「条目确实少了」却漏掉「那条 URL 变成了 404」。
+func TestTheStandaloneAdminPathServesTheSharedCopy(t *testing.T) {
 	router := newRouter(t)
 
 	files := mustEmbeddedDistFiles(t)
-	// 未去重的视图：用来确认选中的这个文件**本来**有 standalone/admin/ 这一份
-	// （也就是这条用例真的在验证回退，而不是验证一个恰好存在的键）。
 	raw, err := decodeEmbeddedDistEntries(embeddedDistArchive)
 	if err != nil {
 		t.Fatalf("the embedded archive does not decode: %v", err)
 	}
 
+	// 挑一个真实存在的 admin 资源，并先确认归档里**没有**它的 standalone 副本 ——
+	// 否则这条用例会退化成「测一个恰好存在的键」，删掉副本后仍然通过却什么也没验证。
 	names := make([]string, 0, 64)
 	for name := range files {
 		if strings.HasPrefix(name, AdminDistDir+"/assets/") && strings.HasSuffix(name, ".js") {
@@ -155,35 +165,27 @@ func TestTheStandaloneAdminPathFallsBackToTheSharedCopy(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	var relative string
-	for _, name := range names {
-		candidate := strings.TrimPrefix(name, AdminDistDir+"/")
-		if _, stillSeparate := files[standaloneAdminPrefix+candidate]; stillSeparate {
-			continue // 没被去重（内容不同或没有副本），不是这条用例要的样本
-		}
-		if _, inRawArchive := raw[standaloneAdminPrefix+candidate]; !inRawArchive {
-			continue // 归档本来就没有 standalone/admin/ 这一份
-		}
-		relative = candidate
-		break
+	if len(names) == 0 {
+		t.Fatal("the archive has no admin assets, so there is nothing to alias")
 	}
-	if relative == "" {
-		t.Fatal("no admin asset was deduped, so the fallback lookup cannot be exercised: " +
-			"either the archive changed shape or dedupeAdminCopies stopped running")
+	relative := strings.TrimPrefix(names[0], AdminDistDir+"/")
+	if _, present := raw[standaloneAdminPrefix+relative]; present {
+		t.Fatalf("the archive still stores %q separately; the payload regression is back",
+			standaloneAdminPrefix+relative)
 	}
 
 	standalone := get(t, router, "/"+standaloneAdminPrefix+relative)
 	canonical := get(t, router, "/"+AdminDistDir+"/"+relative)
 
 	if standalone.Code != http.StatusOK {
-		t.Fatalf("GET /%s = %d, want 200: deduping the copy must not turn the URL into a 404",
+		t.Fatalf("GET /%s = %d, want 200: dropping the duplicate copy must not turn the URL into a 404",
 			standaloneAdminPrefix+relative, standalone.Code)
 	}
 	if canonical.Code != http.StatusOK {
 		t.Fatalf("GET /%s = %d, want 200", AdminDistDir+"/"+relative, canonical.Code)
 	}
 	if !bytes.Equal(standalone.Body.Bytes(), canonical.Body.Bytes()) {
-		t.Fatalf("/standalone/admin/ and /admin/ serve different bytes for %q (%d vs %d): the fallback is not reading the shared copy",
+		t.Fatalf("/standalone/admin/ and /admin/ serve different bytes for %q (%d vs %d): the alias is not reading the shared copy",
 			relative, standalone.Body.Len(), canonical.Body.Len())
 	}
 	if want := files[AdminDistDir+"/"+relative]; !bytes.Equal(standalone.Body.Bytes(), want) {
@@ -191,13 +193,47 @@ func TestTheStandaloneAdminPathFallsBackToTheSharedCopy(t *testing.T) {
 			standaloneAdminPrefix+relative, standalone.Body.Len(), len(want))
 	}
 	if got := standalone.Header().Get("Content-Type"); got == "" || strings.Contains(strings.ToLower(got), "html") {
-		t.Errorf("GET /%s got Content-Type %q: the fallback must still serve the asset as itself, not as a document",
+		t.Errorf("GET /%s got Content-Type %q: the alias must still serve the asset as itself, not as a document",
 			standaloneAdminPrefix+relative, got)
 	}
 
-	// 回退只对真正存在的文件生效：同一个前缀下不存在的路径仍然是 404，而不是退回一份文档。
+	// 只对真正存在的文件生效：同一个前缀下不存在的路径仍然是 404，而不是退回一份文档。
 	missing := get(t, router, "/"+standaloneAdminPrefix+"assets/does-not-exist-0badc0de.js")
 	if missing.Code != http.StatusNotFound {
 		t.Errorf("GET a missing /standalone/admin/ asset = %d, want 404", missing.Code)
+	}
+}
+
+// TestTheStandaloneAdminAliasWorksThroughTheDiskCache 检查别名在**磁盘缓存**那条路径上也成立。
+//
+// 这是这次改动最容易漏的一半：缓存物化之后，lookupDefaultThemeCachedAsset 的未命中被当作
+// 「归档里确实没有」（第三个返回值 true），调用方不会再去内存副本里找。所以删掉归档副本而
+// 只在内存侧做别名，会让这条 URL 在生产默认路径上 404，而所有不启用缓存的测试仍然通过。
+func TestTheStandaloneAdminAliasWorksThroughTheDiskCache(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cacheDir := enableThemeCacheForTest(t)
+	router := newRouter(t)
+
+	// 第一次请求物化缓存；之后 standalone 那条必须从缓存里的 admin/ 取。
+	canonical := get(t, router, "/"+AdminDistDir+"/index.html")
+	if canonical.Code != http.StatusOK {
+		t.Fatalf("GET /%s = %d, want 200", AdminDistDir+"/index.html", canonical.Code)
+	}
+	if _, err := os.Stat(cacheDir); err != nil {
+		t.Fatalf("the disk cache was not materialised at %s: %v", cacheDir, err)
+	}
+	if _, err := os.Stat(filepath.Join(cacheDir, "standalone", "admin")); err == nil {
+		t.Fatalf("the cache still contains standalone/admin/: the archive it was materialised from still has the duplicate")
+	}
+
+	standalone := get(t, router, "/"+standaloneAdminPrefix+"index.html")
+	if standalone.Code != http.StatusOK {
+		t.Fatalf("GET /%s through the disk cache = %d, want 200: the cache reports a definitive miss "+
+			"for a path it does not hold, so the alias has to be tried before that answer",
+			standaloneAdminPrefix+"index.html", standalone.Code)
+	}
+	if !bytes.Equal(standalone.Body.Bytes(), canonical.Body.Bytes()) {
+		t.Fatalf("the disk cache served %d bytes for /%s and %d for /%s; they are the same document",
+			standalone.Body.Len(), standaloneAdminPrefix+"index.html", canonical.Body.Len(), AdminDistDir+"/index.html")
 	}
 }

@@ -87,6 +87,14 @@ async function verifyStage(files) {
   check(present.has("admin/index.html"), "the admin is not in the archive at admin/index.html: /admin would render nothing");
   check(files.some((name) => name.startsWith("admin/assets/")), "the admin document is in the archive but its assets are not");
 
+  // The admin bundle is stored once. If this ever fails, the payload silently grows by
+  // 1.77 MiB, which is exactly the kind of regression no page-level test would notice.
+  check(
+    !files.some((name) => name.startsWith("standalone/admin/")),
+    "the archive stores a second copy of the admin bundle under standalone/admin/; " +
+      "it is byte-identical to admin/ and the server rewrites that prefix",
+  );
+
   // Every standalone page the panel ships must be reachable beside the rest.
   const standaloneDir = path.join(panelDist, "standalone");
   for (const page of await readdir(standaloneDir).catch(() => [])) {
@@ -132,6 +140,14 @@ async function build() {
   await mkdir(stage, { recursive: true });
   await cp(panelDist, stage, { recursive: true });
   await cp(adminSource, path.join(stage, "admin"), { recursive: true });
+  // The panel build leaves a second, byte-identical copy of the admin bundle at
+  // standalone/admin: the archive wants it at the root (that is the literal /admin path),
+  // and `frontend/dist/standalone/admin` is what the standalone `/admin` entry is built
+  // from. It used to be packed into the archive twice — 8.9 MiB raw, 1.77 MiB of the
+  // compressed payload, and another 8.9 MiB in every materialised disk cache. The URL
+  // `/themes/default/dist/standalone/admin/...` still works: the server maps it onto
+  // `admin/...` (standaloneAdminAlias in web/public/embedded.go), which is the same bytes.
+  await rm(path.join(stage, "standalone", "admin"), { recursive: true, force: true });
 
   // The manifest describes a *theme*, whose asset paths are relative to its own `dist/`. The
   // embedded archive has no `dist/`, so `preview` has to be rewritten to the path it will actually

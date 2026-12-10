@@ -48,12 +48,12 @@ func embeddedDistFiles() map[string][]byte {
 	return defaultDistFiles
 }
 
-// standaloneAdminPrefix 是归档里面板后台界面的**第二份**副本。
+// standaloneAdminPrefix 是面板后台界面的第二个 URL 前缀。
 //
 // 装配脚本 script/embed-theme.mjs 把 frontend/dist/standalone/admin 复制到归档根的 admin/
-// （那是 /admin 的字面路径），而 standalone/admin/ 下那一份原样留在归档里（那是
-// /standalone/admin/... 的字面路径）。两棵子树来自同一个源目录，因此逐字节相同 ——
-// 实测 248 个文件、8.26 MiB，在内存里存了两遍。
+// （那是 /admin 的字面路径）。历史上 standalone/admin/ 下还留着第二份，两棵子树逐字节相同，
+// 在归档里——也就是二进制的内嵌载荷与磁盘缓存里——各占 8.9 MiB。现在归档只存 admin/ 一份，
+// /themes/default/dist/standalone/admin/... 由 standaloneAdminAlias 归一到那一条。
 const standaloneAdminPrefix = "standalone/" + AdminDistDir + "/"
 
 func loadEmbeddedDist() (map[string][]byte, error) {
@@ -95,6 +95,18 @@ func dedupeAdminCopies(files map[string][]byte) {
 		}
 		delete(files, name)
 	}
+}
+
+// standaloneAdminAlias 把归档里不再单独存放的 standalone/admin/... 映射到 admin/...。
+//
+// 只在**原路径确实不存在**时由调用方使用：如果某次构建真的让两份分叉（手工打的归档、
+// 更旧的装配脚本），原路径还在，走的仍是它自己那一份。
+func standaloneAdminAlias(name string) (string, bool) {
+	relative, ok := strings.CutPrefix(name, standaloneAdminPrefix)
+	if !ok || relative == "" {
+		return "", false
+	}
+	return AdminDistDir + "/" + relative, true
 }
 
 // embeddedDistContent 按归档内路径取内容，未命中且路径在 standalone/admin/ 下时回退到

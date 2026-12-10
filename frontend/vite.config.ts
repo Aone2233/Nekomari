@@ -227,12 +227,22 @@ export default defineConfig(({ mode }) => {
           ],
         },
       }),
-      visualizer({
-        open: false,
-        filename: "bundle-analysis.html",
-        gzipSize: true,
-        brotliSize: true,
-      }),
+      // Off by default, on with VISUALIZE=1. Measured on the same tree: the plugin
+      // costs 9.7 s of every `vite build` (34.1 s against 24.4 s) and writes a 2.19 MB
+      // report that nothing reads — .gitignore ignores it and no workflow or script
+      // refers to it. `npm run build` runs seven Vite builds, so the frame it dumps
+      // appears in no CI output either; the payload numbers CI enforces come from
+      // script/asset-budget.mjs and script/js-request-budget.spec.py.
+      ...(process.env.VISUALIZE
+        ? [
+            visualizer({
+              open: false,
+              filename: "bundle-analysis.html",
+              gzipSize: true,
+              brotliSize: true,
+            }),
+          ]
+        : []),
     ],
     define: {
       __BUILD_TIME__: JSON.stringify(buildTime),
