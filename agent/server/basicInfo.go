@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Aone2233/nekomari/agent/dnsresolver"
@@ -35,11 +36,52 @@ func UpdateBasicInfo() {
 		log.Println("Basic info uploaded successfully")
 	}
 }
+
+// Identity that cannot change while the process lives. Each of these used to
+// spawn a process on every basic-info upload: lspci (19.9 ms),
+// systemd-detect-virt (4.25 ms) and uname -r (0.83 ms), measured. Memoising
+// them is what makes a steady-state Agent spawn nothing at all.
+var (
+	basicInfoGpuName     = monitoring.GpuName
+	basicInfoVirtualized = monitoring.Virtualized
+	basicInfoKernel      = monitoring.KernelVersion
+	basicInfoOS          = monitoring.OSName
+)
+
+type basicIdentity struct {
+	os             string
+	kernel         string
+	gpuName        string
+	virtualization string
+}
+
+type basicIdentityState struct {
+	once  sync.Once
+	value basicIdentity
+}
+
+var basicIdentityCache basicIdentityState
+
+func basicIdentityOf() basicIdentity {
+	basicIdentityCache.once.Do(func() {
+		basicIdentityCache.value = basicIdentity{
+			os:             basicInfoOS(),
+			kernel:         basicInfoKernel(),
+			gpuName:        basicInfoGpuName(),
+			virtualization: basicInfoVirtualized(),
+		}
+	})
+	return basicIdentityCache.value
+}
+
+func resetBasicIdentityCacheForTest() { basicIdentityCache = basicIdentityState{} }
+
 func uploadBasicInfo() error {
 	cpu := monitoring.CpuStaticInfo()
 
-	osname := monitoring.OSName()
-	kernelVersion := monitoring.KernelVersion()
+	identity := basicIdentityOf()
+	osname := identity.os
+	kernelVersion := identity.kernel
 	ipv4, ipv6, _ := monitoring.GetIPAddress()
 
 	data := map[string]interface{}{
@@ -54,8 +96,8 @@ func uploadBasicInfo() error {
 		"mem_total":          monitoring.Ram().Total,
 		"swap_total":         monitoring.Swap().Total,
 		"disk_total":         monitoring.Disk().Total,
-		"gpu_name":           monitoring.GpuName(),
-		"virtualization":     monitoring.Virtualized(),
+		"gpu_name":           identity.gpuName,
+		"virtualization":     identity.virtualization,
 		"version":            update.CurrentVersion,
 		// What this host can do about ICMP, so the panel can tell "this node
 		// cannot probe" apart from "the target did not answer" (roadmap E2). The

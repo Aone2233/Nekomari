@@ -8,6 +8,24 @@ Nekomari's own.
 
 ## [Unreleased]
 
+### A GPU host stops spawning nvidia-smi per report (agent-probe audit, G2)
+
+- **The GPU poller is rate limited to one attempt per 30 s.** With
+  `--enable-gpu`, every report spawned `nvidia-smi -q -x` (and, when that
+  failed, spawned it again through the model-name fallback): 17,280 runs a day
+  at the fleet's 5 s interval, for a number that is useful at 30 s. The last
+  outcome — including a failure — is now served in between, so a broken
+  nvidia-smi cannot spawn on every report either, and the failure path no longer
+  doubles the rate. Verified: unit tests count the polls under a frozen clock
+  (one per interval across six reports, one across a failing interval, host and
+  info caches independent) and one test asserts `GenerateReport` itself cannot
+  reach the poller more than once per interval.
+- **The basic-info identity is memoised per process.** `lspci` (19.9 ms),
+  `systemd-detect-virt` (4.25 ms) and `uname -r` (0.83 ms) ran on every
+  basic-info upload, every 5 minutes, forever. They now run once; with the G1
+  caches a steady-state Agent spawns no process at all. Verified by a test that
+  replaces the four sources and asserts each is consulted exactly once.
+
 ### One report no longer re-reads what cannot change (agent-probe audit, G1)
 
 - **The immutable parts of `/proc` are read once, not per report.** `Cpu()`

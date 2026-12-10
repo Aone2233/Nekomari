@@ -226,11 +226,11 @@ func GenerateReport() []byte {
 	if flags.EnableGPU {
 		mark("gpu", false)
 		// 详细GPU监控模式
-		gpuInfo, err := unit.GetDetailedGPUInfo()
+		gpuInfo, err := cachedDetailedGPUInfo()
 		if err != nil {
 			message += fmt.Sprintf("failed to get detailed GPU info: %v\n", err)
 			// 降级到基础GPU信息
-			gpuNames, nameErr := unit.GetDetailedGPUHost()
+			gpuNames, nameErr := cachedDetailedGPUHost()
 			if nameErr == nil && len(gpuNames) > 0 {
 				data.GPU = gpuModelsReport{Models: gpuNames}
 			}
