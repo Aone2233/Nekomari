@@ -56,7 +56,7 @@ EXPECTED_REPOSITORY = "Aone2233/Nekomari"
 # The policy, verbatim from docs/RELEASING.md: latest requires a non-prerelease
 # tag AND a verified release run. The `== 'true'` comparison is load-bearing --
 # GitHub treats any non-empty string as true, and the string "false" is not empty.
-OPT_IN_TAGS = tuple(f"v1.8.{patch}" for patch in range(1, 19))
+OPT_IN_TAGS = tuple(f"v1.8.{patch}" for patch in range(1, 20))
 EXPECTED_MINOR_ENABLE = "matrix.package == 'nekomari' && " + " && ".join(f"steps.tag.outputs.tag != '{tag}'" for tag in OPT_IN_TAGS)
 EXPECTED_LATEST_ENABLE = "!contains(steps.tag.outputs.tag, '-') && steps.tag.outputs.release_verified == 'true' && " + EXPECTED_MINOR_ENABLE
 

@@ -8,6 +8,43 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.19] — 2026-12-09 (opt-in panel release)
+
+Two ways a stolen admin session could take the panel over without a second factor,
+and the audit gap that would have left both of them unrecorded.
+
+- **Granting a plugin `allowSystemRPC` needs a TOTP now.** A plugin declaring that
+  capability can call any admin RPC with admin authority, and `server.call` reaches
+  handlers through `rpc.CallWithContext`, which never consulted the sensitive-method
+  registry — `rpc.IsSensitive` is read in exactly one place, the HTTP transport. So
+  a plugin could run `admin:dbExec` and `admin:exec` without a code, and enabling it
+  needed none either: `admin:setPluginEnabled` was not on the sensitive list, the
+  plugin route carried no `RequireSensitive2FA`, and the page never asked. Two
+  requests, session cookie only. The panel now asks for the code before the switch
+  moves; the permission dialog reuses the field, prefilled, because a TOTP window can
+  expire while someone reads the permission list. Accounts without 2FA are unaffected.
+- **Restoring a backup needs a TOTP now.** `POST /api/admin/upload/init` with
+  `purpose=backup` stages an archive that replaces users, sessions, keys and settings
+  and restarts into it — strictly more than `dbExec`, which already needed a code.
+  With `download/backup` open to the same session, the takeover was four requests:
+  download, edit, stage, restart. The gate is on the purpose (checked at `init`, so
+  nothing is staged before a refusal); theme and plugin uploads stay open because a
+  package is inert until enabled.
+- **Privileged actions that wrote nothing now write an audit line**: the backup
+  download (which hands over every password hash, session and Agent token), theme
+  install/import/update/delete/switch, the plugin lifecycle including the permission
+  approval, and notification-channel configuration. Their RPC neighbours and the
+  2FA handlers beside them already did.
+- **The tier audit itself was covering two thirds of the panel.** It resolved twenty
+  of thirty-one menu entries (a segment regex over the router missed nested subtrees,
+  and unresolvable entries were skipped) and classified sixty-one of a hundred and
+  twenty-two methods as `viewer` (registrations through the local `reg` helper were
+  not parsed, and an unknown method fell through to the weakest tier). Resolved as a
+  correction to v1.8.18's subject, not a new decision.
+
+No schema change, no Agent upgrade. GitHub Latest stays `v1.8.2` and no Docker
+moving alias advances.
+
 ## [1.8.18] — 2026-12-09 (opt-in panel release)
 
 Corrects a tier decision from v1.8.17. **No security impact** either way — the
