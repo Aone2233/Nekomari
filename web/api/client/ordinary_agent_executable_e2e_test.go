@@ -89,6 +89,16 @@ func TestOrdinaryAgentExecutableICMPMultiControl(t *testing.T) {
 	ordinaryAgentExecutableFixture(t, "icmp-multi-control")
 }
 
+// G7 end-to-end: a real Agent executable, the real scheduler and the real
+// metric store. The task opts into HEAD, so the target must see HEAD only and
+// still produce reachability and TTFB.
+func TestOrdinaryAgentExecutableHTTPProbeMethodHead(t *testing.T) {
+	if os.Getenv("NEKOMARI_ORDINARY_HEAD_E2E") != "1" {
+		t.Skip("requires Linux network namespace privileges")
+	}
+	ordinaryAgentExecutableFixture(t, "head")
+}
+
 func ordinaryAgentExecutableFixture(t *testing.T, scenario string) {
 	t.Helper()
 	const marker = "NEKOMARI_ORDINARY_EXEC_CHILD"
@@ -109,6 +119,8 @@ func ordinaryAgentExecutableFixture(t *testing.T, scenario string) {
 		runPattern = "^TestOrdinaryAgentExecutableICMPMultiPermissionUnknown$"
 	} else if scenario == "icmp-multi-control" {
 		runPattern = "^TestOrdinaryAgentExecutableICMPMultiControl$"
+	} else if scenario == "head" {
+		runPattern = "^TestOrdinaryAgentExecutableHTTPProbeMethodHead$"
 	}
 	if os.Getenv(marker) != "1" {
 		_, source, _, ok := runtime.Caller(0)
@@ -305,6 +317,22 @@ func ordinaryAgentExecutableFixture(t *testing.T, scenario string) {
 		defer target.Close()
 		task = models.PingTask{Name: "redirect DNS deadline fixture", Type: "http", Target: target.URL, Interval: 2, Clients: models.StringArray{id}, HTTPMode: "status_aware", ProbeTimeoutMS: 300}
 	}
+	var headProbes, getProbes atomic.Int32
+	if scenario == "head" {
+		headTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodHead {
+				headProbes.Add(1)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			getProbes.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(make([]byte, 64*1024))
+		}))
+		defer headTarget.Close()
+		task = models.PingTask{Name: "HEAD probe fixture", Type: "http", Target: headTarget.URL,
+			Interval: 2, Clients: models.StringArray{id}, HTTPMode: "status_aware", HTTPProbeMethod: "head"}
+	}
 	if err := db.Create(&task).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +405,27 @@ func ordinaryAgentExecutableFixture(t *testing.T, scenario string) {
 		}
 		if points := query(metricstore.MetricHTTPTCP); len(points) == 0 {
 			t.Fatal("completed TCP attempt missing")
+		}
+		return
+	}
+	if scenario == "head" {
+		for len(query(metricstore.MetricHTTPReachable)) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("HEAD probe result not received")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if points := query(metricstore.MetricHTTPReachable); len(points) == 0 || points[0].Value != 1 {
+			t.Fatalf("HEAD probe reachability: %+v", points)
+		}
+		if points := query(metricstore.MetricHTTPTTFB); len(points) == 0 {
+			t.Fatal("HEAD probe produced no TTFB")
+		}
+		if headProbes.Load() == 0 {
+			t.Fatal("target received no HEAD request")
+		}
+		if getProbes.Load() != 0 {
+			t.Fatalf("HEAD-capable target received %d GET requests", getProbes.Load())
 		}
 		return
 	}

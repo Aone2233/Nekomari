@@ -37,6 +37,24 @@ needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
+**Agent probe payload (2026-12-10, open):** `http_probe_method` (HEAD/Range) and
+`--dns-cache-ttl` are implemented on `feat/probe-lean-g7-g10`, additive and off
+by default, with unit, RPC round-trip and real-Agent end-to-end tests; no panel
+or Agent in the fleet runs them and nothing was deployed. Still open from the
+same audit (evidence: `.runtest/lean-2026-12-10/REPORT.md`): **G8** — a newly
+created task defaults to three probe attempts, which triples the bytes a target
+writes, and that default is a policy decision rather than a bug; **G9** — the
+panel dispatches one probe per task rather than per target, so two tasks
+pointing at one target probe it twice from the same node (14× in a 14-task
+fixture), and there is no dispatch jitter. **Not persisted:** the Agent reports
+the verb it used and any GET fallback on the wire, but the metric store has no
+column for them, so the panel cannot yet show that a HEAD task fell back. During
+a mixed deploy an older panel editing a task clears `http_probe_method`, exactly
+as it already clears `http_mode`; do not edit a HEAD task from an older panel.
+Before any rollout, repeat the measurement on a real task mix — the fixture is
+loopback, so its byte counts are not a WAN figure — and note that G2's
+nvidia-smi cost still needs a host with a card.
+
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
 do not reinsert missing history from old snapshots. Before further upgrades,
