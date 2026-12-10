@@ -64,7 +64,6 @@ export default function AboutPage() {
       "@radix-ui/react-slot",
       "@radix-ui/themes",
       "github-markdown-css",
-      "@types/uuid",
       "class-variance-authority",
       "clsx",
       "http-proxy-middleware",
@@ -80,8 +79,10 @@ export default function AboutPage() {
       "tailwind-merge",
       "tailwindcss",
       "@tailwindcss/vite",
+      // Twemoji is not a dependency: it is the source of the flag artwork under
+      // `public/assets/flags` (CC-BY-4.0), which ships with the panel and must stay
+      // attributed even though the npm package is not installed.
       "twemoji",
-      "uuid",
       "vaul",
       "@xterm/xterm",
       "@xterm/addon-fit",
