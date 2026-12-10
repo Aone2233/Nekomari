@@ -8,6 +8,27 @@ Nekomari's own.
 
 ## [Unreleased]
 
+### One report no longer re-reads what cannot change (agent-probe audit, G1)
+
+- **The immutable parts of `/proc` are read once, not per report.** `Cpu()`
+  rebuilt the static CPU identity on every cycle (gopsutil re-parses
+  `/proc/cpuinfo` and `/sys/devices/system/cpu`: 236 us, 109 KB and 721
+  allocations per 5 s report), `/proc/meminfo` was parsed three times for RAM,
+  swap and the detail fields, the boot id was re-read and re-hashed every cycle,
+  and the mount table was re-parsed for every `Disk()` call (92 us, against
+  1.5 us for the two statfs that follow). The static identity and the boot id
+  are now cached per process, the memoised meminfo serves RAM + swap + details
+  from one parse, and the mount table is reused while `/proc/mounts` and
+  `/proc/self/mountinfo` keep the same identity. Measured on the same 4 vCPU
+  host, one report went from **728,628 ns / 242,954 B / 2,078 allocations** to
+  **233,838 ns / 77,616 B / 824 allocations** (medians of three runs). Nothing
+  on the wire changes; every `Ram()`/`Swap()`/`MemoryDetails()` value is
+  byte-identical, which a test asserts against the fake `/proc`.
+  Verified: unit tests count each read (CPU identity, boot id per proc root,
+  meminfo once per report, mount table reuse and invalidation), an
+  allocation-budget test keeps one report under 1,000 allocations so a single
+  lost cache fails CI, and `go test ./...` passes in the agent module.
+
 ## [1.8.20] — 2026-12-10 (opt-in panel release)
 
 Smaller, with no behaviour change for anyone using the panel. Measured on

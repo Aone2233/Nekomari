@@ -47,7 +47,14 @@ func (info *ProcMemInfo) hasFields(keys ...string) bool {
 }
 
 // readProcMeminfo reads /proc/meminfo and returns a filled ProcMemInfo struct
+// meminfoReadHook is nil in production; tests use it to prove one read per
+// report.
+var meminfoReadHook func()
+
 func ReadProcMeminfo() (*ProcMemInfo, error) {
+	if meminfoReadHook != nil {
+		meminfoReadHook()
+	}
 	file, err := os.Open(procRoot() + "/meminfo")
 	if err != nil {
 		return nil, err
@@ -143,7 +150,16 @@ func memHtopLikeFrom(info *ProcMemInfo) RamInfo {
 // A field absent from procfs is nil, never zero.
 func MemoryDetails() (available, cached, buffers, zswap *int64) {
 	info, err := ReadProcMeminfo()
-	if err != nil || info == nil {
+	if err != nil {
+		return nil, nil, nil, nil
+	}
+	return memoryDetailsFrom(info)
+}
+
+// memoryDetailsFrom is the pure part of MemoryDetails so MemorySnapshot can
+// reuse one parse.
+func memoryDetailsFrom(info *ProcMemInfo) (available, cached, buffers, zswap *int64) {
+	if info == nil {
 		return nil, nil, nil, nil
 	}
 	if info.hasFields("MemAvailable") {
@@ -229,42 +245,88 @@ func CallFree() RamInfo {
 	return raminfo
 }
 
+// MemorySnapshot is the per-report read of everything that lives in
+// /proc/meminfo: RAM, swap and the additive detail fields. GenerateReport used
+// to call Ram(), MemoryDetails() and Swap() in a row, and each parsed the same
+// file again (measured ~57 us and ~36 KB of allocations per 5 s cycle). They
+// describe one snapshot of one file, so one parse is enough.
+type MemoryState struct {
+	Ram       RamInfo
+	Swap      RamInfo
+	Available *int64
+	Cached    *int64
+	Buffers   *int64
+	Zswap     *int64
+}
+
+// MemorySnapshot reads /proc/meminfo once and returns every field the report
+// needs from it.
+func MemorySnapshot() MemoryState {
+	info, err := ReadProcMeminfo()
+	if err != nil {
+		info = nil
+	}
+	snap := MemoryState{Ram: ramFromMeminfo(info), Swap: swapFromMeminfo(info)}
+	snap.Available, snap.Cached, snap.Buffers, snap.Zswap = memoryDetailsFrom(info)
+	return snap
+}
+
 func Ram() RamInfo {
 	// Use global config
 	if pkg_flags.GlobalConfig.MemoryIncludeCache {
-		v, err := mem.VirtualMemory()
-		if err != nil || v.Total == 0 || v.Free > v.Total {
-			return RamInfo{}
-		}
-		return RamInfo{
-			Total: v.Total,
-			Used:  v.Total - v.Free,
-			Mode:  "includeCache",
-			Valid: true,
-		}
+		return ramIncludeCache()
 	}
+	info, err := ReadProcMeminfo()
+	if err != nil {
+		info = nil
+	}
+	return ramFromMeminfo(info)
+}
 
+func ramIncludeCache() RamInfo {
+	v, err := mem.VirtualMemory()
+	if err != nil || v.Total == 0 || v.Free > v.Total {
+		return RamInfo{}
+	}
+	return RamInfo{
+		Total: v.Total,
+		Used:  v.Total - v.Free,
+		Mode:  "includeCache",
+		Valid: true,
+	}
+}
+
+// ramFromMeminfo keeps every mode Ram() had, but takes the already parsed
+// meminfo so a caller holding a snapshot does not read it again.
+func ramFromMeminfo(info *ProcMemInfo) RamInfo {
+	if pkg_flags.GlobalConfig.MemoryIncludeCache {
+		return ramIncludeCache()
+	}
 	if pkg_flags.GlobalConfig.MemoryReportRawUsed {
-		return GetMemHtopLike()
+		return memHtopLikeFrom(info)
 	}
-
 	if runtime.GOOS == "linux" {
-		h := GetMemHtopLike()
-		if h.Valid {
+		if h := memHtopLikeFrom(info); h.Valid {
 			return h
 		}
 	}
-
 	// Default fallback
 	return GetMemGopsutil()
 }
 
 func Swap() RamInfo {
+	info, err := ReadProcMeminfo()
+	if err != nil {
+		info = nil
+	}
+	return swapFromMeminfo(info)
+}
+
+func swapFromMeminfo(info *ProcMemInfo) RamInfo {
 	swapinfo := RamInfo{}
 
-	if runtime.GOOS == "linux" {
-		info, err := ReadProcMeminfo()
-		if err == nil && info.hasFields("SwapTotal", "SwapFree", "SwapCached") && info.SwapFree <= info.SwapTotal {
+	if runtime.GOOS == "linux" && info != nil {
+		if info.hasFields("SwapTotal", "SwapFree", "SwapCached") && info.SwapFree <= info.SwapTotal {
 			swapinfo.Total = info.SwapTotal
 			// used = total - free - cached
 			// Check for underflow

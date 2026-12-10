@@ -37,6 +37,18 @@ needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
+**Agent host cost (2026-12-10, open):** G1 of the probe audit is on
+`feat/probe-lean-g1` — one report now reads the immutable parts of `/proc`
+once (static CPU identity, boot id, one meminfo parse, memoised mount table),
+measured at 728,628 -> 233,838 ns and 2,078 -> 824 allocations per report, with
+the wire unchanged. Still open from the same audit (evidence:
+`.runtest/lean-2026-12-10/REPORT.md`): **G3** (`ProcessCount` over `/proc` and
+the mount-table parse at 5,000 processes / 200 mounts), **G5** (report payload
+and compression), **G2** (nvidia-smi per report on a GPU host — needs a host
+with a card), **G4** (memory ceiling for 1 GB nodes), and **G9** on the panel
+(one probe per target instead of per task, plus dispatch jitter), which is the
+only remaining step that touches dispatch admission semantics.
+
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
 do not reinsert missing history from old snapshots. Before further upgrades,
