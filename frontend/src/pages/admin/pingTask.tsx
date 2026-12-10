@@ -96,7 +96,7 @@ export const AddButton: React.FC<{ pinnedFamilyAvailable?: boolean }> = ({ pinne
       clients: selected,
       interval: parseInt(e.currentTarget.interval.value, 10),
       ...(targetFamily === "legacy" ? {
-        probe_attempts: 3,
+        probe_attempts: 1,
         probe_spacing_ms: 200,
         http_mode: "legacy",
         http_probe_method: "",

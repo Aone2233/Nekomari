@@ -27,6 +27,12 @@ the two protocol copies stay in step through `protocol/v2/contract_test.go`.
   request, and therefore what the target writes, changes. The Agent reports the
   verb it used and whether it fell back (`method`, `fallback`) on the wire; the
   metric store has no column for them yet.
+- **A new task defaults to one probe attempt, not three.** v1.8.1 made 3 the
+  default for a loss ratio, which triples what every new task costs its target.
+  The three-attempt paths, the loss ratio and RFC3550 jitter are unchanged and
+  still opt-in through the same field; the panel now states that 2+ attempts
+  makes the target write its response that many times per cycle. Existing rows
+  keep their stored value, so this changes only tasks created from now on.
 - **`--dns-cache-ttl` on the Agent, seconds, 0 disables.** Every probe attempt
   resolved the target again, and one lookup is two upstream queries (A + AAAA):
   5 names × 60 probes issued **600 queries** uncached and **10** with a 60 s TTL.

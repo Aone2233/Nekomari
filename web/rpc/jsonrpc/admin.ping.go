@@ -95,11 +95,16 @@ func adminAddPingTask(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.J
 	return adminAddPingTaskWith(ctx, req, tasks.AddPingTaskPinned)
 }
 
-// pingTaskOptions validates the additive v1.8 probe fields. Omitted attempts
-// default to 3 for a newly created task; existing tasks keep their stored value
-// because edits never call this helper with nil fields.
+// pingTaskOptions validates the additive v1.8 probe fields. An omitted attempts
+// value means a single probe, the shape every pre-v1.8 task already has.
+//
+// New tasks used to default to 3 attempts for a loss ratio. Measured on a real
+// target, that triples what a probe costs the target (3 x 102,539 B per cycle on
+// a 100 KiB page at 30 s), so extra attempts are opt-in and the panel states the
+// cost next to the field. Existing tasks keep their stored value: edits never
+// call this helper with nil fields.
 func pingTaskOptions(attempts, spacing, timeout *int, httpMode, expectedStatus, probeMethod, ipPreference string) (tasks.PingTaskOptions, error) {
-	opts := tasks.PingTaskOptions{ProbeAttempts: 3, ProbeSpacingMS: 200}
+	opts := tasks.PingTaskOptions{ProbeAttempts: 1, ProbeSpacingMS: 200}
 	if attempts != nil {
 		opts.ProbeAttempts = *attempts
 	}
