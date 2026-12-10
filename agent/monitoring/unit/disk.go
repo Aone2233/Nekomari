@@ -18,6 +18,8 @@ import (
 var (
 	// diskPartitionsFn is a seam; tests replace it to count reads.
 	diskPartitionsFn = disk.Partitions
+	// diskUsageFn is a seam; the 200-mount scale test counts the statfs calls.
+	diskUsageFn = disk.Usage
 	// mountTableStampFn is a seam returning a cheap identity for the mount table.
 	mountTableStampFn = func() string {
 		var b strings.Builder
@@ -102,7 +104,7 @@ func Disk() DiskInfo {
 			for _, mountpoint := range includeMounts {
 				mountpoint = strings.TrimSpace(mountpoint)
 				if mountpoint != "" {
-					u, err := disk.Usage(mountpoint)
+					u, err := diskUsageFn(mountpoint)
 					if err != nil {
 						diskinfo.Valid = false
 						continue
@@ -122,7 +124,7 @@ func Disk() DiskInfo {
 
 			for _, part := range usage {
 				if isPhysicalDisk(part) {
-					u, err := disk.Usage(part.Mountpoint)
+					u, err := diskUsageFn(part.Mountpoint)
 					if err != nil {
 						diskinfo.Valid = false
 						continue

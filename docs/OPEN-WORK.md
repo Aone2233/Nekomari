@@ -42,8 +42,10 @@ the panel's own admin shell are verified, the theme's menu is not.
 once (static CPU identity, boot id, one meminfo parse, memoised mount table),
 measured at 728,628 -> 233,838 ns and 2,078 -> 824 allocations per report, with
 the wire unchanged. Still open from the same audit (evidence:
-`.runtest/lean-2026-12-10/REPORT.md`): **G3** (`ProcessCount` over `/proc` and
-the mount-table parse at 5,000 processes / 200 mounts), **G5** (report payload
+`.runtest/lean-2026-12-10/REPORT.md`): **G3** (done on `feat/probe-lean-g3`: a pooled
+`getdents` scan counts 5,000 processes at 0.28 ms / 3 allocations instead of
+1.31 ms / 10,019, and the 200-mount statfs/cap/re-parse behaviour is pinned by
+tests), **G5** (report payload
 and compression), **G2** (done on `feat/probe-lean-g2`: one GPU poll per 30 s and a memoised
 basic-info identity — the optional switch from `nvidia-smi -q -x` to
 `--query-gpu` still needs a host with a card to measure), **G4** (memory ceiling
