@@ -2,6 +2,13 @@
 
 ## Cut a release
 
+**v1.8.19 second-factor gates (2026-12-10, 03:10 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.19)
+from `f4d242f5`, 11/11 on both architectures. A plugin declaring `allowSystemRPC` could
+call `admin:dbExec` without a code, and restoring a backup needed none either; both
+grants now require the sensitive-operation factor, and the privileged actions that
+wrote no audit line now write one. Deployed to OC424 the same day:
+[cutover](./DEPLOY-OC424.md#v1819-panel-cutover-2026-12-10-utc) passed 9/9.
+
 **v1.8.18 plugin tier (2026-12-09, 15:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.18)
 from `1d1932f6`, release 11/11 on both architectures. Corrects the v1.8.17 tier
 decision: plugin management is admin in all six methods, matching the menu entry

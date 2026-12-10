@@ -3,6 +3,28 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.19 panel cutover (2026-12-10, UTC)
+
+Two second-factor gates and the audit coverage that was missing beside them. No
+schema change.
+
+Backup with SQLite's `.backup` under `mode=ro`, verified before the switch
+(`quick_check` ok, 22 registrations, `AONE2233|admin`). Only the Compose `image:` line
+changed, pinning
+`ghcr.io/aone2233/nekomari:v1.8.19@sha256:341e7c3a463b7dd0a1584acbff8e608f4dd7a831cc6ebca506ca25e5841dde56`;
+the binary reported `v1.8.19 (hash: f4d242f)` first.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, 0 restarts. Afterwards
+**22 registrations, 0 ERROR** lines.
+
+One process note worth keeping: the tag was pushed before CI on the release commit
+had finished, and the `require green ci on the release commit` job refused to build —
+correctly. Re-running the failed job after CI went green produced the release without
+a second tag. Wait for CI, then tag.
+
+Rollback is `docker-compose.yml.pre-v1.8.19` plus `docker compose up -d`; the
+databases were not replaced.
+
 ## v1.8.18 panel cutover (2026-12-09, UTC)
 
 Tier correction from v1.8.17: plugin management is admin in all six methods. No
