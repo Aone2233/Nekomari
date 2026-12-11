@@ -37,6 +37,31 @@ needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
+**Agent probe payload (2026-12-10, open):** `http_probe_method` (HEAD/Range) and
+`--dns-cache-ttl` are implemented on `feat/probe-lean-g7-g10`, additive and off
+by default, with unit, RPC round-trip and real-Agent end-to-end tests; no panel
+or Agent in the fleet runs them and nothing was deployed. Still open from the
+same audit (evidence: `.runtest/lean-2026-12-10/REPORT.md`): **G8** — a newly
+created task defaults to three probe attempts, which triples the bytes a target
+writes, and that default is a policy decision rather than a bug — **closed on
+`feat/probe-lean-g8`** (new tasks default to one attempt, the panel states what
+3 costs; existing rows keep their stored value); **G9** — the panel dispatches one probe per task rather than per target, so two
+tasks pointing at one target probe it twice from the same node (14× in a
+14-task fixture), and there is no dispatch jitter. `feat/probe-lean-g9`
+prepares the grouping half (`utils/probeGroup.go`: the probe identity includes
+every field that changes what the Agent sends, family-pinned tasks are
+excluded, membership follows the stored client list; 8 tests). It is **not
+wired**: delivery still needs a fan-out ledger so the leader's result also
+writes the followers' records with a TTL of one interval, and that ledger is
+what the canary must validate before the dispatch path changes. **Not persisted:** the Agent reports
+the verb it used and any GET fallback on the wire, but the metric store has no
+column for them, so the panel cannot yet show that a HEAD task fell back. During
+a mixed deploy an older panel editing a task clears `http_probe_method`, exactly
+as it already clears `http_mode`; do not edit a HEAD task from an older panel.
+Before any rollout, repeat the measurement on a real task mix — the fixture is
+loopback, so its byte counts are not a WAN figure — and note that G2's
+nvidia-smi cost still needs a host with a card.
+
 **Agent host cost (2026-12-10, open):** G1 of the probe audit is on
 `feat/probe-lean-g1` — one report now reads the immutable parts of `/proc`
 once (static CPU identity, boot id, one meminfo parse, memoised mount table),
@@ -2260,7 +2285,6 @@ the plugin/`allowSystemRPC` second factor, is now described in
 | D10 | **How much of the remaining frontend polish to do at once** | Three known batches: ~33 unconverted `toLocaleString*` sites (the helper now exists), ~24 re-implementations of the mutation-envelope check, and 8 `dangerouslySetInnerHTML` sites fed by locale strings | Each is mechanical but wide; they are the kind of change that is safe alone and risky mixed with a release |
 | D11 | **Agent privilege and platform footprint** | Non-root agents are still the exception (MAC-WAN); ICMP tasks force root on hosts without `setcap`. Windows/macOS agent footprint and peak memory are unmeasured. Ping precision shipped in v1.6.24, so it is no longer part of this decision | Moving agents between users/init systems is a fleet-wide change; the footprint gaps are measurements, not code |
 | D12 | **Independent-media recovery and legacy retention** | MAC-WAN custody, actual pre/post encrypted recovery, encrypted nightly schedule and v1.7.3 health/heartbeat alerts are delivered. Owner reports offline copy downloaded; actual independent-media restore remains unverified. | No identity on OC424/OVH; same-UID Hermes/root/Docker remain trusted. All old plaintext/manual rollback copies remain; deletion and periodic restore-drill policy still need explicit treatment |
-
 
 ## How to read this
 

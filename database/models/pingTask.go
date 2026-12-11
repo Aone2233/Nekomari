@@ -81,6 +81,10 @@ type PingTask struct {
 	ProbeTimeoutMS      int    `json:"probe_timeout_ms" gorm:"type:int;not null;default:0"`
 	HTTPMode            string `json:"http_mode" gorm:"type:varchar(16);not null;default:''"`
 	HTTPExpectedStatus  string `json:"http_expected_status" gorm:"type:varchar(128);not null;default:''"`
+	// HTTPProbeMethod is the additive G7 opt-in verb: empty/get keeps the legacy
+	// GET, head sends HEAD (GET fallback on 405/501), range sends
+	// "Range: bytes=0-0". Existing rows default to '' and are unchanged.
+	HTTPProbeMethod string `json:"http_probe_method" gorm:"type:varchar(16);not null;default:''"`
 	IPVersionPreference string `json:"ip_version_preference" gorm:"type:varchar(8);not null;default:''"`
 	// PinnedGeneration is an internal incarnation, not a hash of the current
 	// fields: an edit/revert or removal/reassignment must not revive old work.
