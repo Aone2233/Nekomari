@@ -8,6 +8,51 @@ Nekomari's own.
 
 ## [Unreleased]
 
+### Smaller probes, opt-in (agent-probe audit, G7/G10)
+
+Two additive switches. Both are off by default: a task with the new field empty
+and an Agent without the new flag send exactly the bytes they sent before, and
+the two protocol copies stay in step through `protocol/v2/contract_test.go`.
+
+- **`http_probe_method` on a task: `head` or `range`; empty means the legacy
+  GET.** An HTTP probe sent a GET and closed after the headers, but the target
+  still writes the whole body: on a 100 KiB page that is **102,539 B per probe**,
+  i.e. 8.9 GB/month for one target measured by one node at a 30 s interval (a
+  1 MiB page: 73.8 GB/month). HEAD on the same page costs **139 B** (737×).
+  `head` falls back to exactly one legacy GET when the server answers 405/501,
+  so a HEAD-hostile target stays measurable instead of reading as permanent
+  loss; a 404 does not fall back. `range` sends `Range: bytes=0-0` and accepts
+  the 206 reply (the existing 200-399 rule already covered it). TTFB, the
+  reachability/available split and `status_aware` are untouched — only the
+  request, and therefore what the target writes, changes. The Agent reports the
+  verb it used and whether it fell back (`method`, `fallback`) on the wire; the
+  metric store has no column for them yet.
+- **A new task defaults to one probe attempt, not three.** v1.8.1 made 3 the
+  default for a loss ratio, which triples what every new task costs its target.
+  The three-attempt paths, the loss ratio and RFC3550 jitter are unchanged and
+  still opt-in through the same field; the panel now states that 2+ attempts
+  makes the target write its response that many times per cycle. Existing rows
+  keep their stored value, so this changes only tasks created from now on.
+- **`--dns-cache-ttl` on the Agent, seconds, 0 disables.** Every probe attempt
+  resolved the target again, and one lookup is two upstream queries (A + AAAA):
+  5 names × 60 probes issued **600 queries** uncached and **10** with a 60 s TTL.
+  The cache also deduplicates in-flight lookups — 200 concurrent probes
+  otherwise miss together and all 200 reach the resolver (measured) — and never
+  caches a failure, so a transient resolver error cannot become a TTL-long
+  outage. Published Agent builds use `CGO_ENABLED=0`, so they use the Go
+  resolver and never see systemd-resolved's cache; that is why this belongs in
+  the Agent rather than in an operator warning.
+
+Verified: hermetic unit tests for verb selection, the 405/501 fallback, "404 must
+not fall back", Range, and unknown-value degradation; DNS cache TTL,
+single-flight, failure and host-separation cases; an RPC round-trip that
+persists the task field and rejects an unknown verb; the `protocol/v2` contract
+test over both copies; and
+`TestOrdinaryAgentExecutableHTTPProbeMethodHead`, which runs the real Agent
+executable under `unshare --net` against the real scheduler and metric store and
+asserts the target saw HEAD only, with reachability and TTFB.
+`go test ./...` passes on both modules. Nothing is deployed.
+
 ### One report no longer re-reads what cannot change (agent-probe audit, G1)
 
 - **The immutable parts of `/proc` are read once, not per report.** `Cpu()`

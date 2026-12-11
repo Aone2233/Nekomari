@@ -161,7 +161,9 @@ func resolveIPPreference(target, preference string) (string, error) {
 		return target, nil
 	}
 	// 解析域名到 IP
-	addrs, err := dnsresolver.GetCustomResolver().LookupHost(context.Background(), target)
+	// LookupProbeHost is the legacy system resolver unless --dns-cache-ttl
+	// turned the opt-in probe cache on.
+	addrs, err := dnsresolver.LookupProbeHost(context.Background(), target)
 	if err != nil || len(addrs) == 0 {
 		if err == nil {
 			err = errors.New("no addresses")
@@ -410,10 +412,49 @@ func httpProbe(target string, timeout time.Duration, expectedStatus string, stat
 }
 
 func httpProbePreference(target string, timeout time.Duration, expectedStatus string, statusAware bool, preference string) httpProbeOutcome {
-	return httpProbeWithResolver(target, timeout, expectedStatus, statusAware, preference, resolveIPPreference)
+	return httpProbeWithOptions(target, timeout, expectedStatus, statusAware, preference, "", resolveIPPreference)
 }
 
+// httpProbePreferenceWithMethod is the opt-in variant used by the task path.
+func httpProbePreferenceWithMethod(target string, timeout time.Duration, expectedStatus string, statusAware bool, preference, probeMethod string) httpProbeOutcome {
+	return httpProbeWithOptions(target, timeout, expectedStatus, statusAware, preference, probeMethod, resolveIPPreference)
+}
+
+// httpProbeWithResolver keeps the legacy GET probe for existing callers and
+// tests. See httpProbeWithOptions for the opt-in verb.
 func httpProbeWithResolver(target string, timeout time.Duration, expectedStatus string, statusAware bool, preference string, resolve func(string, string) (string, error)) httpProbeOutcome {
+	return httpProbeWithOptions(target, timeout, expectedStatus, statusAware, preference, "", resolve)
+}
+
+// The opt-in HTTP probe verbs. Empty/unknown always means the legacy GET.
+const (
+	httpProbeMethodGet   = "get"
+	httpProbeMethodHead  = "head"
+	httpProbeMethodRange = "range"
+)
+
+// normalizeHTTPProbeMethod maps the additive wire value onto a known verb.
+// Unknown values fall back to GET so an older or newer panel cannot silently
+// change what this agent sends.
+func normalizeHTTPProbeMethod(method string) string {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case httpProbeMethodHead:
+		return httpProbeMethodHead
+	case httpProbeMethodRange:
+		return httpProbeMethodRange
+	default:
+		return httpProbeMethodGet
+	}
+}
+
+// httpProbeWithOptions measures one HTTP probe with the opt-in verb.
+//
+// The verb is additive: empty or unknown keeps the legacy GET, so a task
+// created before this field existed, or a panel that never sets it, produces
+// exactly the old request. "head" sends HEAD and falls back to one GET when the
+// server answers 405/501; "range" sends "Range: bytes=0-0" and accepts the 206
+// reply (the existing 200-399 success rule already does).
+func httpProbeWithOptions(target string, timeout time.Duration, expectedStatus string, statusAware bool, preference, probeMethod string, resolve func(string, string) (string, error)) httpProbeOutcome {
 	if strings.Contains(target, ":") && !strings.Contains(target, "[") {
 		if ip := net.ParseIP(target); ip != nil && ip.To4() == nil {
 			target = "[" + target + "]"
@@ -543,12 +584,35 @@ func httpProbeWithResolver(target string, timeout time.Duration, expectedStatus 
 			return nil
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, target, nil)
-	if err != nil {
-		return httpProbeOutcome{err: err}
+	method := normalizeHTTPProbeMethod(probeMethod)
+	requestMethod, rangeHeader := http.MethodGet, ""
+	switch method {
+	case httpProbeMethodHead:
+		requestMethod = http.MethodHead
+	case httpProbeMethodRange:
+		rangeHeader = "bytes=0-0"
 	}
-	req = req.WithContext(httptrace.WithClientTrace(probeCtx, trace))
-	resp, err := client.Do(req)
+	doRequest := func(verb, rangeHdr string) (*http.Response, error) {
+		req, err := http.NewRequest(verb, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		if rangeHdr != "" {
+			req.Header.Set("Range", rangeHdr)
+		}
+		return client.Do(req.WithContext(httptrace.WithClientTrace(probeCtx, trace)))
+	}
+	resp, err := doRequest(requestMethod, rangeHeader)
+	fellBack := false
+	// A server that rejects HEAD (405/501) still has to stay measurable: send the
+	// legacy GET once and report that the fallback happened. This is the only
+	// case where an opt-in HEAD probe costs more than one request.
+	if err == nil && method == httpProbeMethodHead && resp != nil &&
+		(resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented) {
+		resp.Body.Close()
+		resp, err = doRequest(http.MethodGet, "")
+		fellBack = true
+	}
 	totalUS := time.Since(start).Microseconds()
 	phaseMu.Lock()
 	family := firstFamily
@@ -561,7 +625,7 @@ func httpProbeWithResolver(target string, timeout time.Duration, expectedStatus 
 	phaseMu.Unlock()
 	out := httpProbeOutcome{totalUS: totalUS, family: family, reachable: wasConnected}
 	obs := &v2.HTTPProbeReport{
-		TotalUS: &totalUS, Redirects: &redirects,
+		TotalUS: &totalUS, Redirects: &redirects, Method: method, Fallback: fellBack,
 	}
 	if dnsKnown {
 		obs.DNSUS = &dnsValue
@@ -921,7 +985,7 @@ func runHTTPProbeConfig(conn *ws.SafeConn, p v2.PingParams, target, role string)
 	statusAware := p.HTTPMode == "status_aware"
 	var diagnostic, successful *v2.HTTPProbeReport
 	measure := func() (int64, string, error) {
-		out := httpProbePreference(target, timeout, expected, statusAware, p.IPVersionPreference)
+		out := httpProbePreferenceWithMethod(target, timeout, expected, statusAware, p.IPVersionPreference, p.HTTPProbeMethod)
 		if diagnostic == nil {
 			diagnostic = out.obs
 		}
@@ -932,7 +996,7 @@ func runHTTPProbeConfig(conn *ws.SafeConn, p v2.PingParams, target, role string)
 	}
 
 	if attempts <= 1 {
-		out := httpProbePreference(target, timeout, expected, statusAware, p.IPVersionPreference)
+		out := httpProbePreferenceWithMethod(target, timeout, expected, statusAware, p.IPVersionPreference, p.HTTPProbeMethod)
 		if out.err != nil {
 			log.Printf("http ping task %d target=%s failed: %v", p.TaskID, target, out.err)
 		}

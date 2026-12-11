@@ -67,6 +67,7 @@ type taskData struct {
 	ProbeTimeoutMS      int                `json:"probe_timeout_ms,omitempty"`
 	HTTPMode            string             `json:"http_mode,omitempty"`
 	HTTPExpectedStatus  string             `json:"http_expected_status,omitempty"`
+	HTTPProbeMethod     string             `json:"http_probe_method,omitempty"`
 	IPVersionPreference string             `json:"ip_version_preference,omitempty"`
 }
 
@@ -112,7 +113,7 @@ func encode(task models.PingTask, raw rawClients) (row, error) {
 	}
 	data, err := json.Marshal(taskData{task.Id, task.ConfigUID, task.Weight, task.Name, task.Clients, raw.Raw, raw.StorageType,
 		task.DefaultOn, task.Type, task.Target, task.Reference, task.Interval, task.TargetFamily, task.PinnedGeneration,
-		task.ProbeAttempts, task.ProbeSpacingMS, task.ProbeTimeoutMS, task.HTTPMode, task.HTTPExpectedStatus, task.IPVersionPreference})
+		task.ProbeAttempts, task.ProbeSpacingMS, task.ProbeTimeoutMS, task.HTTPMode, task.HTTPExpectedStatus, task.HTTPProbeMethod, task.IPVersionPreference})
 	if err != nil {
 		return row{}, err
 	}
@@ -128,7 +129,7 @@ func decode(r row) (models.PingTask, rawClients, error) {
 		DefaultOn: data.DefaultOn, Type: data.Type, Target: data.Target, Reference: data.Reference,
 		Interval: data.Interval, TargetFamily: data.Family, PinnedGeneration: data.Generation,
 		ProbeAttempts: data.ProbeAttempts, ProbeSpacingMS: data.ProbeSpacingMS, ProbeTimeoutMS: data.ProbeTimeoutMS,
-		HTTPMode: data.HTTPMode, HTTPExpectedStatus: data.HTTPExpectedStatus, IPVersionPreference: data.IPVersionPreference}
+		HTTPMode: data.HTTPMode, HTTPExpectedStatus: data.HTTPExpectedStatus, HTTPProbeMethod: data.HTTPProbeMethod, IPVersionPreference: data.IPVersionPreference}
 	raw := rawClients{Raw: data.ClientsRaw, StorageType: data.ClientsType}
 	if _, err := encode(task, raw); err != nil {
 		return models.PingTask{}, rawClients{}, ErrConflict
@@ -160,7 +161,7 @@ func checkSchema(tx *gorm.DB) error {
 	wanted := map[string]bool{"id": true, "config_uid": true, "weight": true, "name": true, "clients": true, "all_clients": true,
 		"type": true, "target": true, "reference": true, "interval": true, "target_family": true, "pinned_generation": true,
 		"probe_attempts": true, "probe_spacing_ms": true, "probe_timeout_ms": true,
-		"http_mode": true, "http_expected_status": true, "ip_version_preference": true}
+		"http_mode": true, "http_expected_status": true, "http_probe_method": true, "ip_version_preference": true}
 	if len(columns) != len(wanted) {
 		return ErrConflict
 	}

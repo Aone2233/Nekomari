@@ -174,7 +174,8 @@ it is not a claim that any item below is implemented yet.
 ## 3. Multi-probe loss and jitter
 
 - [ ] `PingTask` additive fields:
-  - `probe_attempts`: 1–10, default 3; legacy tasks 1.
+  - `probe_attempts`: 1–10, default 3; legacy tasks 1. (v1.8.21: new tasks
+default to 1 — see CHANGELOG; this line records what v1.8 shipped.)
   - `probe_spacing_ms`: 50–1000, default 200.
   - `probe_timeout_ms`: default task timeout; each attempt has its own timeout.
 - [ ] Agent performs N attempts per cycle; records success/RTT/family/resolved

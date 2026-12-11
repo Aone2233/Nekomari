@@ -95,11 +95,16 @@ func adminAddPingTask(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.J
 	return adminAddPingTaskWith(ctx, req, tasks.AddPingTaskPinned)
 }
 
-// pingTaskOptions validates the additive v1.8 probe fields. Omitted attempts
-// default to 3 for a newly created task; existing tasks keep their stored value
-// because edits never call this helper with nil fields.
-func pingTaskOptions(attempts, spacing, timeout *int, httpMode, expectedStatus, ipPreference string) (tasks.PingTaskOptions, error) {
-	opts := tasks.PingTaskOptions{ProbeAttempts: 3, ProbeSpacingMS: 200}
+// pingTaskOptions validates the additive v1.8 probe fields. An omitted attempts
+// value means a single probe, the shape every pre-v1.8 task already has.
+//
+// New tasks used to default to 3 attempts for a loss ratio. Measured on a real
+// target, that triples what a probe costs the target (3 x 102,539 B per cycle on
+// a 100 KiB page at 30 s), so extra attempts are opt-in and the panel states the
+// cost next to the field. Existing tasks keep their stored value: edits never
+// call this helper with nil fields.
+func pingTaskOptions(attempts, spacing, timeout *int, httpMode, expectedStatus, probeMethod, ipPreference string) (tasks.PingTaskOptions, error) {
+	opts := tasks.PingTaskOptions{ProbeAttempts: 1, ProbeSpacingMS: 200}
 	if attempts != nil {
 		opts.ProbeAttempts = *attempts
 	}
@@ -128,6 +133,12 @@ func pingTaskOptions(attempts, spacing, timeout *int, httpMode, expectedStatus, 
 		return opts, errors.New("http_expected_status is too long")
 	}
 	opts.HTTPExpectedStatus = expectedStatus
+	switch probeMethod {
+	case "", "get", "head", "range":
+		opts.HTTPProbeMethod = probeMethod
+	default:
+		return opts, errors.New("http_probe_method must be empty, get, head, or range")
+	}
 	switch ipPreference {
 	case "", "auto", "4", "6":
 		opts.IPVersionPreference = ipPreference
@@ -153,6 +164,7 @@ func adminAddPingTaskWith(ctx context.Context, req *rpc.JsonRpcRequest, addPinne
 		ProbeTimeoutMS      *int     `json:"probe_timeout_ms"`
 		HTTPMode            string   `json:"http_mode"`
 		HTTPExpectedStatus  string   `json:"http_expected_status"`
+		HTTPProbeMethod     string   `json:"http_probe_method"`
 		IPVersionPreference string   `json:"ip_version_preference"`
 	}
 	if err := req.BindParams(&params); err != nil {
@@ -165,13 +177,13 @@ func adminAddPingTaskWith(ctx context.Context, req *rpc.JsonRpcRequest, addPinne
 		return nil, rpc.MakeError(rpc.InvalidParams, "clients is required when default_on is false", nil)
 	}
 	opts, err := pingTaskOptions(params.ProbeAttempts, params.ProbeSpacingMS, params.ProbeTimeoutMS,
-		params.HTTPMode, params.HTTPExpectedStatus, params.IPVersionPreference)
+		params.HTTPMode, params.HTTPExpectedStatus, params.HTTPProbeMethod, params.IPVersionPreference)
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InvalidParams, err.Error(), nil)
 	}
 	if params.TargetFamily != "" {
 		if params.ProbeAttempts != nil || params.ProbeSpacingMS != nil || params.ProbeTimeoutMS != nil ||
-			params.HTTPMode != "" || params.HTTPExpectedStatus != "" || params.IPVersionPreference != "" {
+			params.HTTPMode != "" || params.HTTPExpectedStatus != "" || params.HTTPProbeMethod != "" || params.IPVersionPreference != "" {
 			return nil, rpc.MakeError(rpc.InvalidParams, "family-pinned tasks do not support advanced probe options", nil)
 		}
 		if addPinned == nil {
@@ -249,6 +261,7 @@ func adminEditPingTaskWith(req *rpc.JsonRpcRequest, allowPinned bool, editTasks 
 		ProbeTimeoutMS      *int    `json:"probe_timeout_ms"`
 		HTTPMode            *string `json:"http_mode"`
 		HTTPExpectedStatus  *string `json:"http_expected_status"`
+		HTTPProbeMethod     *string `json:"http_probe_method"`
 		IPVersionPreference *string `json:"ip_version_preference"`
 	}
 	var params struct {
@@ -268,7 +281,7 @@ func adminEditPingTaskWith(req *rpc.JsonRpcRequest, allowPinned bool, editTasks 
 		if !allowPinned && task.Family != nil && *task.Family != "" {
 			return nil, rpc.MakeError(rpc.InvalidParams, "family-pinned tasks are not available yet", nil)
 		}
-		provided := task.ProbeAttempts != nil || task.ProbeSpacingMS != nil || task.ProbeTimeoutMS != nil || task.HTTPMode != nil || task.HTTPExpectedStatus != nil || task.IPVersionPreference != nil
+		provided := task.ProbeAttempts != nil || task.ProbeSpacingMS != nil || task.ProbeTimeoutMS != nil || task.HTTPMode != nil || task.HTTPExpectedStatus != nil || task.HTTPProbeMethod != nil || task.IPVersionPreference != nil
 		if task.ProbeAttempts != nil {
 			task.PingTask.ProbeAttempts = *task.ProbeAttempts
 		}
@@ -283,6 +296,9 @@ func adminEditPingTaskWith(req *rpc.JsonRpcRequest, allowPinned bool, editTasks 
 		}
 		if task.HTTPExpectedStatus != nil {
 			task.PingTask.HTTPExpectedStatus = *task.HTTPExpectedStatus
+		}
+		if task.HTTPProbeMethod != nil {
+			task.PingTask.HTTPProbeMethod = *task.HTTPProbeMethod
 		}
 		if task.IPVersionPreference != nil {
 			task.PingTask.IPVersionPreference = *task.IPVersionPreference
