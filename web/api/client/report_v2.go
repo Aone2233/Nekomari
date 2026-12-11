@@ -295,6 +295,10 @@ func WebSocketV2RPC(c *gin.Context) {
 	// The Agent's own channel: it carries filesystem metadata as well as reports,
 	// so it uses the Agent bound rather than the browser control-body limit.
 	conn.SetReadLimit(api.MaxAgentControlBody)
+	// Panel-to-Agent heartbeat: without it the return direction is silent until a
+	// dispatch, and one-way-idle paths drop the socket (see ws_heartbeat.go).
+	stopHeartbeat := startWSHeartbeat(conn, wsPingInterval, readWait)
+	defer stopHeartbeat()
 
 	setupCtx, setupCancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	var oldConn *connection.SafeConn
