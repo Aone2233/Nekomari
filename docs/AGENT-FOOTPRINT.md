@@ -236,3 +236,101 @@ Long-term behaviour:
   token-file migration snapshots. They are deliberately not pruned automatically;
   remove them after confirming the current `.agent-credentials` works.
 - **Network and CPU** remain as measured: ~4–7 MB/day up and <0.2 % of one core.
+
+## 2026-12-11 re-measurement (agent-probe audit G1–G3)
+
+The audit recorded in `.runtest/lean-2026-12-10/REPORT.md` found the agent's own
+cost in two places: every report re-read facts that cannot change between
+reports, and counting processes allocated one string per process. Three
+unreleased changes address that. Everything below was measured **side by side on
+OC424** (Oracle Ampere A1, 4 vCPU, arm64, Ubuntu 22.04): four builds, four
+transient systemd units, four independently registered clients, all with the
+fleet's own flags (`-i 5 --info-report-interval 10 --exclude-nics lo,docker0
+--month-rotate 1`). The production container was not touched.
+
+| Build | RSS | CPU (script) | threads | fds | agent tx / rx per 90 s |
+|---|---:|---:|---:|---:|---:|
+| v1.8.20 (`main`, `c9bc6a2d`) | 22.0 MiB | 0.067 % | 9 | 7 | 12.4 KiB / 0.61 KiB |
+| G1 (`feat/probe-lean-g1`) | 21.5 MiB | 0.056 % | 10 | 7 | 12.7 KiB / 0.85 KiB |
+| G2 (`feat/probe-lean-g2`) | 21.0 MiB | 0.056 % | 10 | 8 | 13.4 KiB / 1.43 KiB |
+| G3 (`feat/probe-lean-g3`) | 19.3 MiB | 0.067 % | 9 | 8 | 13.4 KiB / 1.62 KiB |
+
+**Resident cost and measured CPU are unchanged within the script's resolution.**
+The saving is about a millisecond per report against a 90 s window, and
+`agent-footprint.sh` reads CPU in clock ticks, so it cannot resolve it. Read
+the table as "no regression, and the resident cost is still 19–22 MiB".
+
+The report's own cost was therefore measured directly, on the same machine, by a
+harness that calls the production functions (median of 300 runs, warm caches):
+
+| Call | v1.8.20 | G1 | G3 (G1+G2+G3) | Δ |
+|---|---:|---:|---:|---:|
+| `GenerateReport` | 1 799 µs / 2 522 allocs / 291 KB | 797 µs / 1 206 / 115 KB | **686 µs / 369 / 69 KB** | −62 % time, −85 % allocs |
+| `Cpu` (static identity rebuild) | 299 µs / 518 | 21 µs / 7 | 19 µs / 7 | −94 % |
+| `Disk` (mount table parse) | 543 µs / 579 | 21 µs / 28 | 21 µs / 28 | −96 % |
+| `Ram` | 30 µs / 121 | 30 µs / 121 | 30 µs / 121 | unchanged |
+| `ProcessCount` (real `/proc`, 290 entries) | 350 µs / 826 | 355 µs / 826 | **209 µs / 3** | −40 % time, −99.6 % allocs |
+| `BootIDHash` | 8.5 µs / 11 | 25 ns / 0 | 24 ns / 0 | −99 % |
+| `NetworkSpeed` / `ConnectionsCount` | 97 / 31 µs | 96 / 31 µs | 99 / 31 µs | unchanged |
+
+At the fleet's 5 s interval the report alone is **31.1 s of CPU a day** on this
+host (17 280 reports), 43.6 M allocations and 5.0 GB of allocation churn; G3
+makes it **11.9 s, 6.4 M allocations and 1.2 GB**. The absolute number is higher
+than the amd64 figure in the audit (1.80 ms against 0.73 ms) because this host is
+an Ampere A1 rather than an EPYC; the ratio is what carries over.
+
+### Process spawns
+
+Measured with `PATH` shims around the commands the agent spawns, over a 150 s
+window with `--info-report-interval 1` so that two basic-info uploads happen
+inside it:
+
+| Build | Spawns in 150 s | Per day at the fleet's 10-minute interval |
+|---|---:|---:|
+| v1.8.20 | 9 (3 `lspci`, 3 `systemd-detect-virt`, 3 `uname`) | 432 |
+| G1 | 9 | 432 |
+| G2 / G3 | 3 (the first upload only) | 3, then **0 in steady state** |
+
+`free` and `pveversion` never ran: the first is only used by `agent --check-mem`,
+the second only on the Proxmox detection path.
+
+### Scale
+
+| Scenario | v1.8.20 | G1 | G3 |
+|---|---:|---:|---:|
+| 5 000 processes, `HOST_PROC` fixture | 2.94 ms / 10 033 allocs / 581 KB | 2.94 ms / 10 033 | **1.41 ms / 3 / 460 B** |
+| 290 real processes | 350 µs / 826 | 355 µs / 826 | **209 µs / 3** |
+| 200 extra mounts (private mount namespace, 277 entries) | 539 µs / 579 / 84 KB | **21 µs / 28 / 1.3 KB** | 21 µs / 28 |
+
+The 5 000-process case is a fixture (`HOST_PROC` pointing at a directory with
+5 000 numeric entries), not 5 000 real processes: spawning that many on a
+production host would be the load being measured. The mount case is real: 200
+bind mounts of `/` inside a private mount namespace, so the host's own table was
+never modified.
+
+### What this did not measure
+
+- **The GPU path on OC424** (no card). Measured separately on an RTX 5070 Ti
+  through a jump host: `nvidia-smi -q -x` cost **125 ms** per call where
+  `--query-gpu=… --format=csv` costs **23 ms** (ten runs each, SSH overhead
+  subtracted). At 5 s that was 17 280 spawns a day, roughly **36 minutes** of
+  process time; G2 polls once per 30 s and uses the cheap query, about **1
+  minute** a day.
+- **The fleet table at the top of this file.** It is the 2026-09-24 v1.6-era
+  sample and was not re-run; its 15.8–24.3 MiB resident range still contains
+  today's 19.3–22.0 MiB on OC424, so it has not been rewritten.
+- **Traffic.** G1–G3 do not change the report payload, but they make the
+  "4.1–7.4 MB/day" line in the 2026-09-24 section look out of date: the audit
+  measured the payload at **1 245 B**, which at 17 280 reports a day is
+  **≈20.5 MiB/day**, and the 90 s socket counter above read 12.4–13.4 KiB
+  (≈12–13 MiB/day) — a lower bound, because it samples the kernel's per-socket
+  accumulators. Both are above that range, so read it as superseded for the
+  current payload rather than as a current number; a proper 24 h counter run is
+  still owed. Payload work is G5, designed and not implemented
+  (`docs/PROBE-PAYLOAD-DESIGN.md`).
+- **Windows and macOS agents.** These changes are platform-neutral on paper, but
+  only Linux was measured.
+
+The four measurement clients (`footprint-base` … `footprint-g3`) are still
+registered on the panel and are stopped; their results are in
+`/home/ubuntu/footprint-results/` on OC424.

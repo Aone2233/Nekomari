@@ -53,6 +53,25 @@ executable under `unshare --net` against the real scheduler and metric store and
 asserts the target saw HEAD only, with reachability and TTFB.
 `go test ./...` passes on both modules. Nothing is deployed.
 
+### Counting processes and reading mount tables scale (agent-probe audit, G3)
+
+- **Counting processes no longer walks `/proc` twice over.**
+  `os.ReadDir("/proc")` built one `DirEntry` per process, sorted them and
+  allocated a string for each: measured **1.31 ms, 580 KB and 10,019
+  allocations** per report at 5,000 processes, against **0.28 ms, 304 B and 3
+  allocations** for a `getdents` scan that only counts numeric names — 4.6x
+  faster and three thousand times fewer allocations. The 64 KiB scan buffer is
+  pooled, because otherwise it would be ~1.1 GB a day of garbage for a number
+  read once per tick. The pre-G3 walker stays as the fallback and as the
+  reference that a scale test compares against at exactly 5,000 entries, on a
+  fixture and on the real `/proc`.
+- **Mount tables are re-parsed only when they change.** G1 added that cache; G3
+  adds its scale gate. With 200 mounts the report makes one statfs per physical
+  mount (100 in the fixture), keeps the 20-mount cap and the ordering by used
+  bytes, and a second report re-stats the file systems without re-parsing the
+  table. A changed table is re-parsed, so the reuse is not permanent — both
+  directions are asserted.
+
 ### A GPU host stops spawning nvidia-smi per report (agent-probe audit, G2)
 
 - **The GPU poller is rate limited to one attempt per 30 s.** With
