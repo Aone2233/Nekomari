@@ -75,8 +75,10 @@ Still open from the same audit:
   measurement replaces both earlier numbers. The panel's own rollups put the
   fleet at **≈15,300–15,500 reports/day**, not 17,280: the 1 s report ticker
   quantises the 5 s target to 5–6 s. A 300 s socket sample on the canary read
-  **1,056 B up and 97 B down per report**, so the Agent sends **≈15–18 MiB/day**
-  (1,056–1,245 B × 15.4 k). The panel's `net.in/out.rate` is interface-wide — on
+  **1,056 B up and 97 B down per report** — already deflated, because the panel
+  negotiates permessage-deflate (see G5) — so the Agent sends **≈15.5 MiB/day**.
+  The uncompressed payload of 1,245 B would put the same report count at
+  18.3 MiB/day, which makes "20.5 MiB/day" only a pre-compression upper bound. The panel's `net.in/out.rate` is interface-wide — on
   OC424 it reads ~11.2 GiB/day for the whole host — and must not be quoted as
   Agent traffic.
 
