@@ -615,6 +615,12 @@ const Row = ({
                     value={form.probe_attempts}
                     onChange={(e) => setForm((f) => ({ ...f, probe_attempts: Number(e.target.value) }))}
                   />
+                  <label className="text-sm font-normal text-gray-500">
+                    {t(
+                      "ping.probeAttemptsHint",
+                      "1 = a single probe (loss is binary). 2+ gives a loss ratio, but makes the target write its response that many times per cycle.",
+                    )}
+                  </label>
                   <label className="text-sm">{t("ping.probeSpacing", "Spacing between attempts (ms)")}</label>
                   <TextField.Root
                     type="number"

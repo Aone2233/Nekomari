@@ -43,7 +43,9 @@ by default, with unit, RPC round-trip and real-Agent end-to-end tests; no panel
 or Agent in the fleet runs them and nothing was deployed. Still open from the
 same audit (evidence: `.runtest/lean-2026-12-10/REPORT.md`): **G8** — a newly
 created task defaults to three probe attempts, which triples the bytes a target
-writes, and that default is a policy decision rather than a bug; **G9** — the
+writes, and that default is a policy decision rather than a bug — **closed on
+`feat/probe-lean-g8`** (new tasks default to one attempt, the panel states what
+3 costs; existing rows keep their stored value); **G9** — the
 panel dispatches one probe per task rather than per target, so two tasks
 pointing at one target probe it twice from the same node (14× in a 14-task
 fixture), and there is no dispatch jitter. **Not persisted:** the Agent reports
