@@ -37,46 +37,45 @@ needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
-**Agent probe payload (2026-12-10, open):** `http_probe_method` (HEAD/Range) and
-`--dns-cache-ttl` are implemented on `feat/probe-lean-g7-g10`, additive and off
-by default, with unit, RPC round-trip and real-Agent end-to-end tests; no panel
-or Agent in the fleet runs them and nothing was deployed. Still open from the
-same audit (evidence: `.runtest/lean-2026-12-10/REPORT.md`): **G8** — a newly
-created task defaults to three probe attempts, which triples the bytes a target
-writes, and that default is a policy decision rather than a bug — **closed on
-`feat/probe-lean-g8`** (new tasks default to one attempt, the panel states what
-3 costs; existing rows keep their stored value); **G9** — the panel dispatches one probe per task rather than per target, so two
-tasks pointing at one target probe it twice from the same node (14× in a
-14-task fixture), and there is no dispatch jitter. `feat/probe-lean-g9`
-prepares the grouping half (`utils/probeGroup.go`: the probe identity includes
-every field that changes what the Agent sends, family-pinned tasks are
-excluded, membership follows the stored client list; 8 tests). It is **not
-wired**: delivery still needs a fan-out ledger so the leader's result also
-writes the followers' records with a TTL of one interval, and that ledger is
-what the canary must validate before the dispatch path changes. **Not persisted:** the Agent reports
-the verb it used and any GET fallback on the wire, but the metric store has no
-column for them, so the panel cannot yet show that a HEAD task fell back. During
-a mixed deploy an older panel editing a task clears `http_probe_method`, exactly
-as it already clears `http_mode`; do not edit a HEAD task from an older panel.
-Before any rollout, repeat the measurement on a real task mix — the fixture is
-loopback, so its byte counts are not a WAN figure — and note that G2's
-nvidia-smi cost still needs a host with a card.
+**Agent probe lean (2026-12-11):** the six changes from this audit are merged into
+`main` (`a62a18a1`). Nothing here is released: they sit on top of the v1.8.20
+tag as unreleased work, no panel or Agent in the fleet runs them, and the last
+Agent release is still v1.8.12 (v1.8.13–v1.8.20 were panel-only releases).
 
-**Agent host cost (2026-12-10, open):** G1 of the probe audit is on
-`feat/probe-lean-g1` — one report now reads the immutable parts of `/proc`
-once (static CPU identity, boot id, one meminfo parse, memoised mount table),
-measured at 728,628 -> 233,838 ns and 2,078 -> 824 allocations per report, with
-the wire unchanged. Still open from the same audit (evidence:
-`.runtest/lean-2026-12-10/REPORT.md`): **G3** (done on `feat/probe-lean-g3`: a pooled
-`getdents` scan counts 5,000 processes at 0.28 ms / 3 allocations instead of
-1.31 ms / 10,019, and the 200-mount statfs/cap/re-parse behaviour is pinned by
-tests), **G5** (report payload
-and compression), **G2** (done on `feat/probe-lean-g2`: one GPU poll per 30 s and a memoised
-basic-info identity — the optional switch from `nvidia-smi -q -x` to
-`--query-gpu` still needs a host with a card to measure), **G4** (memory ceiling
-for 1 GB nodes), and **G9** on the panel
-(one probe per target instead of per task, plus dispatch jitter), which is the
-only remaining step that touches dispatch admission semantics.
+| Step | Merged as | What landed, with its measurement |
+|---|---|---|
+| G7 | `6c35de54` (#223) | `http_probe_method` on a task: `head`/`range`, empty = legacy GET; HEAD falls back to exactly one GET on 405/501 and a 404 does not; `method`/`fallback` ride the wire. 100 KiB page: **102,539 B → 139 B per probe (737×)**, i.e. 8.9 GB/month → 12 MB/month per target per node at a 30 s interval. |
+| G10 | `6c35de54` (#223) | `--dns-cache-ttl` (off by default): TTL plus in-flight dedupe (200 concurrent probes otherwise issue 200 lookups), failures never cached. 5 names × 60 probes: **600 queries → 10**. |
+| G8 | `138c97a3` (#224) | A new task defaults to **one** probe attempt (was three); the form states that N attempts make the target write its response N times per cycle. Existing rows keep their stored value. |
+| G1 | `cbdfede3` (#225) | Static CPU identity, boot id and the mount table are cached; RAM, swap and the detail fields share one `/proc/meminfo` parse. Report: **728,628 ns / 2,078 allocs → 233,838 ns / 824 allocs** on the audit host, and **1,799 µs / 2,522 → 686 µs / 369** on OC424 (arm64). |
+| G2 | `fdc8ed58` (#227) | The GPU poll runs at most once per 30 s (failures cached too), the basic-info identity is memoised per process, and `--query-gpu` is tried before the XML path. Basic-info spawns: **3 per upload (432/day) → first upload only**; nvidia-smi: **125 ms → 23 ms** per call on an RTX 5070 Ti. |
+| G3 | `874c3d13` (#228) | Pooled `getdents` process count: **5,000 processes 2.94 ms / 10,033 allocs → 1.41 ms / 3 allocs**, 290 real processes 350 µs → 209 µs; **200 mounts 539 µs / 579 allocs → 21 µs / 28**. The re-measurement is written up in `docs/AGENT-FOOTPRINT.md`. |
+
+Still open from the same audit:
+
+- **G9** — `utils/probeGroup.go` is merged (`fbc6de70`, #226) with 8 tests and
+  `docs/PROBE-FANOUT-LEDGER-DESIGN.md` records the delivery half, but **nothing is
+  wired**: the panel still dispatches one probe per task rather than per target
+  (14× the same measurement in a 14-task fixture), delivery has no fan-out
+  ledger, and there is no dispatch jitter. This is the only remaining step that
+  touches dispatch admission semantics.
+- **G5** — design only (`docs/PROBE-PAYLOAD-DESIGN.md`, merged as `a62a18a1`):
+  permessage-deflate first, then the cheap trims, then static-field deltas. The
+  report is still **1,245 B** on the wire, uncompressed, ≈**20.5 MiB/day** at the
+  5 s interval.
+- **G4** — a memory ceiling for 1 GB nodes: not started.
+- **24 h traffic counter re-measurement** — owed, and it matters because the two
+  available figures disagree: the payload implies **≈20.5 MiB/day** (1,245 B ×
+  17,280 reports) while a 90 s socket sample read **≈12–13 MiB/day**, which is a
+  lower bound because it samples the kernel's per-socket accumulators.
+
+**24 h canary (2026-12-11):** `Auto-oc424-canary-g7g10` (uuid 73824e2f…, agent
+1.8.21 built from the pre-merge branch) was still running on OC424 at the last
+check — 20 h 36 m uptime, 24 MB RSS, 36 metric series — with its review
+scheduled for 2026-12-11 18:00 (+08). It compares the new Agent against the
+v1.8.20 panel; it does not exercise G7's HEAD path, which needs the new panel.
+
+**Production database (2026-11-30):**
 
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
