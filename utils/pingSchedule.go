@@ -165,6 +165,7 @@ func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task model
 			ProbeTimeoutMS:      task.ProbeTimeoutMS,
 			HTTPMode:            task.HTTPMode,
 			HTTPExpectedStatus:  task.HTTPExpectedStatus,
+			HTTPProbeMethod:     task.HTTPProbeMethod,
 			IPVersionPreference: task.IPVersionPreference,
 		})
 	}
