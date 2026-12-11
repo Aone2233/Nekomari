@@ -55,6 +55,7 @@ type PingTaskOptions struct {
 	ProbeTimeoutMS      int
 	HTTPMode            string
 	HTTPExpectedStatus  string
+	HTTPProbeMethod     string
 	IPVersionPreference string
 }
 
@@ -85,6 +86,11 @@ func ValidateProbeOptions(task *models.PingTask) error {
 		if (char < '0' || char > '9') && char != ',' && char != '-' && char != ' ' {
 			return &PingTaskValidationError{Err: errors.New("http_expected_status must contain codes, ranges, commas and spaces")}
 		}
+	}
+	switch task.HTTPProbeMethod {
+	case "", "get", "head", "range":
+	default:
+		return &PingTaskValidationError{Err: errors.New("http_probe_method must be empty, get, head, or range")}
 	}
 	switch task.IPVersionPreference {
 	case "", "auto", "4", "6":
@@ -127,6 +133,7 @@ func addPingTaskWithOptions(ctx context.Context, db *gorm.DB, clients []string, 
 		ProbeTimeoutMS:      opts.ProbeTimeoutMS,
 		HTTPMode:            opts.HTTPMode,
 		HTTPExpectedStatus:  opts.HTTPExpectedStatus,
+		HTTPProbeMethod:     opts.HTTPProbeMethod,
 		IPVersionPreference: opts.IPVersionPreference,
 	}
 	if err := ValidateProbeOptions(&task); err != nil {
@@ -173,7 +180,7 @@ func addPinnedPingTask(ctx context.Context, db *gorm.DB, task *models.PingTask) 
 		return &PingTaskValidationError{Err: errors.New("invalid new pinned task")}
 	}
 	if task.ProbeAttempts != 0 || task.ProbeSpacingMS != 0 || task.ProbeTimeoutMS != 0 ||
-		task.HTTPMode != "" || task.HTTPExpectedStatus != "" || task.IPVersionPreference != "" {
+		task.HTTPMode != "" || task.HTTPExpectedStatus != "" || task.HTTPProbeMethod != "" || task.IPVersionPreference != "" {
 		return &PingTaskValidationError{Err: errors.New("family-pinned tasks do not support advanced probe options")}
 	}
 	if task.Name == "" || len(task.Name) > 255 || (!task.DefaultOn && len(task.Clients) == 0) || len(task.Reference) > 255 {
@@ -281,6 +288,7 @@ func editPinnedPingTaskTx(tx *gorm.DB, current models.PingTask, edit PingTaskEdi
 		(task.ProbeSpacingMS != 0 && task.ProbeSpacingMS != current.ProbeSpacingMS) ||
 		(task.ProbeTimeoutMS != 0 && task.ProbeTimeoutMS != current.ProbeTimeoutMS) ||
 		(task.HTTPMode != "" && task.HTTPMode != current.HTTPMode) ||
+		(task.HTTPProbeMethod != "" && task.HTTPProbeMethod != current.HTTPProbeMethod) ||
 		(task.HTTPExpectedStatus != "" && task.HTTPExpectedStatus != current.HTTPExpectedStatus) ||
 		(task.IPVersionPreference != "" && task.IPVersionPreference != current.IPVersionPreference) {
 		return &PingTaskValidationError{Err: errors.New("family-pinned tasks do not support advanced probe options")}
@@ -462,6 +470,7 @@ func editPingTasksWith(ctx context.Context, db *gorm.DB, edits []PingTaskEdit, r
 					"probe_timeout_ms":      task.ProbeTimeoutMS,
 					"http_mode":             task.HTTPMode,
 					"http_expected_status":  task.HTTPExpectedStatus,
+					"http_probe_method":     task.HTTPProbeMethod,
 					"ip_version_preference": task.IPVersionPreference,
 				}
 				if edit.Reference != nil {

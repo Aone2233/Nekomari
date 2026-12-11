@@ -387,6 +387,11 @@ type HTTPProbeReport struct {
 	TLSExpiryDays *float64 `json:"tls_expiry_days,omitempty"`
 	Reachable     *bool    `json:"reachable,omitempty"`
 	Available     *bool    `json:"available,omitempty"`
+	// Method is the verb the probe sent (get/head/range); Fallback marks the
+	// single legacy GET that replaced a rejected HEAD. Additive: absent on
+	// legacy probes, ignored by an older panel.
+	Method   string `json:"method,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
 }
 
 // PingProbeStats is the additive multi-probe summary. Old Agents omit it;
@@ -475,6 +480,7 @@ type PingParams struct {
 	ProbeTimeoutMS      int    `json:"probe_timeout_ms,omitempty"`
 	HTTPMode            string `json:"http_mode,omitempty"`
 	HTTPExpectedStatus  string `json:"http_expected_status,omitempty"`
+	HTTPProbeMethod     string `json:"http_probe_method,omitempty"`
 	IPVersionPreference string `json:"ip_version_preference,omitempty"`
 }
 

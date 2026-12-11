@@ -14,6 +14,9 @@ export interface PingTask {
   probe_spacing_ms?: number;
   probe_timeout_ms?: number;
   http_mode?: "" | "legacy" | "status_aware";
+  // http_probe_method: additive 探测方式；""/"get" 为历史行为（GET 下载整页），
+  // "head" 只取响应头（405/501 时回退一次 GET），"range" 只取 1 字节（Range: bytes=0-0）
+  http_probe_method?: "" | "get" | "head" | "range";
   http_expected_status?: string;
   ip_version_preference?: "" | "auto" | "4" | "6";
   [property: string]: any;

@@ -99,6 +99,7 @@ export const AddButton: React.FC<{ pinnedFamilyAvailable?: boolean }> = ({ pinne
         probe_attempts: 3,
         probe_spacing_ms: 200,
         http_mode: "legacy",
+        http_probe_method: "",
         http_expected_status: "200-399",
         ip_version_preference: "auto",
       } : {}),
