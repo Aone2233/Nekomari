@@ -196,6 +196,10 @@ type PingParams struct {
 	ProbeTimeoutMS      int    `json:"probe_timeout_ms,omitempty"`
 	HTTPMode            string `json:"http_mode,omitempty"`
 	HTTPExpectedStatus  string `json:"http_expected_status,omitempty"`
+	// HTTPProbeMethod is the additive G7 opt-in verb: empty/get keeps the
+	// legacy GET, head sends HEAD (falling back to GET on 405/501), range
+	// sends "Range: bytes=0-0" and accepts 206.
+	HTTPProbeMethod string `json:"http_probe_method,omitempty"`
 	IPVersionPreference string `json:"ip_version_preference,omitempty"`
 }
 
@@ -212,6 +216,11 @@ type HTTPProbeReport struct {
 	TLSExpiryDays *float64 `json:"tls_expiry_days,omitempty"`
 	Reachable     *bool    `json:"reachable,omitempty"`
 	Available     *bool    `json:"available,omitempty"`
+	// Method is the verb the probe sent (get/head/range); Fallback marks the
+	// single legacy GET that replaced a rejected HEAD. Both are additive and
+	// absent for legacy probes.
+	Method   string `json:"method,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
 }
 
 // PingProbeStats is the additive multi-probe summary. The zero value means

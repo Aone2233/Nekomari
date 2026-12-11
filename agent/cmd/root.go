@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 	"syscall"
 
 	"github.com/Aone2233/nekomari/agent/dnsresolver"
@@ -243,6 +244,16 @@ var RootCmd = &cobra.Command{
 			log.Printf("Using system default DNS resolver")
 		}
 
+		// 探针 DNS 缓存是 opt-in：0 保持「每次探测都重新解析」的历史行为。
+		if flags.DNSCacheTTL > 0 {
+			ttl := time.Duration(flags.DNSCacheTTL) * time.Second
+			if ttl > time.Hour {
+				ttl = time.Hour
+			}
+			dnsresolver.SetProbeCacheTTL(ttl)
+			log.Printf("Probe DNS cache enabled: %s", ttl)
+		}
+
 		// Auto discovery
 		if flags.AutoDiscoveryKey != "" {
 			err := handleAutoDiscovery()
@@ -342,6 +353,7 @@ func init() {
 	RootCmd.PersistentFlags().BoolVar(&flags.MemoryIncludeCache, "memory-include-cache", false, "Include cache/buffer in memory usage")
 	RootCmd.PersistentFlags().BoolVar(&flags.MemoryReportRawUsed, "memory-exclude-bcf", false, "Use \"raminfo.Used = v.Total - v.Free - v.Buffers - v.Cached\" calculation for memory usage")
 	RootCmd.PersistentFlags().StringVar(&flags.CustomDNS, "custom-dns", "", "Custom DNS server to use (e.g. 8.8.8.8, 114.114.114.114). By default, the program uses the system DNS resolver.")
+	RootCmd.PersistentFlags().IntVar(&flags.DNSCacheTTL, "dns-cache-ttl", 0, "Cache probe DNS answers for this many seconds (0 disables; opt-in)")
 	RootCmd.PersistentFlags().BoolVar(&flags.EnableGPU, "gpu", false, "Enable detailed GPU monitoring (usage, memory, multi-GPU support)")
 	RootCmd.PersistentFlags().BoolVar(&flags.ShowWarning, "show-warning", false, "Show security warning on Windows, run once as a subprocess")
 	RootCmd.PersistentFlags().StringVar(&warningPanelHost, "warning-panel-host", "", "Panel host shown by the notification helper")

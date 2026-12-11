@@ -249,6 +249,7 @@ const Row = ({
     probe_spacing_ms: task.probe_spacing_ms || 200,
     probe_timeout_ms: task.probe_timeout_ms || 0,
     http_mode: task.http_mode || "legacy",
+    http_probe_method: task.http_probe_method || "",
     http_expected_status: task.http_expected_status || "200-399",
     ip_version_preference: task.ip_version_preference || "auto",
   });
@@ -256,6 +257,7 @@ const Row = ({
   const hasIgnoredPinnedOptions = !!task.target_family && (
     (task.probe_attempts ?? 0) !== 0 || (task.probe_spacing_ms ?? 0) !== 0 ||
     (task.probe_timeout_ms ?? 0) !== 0 || !!task.http_mode ||
+    !!task.http_probe_method ||
     !!task.http_expected_status || !!task.ip_version_preference
   );
 
@@ -317,6 +319,7 @@ const Row = ({
             probe_spacing_ms: newForm.probe_spacing_ms,
             probe_timeout_ms: newForm.probe_timeout_ms,
             http_mode: newForm.http_mode,
+            http_probe_method: newForm.http_probe_method,
             http_expected_status: newForm.http_expected_status,
             ip_version_preference: newForm.ip_version_preference } : {}),
           },
@@ -612,6 +615,12 @@ const Row = ({
                     value={form.probe_attempts}
                     onChange={(e) => setForm((f) => ({ ...f, probe_attempts: Number(e.target.value) }))}
                   />
+                  <label className="text-sm font-normal text-gray-500">
+                    {t(
+                      "ping.probeAttemptsHint",
+                      "1 = a single probe (loss is binary). 2+ gives a loss ratio, but makes the target write its response that many times per cycle.",
+                    )}
+                  </label>
                   <label className="text-sm">{t("ping.probeSpacing", "Spacing between attempts (ms)")}</label>
                   <TextField.Root
                     type="number"
@@ -631,6 +640,24 @@ const Row = ({
                       <Select.Item value="status_aware">status_aware (reachable separately)</Select.Item>
                     </Select.Content>
                   </Select.Root>
+                  <label className="text-sm">{t("ping.httpProbeMethod", "Probe method")}</label>
+                  <Select.Root
+                    value={form.http_probe_method}
+                    onValueChange={(value) => setForm((f) => ({ ...f, http_probe_method: value as typeof f.http_probe_method }))}
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="">default (GET, full page)</Select.Item>
+                      <Select.Item value="head">headers only (HEAD, falls back to GET)</Select.Item>
+                      <Select.Item value="range">1 byte only (Range)</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                  <label className="text-sm font-normal text-gray-500">
+                    {t(
+                      "ping.httpProbeMethodHint",
+                      "HEAD/Range only change the load on the target, not the meaning of latency/TTFB; targets that reject HEAD fall back to GET once.",
+                    )}
+                  </label>
                   <label className="text-sm">{t("ping.httpExpected", "Expected HTTP status (e.g. 200-399)")}</label>
                   <TextField.Root
                     value={form.http_expected_status}

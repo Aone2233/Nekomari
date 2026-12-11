@@ -729,6 +729,30 @@ owned disposable downloads/fixtures are cleaned; unchanged broad local suites
 are not rerun. Earlier source-batch checks remain in their dedicated guides,
 changelog and retained exact-source CI.
 
+## Agent probe lean (2026-12-10, in progress)
+
+An audit of what the Agent costs the host it runs on and the targets it probes
+measured ten first-level targets (evidence: `.runtest/lean-2026-12-10/REPORT.md`,
+not published). The result that drives the order: the Agent is already small on
+its own host (710 us per report, 0.001 % CPU for wakeups), and the waste is on
+the **probe target** — an HTTP probe downloads the whole body (102,539 B per
+probe on a 100 KiB page) and the panel dispatches one probe per task rather than
+per target.
+
+| Step | Scope | State | Gate |
+|---|---|---|---|
+| G7 | `http_probe_method` (head/range) on a task, HEAD falls back to one GET on 405/501 | `feat/probe-lean-g7-g10`, PR #223, CI 9/9 | unit + RPC round-trip + real-Agent e2e; 24 h canary on OC424 |
+| G10 | `--dns-cache-ttl` on the Agent (TTL + in-flight dedupe, failures never cached) | same PR | 600 -> 10 queries per 300 lookups |
+| G8 | new tasks default to one probe attempt instead of three | `feat/probe-lean-g8` | default assertion + panel copy states the cost |
+| G9 | one probe per target (merge tasks), dispatch jitter | not started | needs the panel's `pinnedDispatch` admission semantics |
+| G1/G3/G5/G6 | host side: static-field caching, getdents, allocation and payload cuts | not started | each is measurable on its own; none changes the wire |
+| G2/G4 | GPU spawn frequency, memory ceiling | deferred | needs a host with a card / a 1 GB node |
+
+Rules for every step: additive and opt-in; an empty field and an old Agent keep
+byte-identical behaviour; no panel or Agent reaches the fleet until its gate and
+its canary pass. `docs/OPEN-WORK.md` is the live list; this table only fixes the
+order and what each step must prove.
+
 ## Stability and quality targets
 
 | Area | Metric | Current baseline | Target | When / how measured |
