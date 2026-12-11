@@ -6,7 +6,49 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.21] — 2026-12-11 (opt-in Agent release)
+
+The first Agent release since v1.8.12 — v1.8.13 through v1.8.20 were panel-only —
+carrying the six changes from the probe audit. Everything in it is additive or
+opt-in: a task with the new fields empty and an Agent without the new flags send
+the same bytes they sent before. Two panel-side changes ride along, one of them a
+fix that matters to every node on a lossy path.
+
+### The panel pings the Agent, and a blink is no longer an outage (P0)
+
+- **The panel sends a WebSocket ping every 15 seconds.** Reports travel Agent to
+  panel; on an idle connection nothing travelled the other way, so a path that
+  ages out one-way-idle flows tore the socket down. Two CN-to-DE nodes did
+  exactly that: 46 reconnects in one hour, all from those two nodes and none from
+  any other, with `close 1006 (unexpected EOF)` every 26-30 seconds on the Agent
+  side, and the node blinking offline in the panel between the drop and the
+  reconnect. A ping every 15 seconds keeps both directions alive and gives the
+  read deadline a real signal; a pong now extends it.
+- **A dropped socket keeps the node listed as online for 60 seconds.** The panel
+  gained a grace window: a transient disconnect no longer flips the status, and a
+  node past the window is offline as before. The grace feeds the status list
+  only — command and exec paths still require a live connection, so a stale node
+  cannot be asked to run anything.
+- **The read deadline is 45 seconds, not 11.** It was refreshed only by data
+  messages, so a node reporting more slowly than ten seconds would have been
+  dropped by the panel; 45 seconds leaves room for a slow interval while a dead
+  peer is still caught by the ping.
+
+### Two memory profiles for the Agent (G4)
+
+- **`guard` (default, 64 MiB) and `small` (opt-in, 8 MiB)** for the Go runtime
+  soft heap limit, plus `off` and an explicit `--memory-ceiling-mib`. `guard`
+  sits four to five times above the working set, so it changes nothing at steady
+  state and only sharpens collection if the heap runs away; `small` is the
+  audit's trade of CPU for resident memory.
+- **`small` is for nodes with 1 GiB or less, and it stays opt-in.** Measured on
+  a 1 vCPU node over two 30-minute WebSocket runs: `guard` 20,516 KiB median RSS
+  with 0.9 collections per minute against `small` 17,476 KiB with 50 — 3,040 KiB
+  less for 54x the collections — at a CPU cost of 0.032% to 0.099% (about 2.1
+  seconds an hour) and 0.034 ms of stop-the-world per collection. Three MiB is
+  worth that on a 1 GiB node and meaningless on a 64 GB one, so the default does
+  not move.
+
 
 ### Smaller probes, opt-in (agent-probe audit, G7/G10)
 
@@ -120,6 +162,16 @@ asserts the target saw HEAD only, with reachability and TTFB.
   meminfo once per report, mount table reuse and invalidation), an
   allocation-budget test keeps one report under 1,000 allocations so a single
   lost cache fails CI, and `go test ./...` passes in the agent module.
+
+### Compression was already shipping (G5)
+
+Not new in this release, and recorded here so the next reader does not re-open
+it: the Agent has offered permessage-deflate on every WebSocket it dials since
+v1.8.12, and the panel has accepted it since v1.8.20. A direct upgrade request
+against the running panel answers `101` with `Sec-WebSocket-Extensions:
+permessage-deflate` when the offer is made and plain without it, and a 6,906 B
+report frame costs 935 B on the wire (13.5%). The design document that called
+this "the remaining largest win" has been corrected.
 
 ## [1.8.20] — 2026-12-10 (opt-in panel release)
 
