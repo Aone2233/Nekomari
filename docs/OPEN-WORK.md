@@ -45,10 +45,15 @@ same audit (evidence: `.runtest/lean-2026-12-10/REPORT.md`): **G8** — a newly
 created task defaults to three probe attempts, which triples the bytes a target
 writes, and that default is a policy decision rather than a bug — **closed on
 `feat/probe-lean-g8`** (new tasks default to one attempt, the panel states what
-3 costs; existing rows keep their stored value); **G9** — the
-panel dispatches one probe per task rather than per target, so two tasks
-pointing at one target probe it twice from the same node (14× in a 14-task
-fixture), and there is no dispatch jitter. **Not persisted:** the Agent reports
+3 costs; existing rows keep their stored value); **G9** — the panel dispatches one probe per task rather than per target, so two
+tasks pointing at one target probe it twice from the same node (14× in a
+14-task fixture), and there is no dispatch jitter. `feat/probe-lean-g9`
+prepares the grouping half (`utils/probeGroup.go`: the probe identity includes
+every field that changes what the Agent sends, family-pinned tasks are
+excluded, membership follows the stored client list; 8 tests). It is **not
+wired**: delivery still needs a fan-out ledger so the leader's result also
+writes the followers' records with a TTL of one interval, and that ledger is
+what the canary must validate before the dispatch path changes. **Not persisted:** the Agent reports
 the verb it used and any GET fallback on the wire, but the metric store has no
 column for them, so the panel cannot yet show that a HEAD task fell back. During
 a mixed deploy an older panel editing a task clears `http_probe_method`, exactly

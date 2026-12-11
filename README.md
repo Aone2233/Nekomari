@@ -235,6 +235,7 @@ the repository's markdown points at nothing.
 - [Family-pinned rollback research (experimental, not a runbook)](./docs/PING-FAMILY-ROLLBACK-DRAFT.md)
 - [Family-pinned probes: transport fencing design](./docs/PING-FAMILY-TRANSPORT-DESIGN.md)
 - [Probe data contract (v1.8 probe truth)](./docs/PROBE-DATA-CONTRACT.md)
+- [Probe fan-out ledger (G9) — design](./docs/PROBE-FANOUT-LEDGER-DESIGN.md)
 - [v1.8.0 "Probe Truth" checklist](./docs/PROBE-TRUTH-V1.8-CHECKLIST.md)
 - [Rejected approaches](./docs/REJECTED.md)
 - [Resource and security boundaries (v0.1.13)](./docs/RESOURCE-HARDENING.md)
