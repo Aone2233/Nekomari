@@ -48,7 +48,7 @@ Agent release is still v1.8.12 (v1.8.13–v1.8.20 were panel-only releases).
 | G10 | `6c35de54` (#223) | `--dns-cache-ttl` (off by default): TTL plus in-flight dedupe (200 concurrent probes otherwise issue 200 lookups), failures never cached. 5 names × 60 probes: **600 queries → 10**. |
 | G8 | `138c97a3` (#224) | A new task defaults to **one** probe attempt (was three); the form states that N attempts make the target write its response N times per cycle. Existing rows keep their stored value. |
 | G1 | `cbdfede3` (#225) | Static CPU identity, boot id and the mount table are cached; RAM, swap and the detail fields share one `/proc/meminfo` parse. Report: **728,628 ns / 2,078 allocs → 233,838 ns / 824 allocs** on the audit host, and **1,799 µs / 2,522 → 686 µs / 369** on OC424 (arm64). |
-| G2 | `fdc8ed58` (#227) | The GPU poll runs at most once per 30 s (failures cached too), the basic-info identity is memoised per process, and `--query-gpu` is tried before the XML path. Basic-info spawns: **3 per upload (432/day) → first upload only**; nvidia-smi: **125 ms → 23 ms** per call on an RTX 5070 Ti. |
+| G2 | `fdc8ed58` (#227) | The GPU poll runs at most once per 30 s (failures cached too), the basic-info identity is memoised per process, and `--query-gpu` is tried before the XML path. Basic-info spawns: the independent re-check measured **4 per upload on OC424** (`lspci`, `pveversion`, `systemd-detect-virt`, `uname`) — 12 in a 150 s window at a 1-minute info interval, against 4 for main (first upload only); the earlier "3 per upload" missed `pveversion`, which does fire on a host that looks like Proxmox. nvidia-smi: **125 ms → 23 ms** per call on an RTX 5070 Ti. |
 | G3 | `874c3d13` (#228) | Pooled `getdents` process count: **5,000 processes 2.94 ms / 10,033 allocs → 1.41 ms / 3 allocs**, 290 real processes 350 µs → 209 µs; **200 mounts 539 µs / 579 allocs → 21 µs / 28**. The re-measurement is written up in `docs/AGENT-FOOTPRINT.md`. |
 
 Still open from the same audit:
@@ -59,15 +59,28 @@ Still open from the same audit:
   (14× the same measurement in a 14-task fixture), delivery has no fan-out
   ledger, and there is no dispatch jitter. This is the only remaining step that
   touches dispatch admission semantics.
-- **G5** — design only (`docs/PROBE-PAYLOAD-DESIGN.md`, merged as `a62a18a1`):
-  permessage-deflate first, then the cheap trims, then static-field deltas. The
-  report is still **1,245 B** on the wire, uncompressed, ≈**20.5 MiB/day** at the
-  5 s interval.
+- **G5** — permessage-deflate is **already in production**, not a remaining
+  optimisation: the Agent offers it by default (`newWSDialer`,
+  `EnableCompression: !flags.DisableCompression`, in v1.8.12) and the panel
+  upgrades the client socket with `api.EnableWebSocketCompression` (v1.8.20). A
+  direct upgrade request against the running panel answers `101` with
+  `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover;
+  client_no_context_takeover`, and plain without the offer. There is no second
+  upgrader — the pinned handshake rides the same socket. What remains is small:
+  the flag is named `--disable-compression` (an alias was proposed), and the
+  cheap field trims (64-hex `counter_epoch`, nanosecond `sampled_at`, the
+  `quality` map's repeated "ok") buy little once deflate is in front of them.
 - **G4** — a memory ceiling for 1 GB nodes: not started.
-- **24 h traffic counter re-measurement** — owed, and it matters because the two
-  available figures disagree: the payload implies **≈20.5 MiB/day** (1,245 B ×
-  17,280 reports) while a 90 s socket sample read **≈12–13 MiB/day**, which is a
-  lower bound because it samples the kernel's per-socket accumulators.
+- **24 h traffic counter** — an exact figure is still owed, but the interim
+  measurement replaces both earlier numbers. The panel's own rollups put the
+  fleet at **≈15,300–15,500 reports/day**, not 17,280: the 1 s report ticker
+  quantises the 5 s target to 5–6 s. A 300 s socket sample on the canary read
+  **1,056 B up and 97 B down per report** — already deflated, because the panel
+  negotiates permessage-deflate (see G5) — so the Agent sends **≈15.5 MiB/day**.
+  The uncompressed payload of 1,245 B would put the same report count at
+  18.3 MiB/day, which makes "20.5 MiB/day" only a pre-compression upper bound. The panel's `net.in/out.rate` is interface-wide — on
+  OC424 it reads ~11.2 GiB/day for the whole host — and must not be quoted as
+  Agent traffic.
 
 **24 h canary (2026-12-11):** `Auto-oc424-canary-g7g10` (uuid 73824e2f…, agent
 1.8.21 built from the pre-merge branch) was still running on OC424 at the last
