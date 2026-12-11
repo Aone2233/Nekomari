@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           case "$RELEASE_TAG" in
             v1.7.30|v1.8.0|v1.8.1) prefix=manual- ;;
-            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20) prefix='' ;;
+            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21) prefix='' ;;
             *) echo '::error::manual-only Agent publication requires explicit review for this tag'; exit 1 ;;
           esac
           shopt -s nullglob
@@ -522,7 +522,7 @@ jobs:
           name: ${{ needs.resolve.outputs.tag }}
           draft: true
           make_latest: false
-          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' }}
+          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' }}
           overwrite_files: false
           fail_on_unmatched_files: true
           generate_release_notes: true
@@ -657,6 +657,15 @@ jobs:
             > is what an image update does) attaches a different one, so the panel comes
             > up empty and shows the install wizard. The data is orphaned, not deleted.
             > A named volume or a bind mount both work.
+
+            v1.8.21 is the first Agent release since v1.8.12: an opt-in Agent that
+            re-reads the immutable parts of /proc once per report, counts processes in
+            a single getdents pass, polls nvidia-smi at most once per 30 s and asks it
+            for five fields instead of the whole XML, can send HEAD or Range probe
+            requests, and caches probe DNS answers. The panel now pings every Agent
+            every 15 s and keeps a dropped node online for 60 s, which stops nodes on
+            lossy paths from blinking offline. New tasks default to one probe attempt.
+            Nothing changes for an Agent or panel left at its current version.
 
             See [FORK.md](https://github.com/${{ github.repository }}/blob/main/FORK.md)
             for provenance, and `docs/TESTING.md` for which tests need a privileged or
