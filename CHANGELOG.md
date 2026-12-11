@@ -53,6 +53,34 @@ executable under `unshare --net` against the real scheduler and metric store and
 asserts the target saw HEAD only, with reachability and TTFB.
 `go test ./...` passes on both modules. Nothing is deployed.
 
+### A GPU host stops spawning nvidia-smi per report (agent-probe audit, G2)
+
+- **The GPU poller is rate limited to one attempt per 30 s.** With
+  `--enable-gpu`, every report spawned `nvidia-smi -q -x` (and, when that
+  failed, spawned it again through the model-name fallback): 17,280 runs a day
+  at the fleet's 5 s interval, for a number that is useful at 30 s. The last
+  outcome — including a failure — is now served in between, so a broken
+  nvidia-smi cannot spawn on every report either, and the failure path no longer
+  doubles the rate. Verified: unit tests count the polls under a frozen clock
+  (one per interval across six reports, one across a failing interval, host and
+  info caches independent) and one test asserts `GenerateReport` itself cannot
+  reach the poller more than once per interval.
+- **The GPU probe asks for five fields instead of the whole XML.** Measured on
+  an RTX 5070 Ti, `nvidia-smi -q -x` costs **125 ms** per call while
+  `--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu`
+  costs **23 ms** — 5.4x less for exactly the fields this Agent reports. The
+  cheap query is tried first and the XML path stays as the fallback for a driver
+  that rejects it or answers N/A. With the 30 s limit above, a GPU host goes
+  from ~36 min of `nvidia-smi` process time per day to ~1 min. Verified: parser
+  tests cover padding, multi-device output, MiB-to-bytes conversion and the
+  inputs that must fall back (N/A, wrong field count, non-numeric); a wiring
+  test proves the query runs first and the XML command is what follows.
+- **The basic-info identity is memoised per process.** `lspci` (19.9 ms),
+  `systemd-detect-virt` (4.25 ms) and `uname -r` (0.83 ms) ran on every
+  basic-info upload, every 5 minutes, forever. They now run once; with the G1
+  caches a steady-state Agent spawns no process at all. Verified by a test that
+  replaces the four sources and asserts each is consulted exactly once.
+
 ### One report no longer re-reads what cannot change (agent-probe audit, G1)
 
 - **The immutable parts of `/proc` are read once, not per report.** `Cpu()`

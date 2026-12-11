@@ -69,8 +69,10 @@ measured at 728,628 -> 233,838 ns and 2,078 -> 824 allocations per report, with
 the wire unchanged. Still open from the same audit (evidence:
 `.runtest/lean-2026-12-10/REPORT.md`): **G3** (`ProcessCount` over `/proc` and
 the mount-table parse at 5,000 processes / 200 mounts), **G5** (report payload
-and compression), **G2** (nvidia-smi per report on a GPU host — needs a host
-with a card), **G4** (memory ceiling for 1 GB nodes), and **G9** on the panel
+and compression), **G2** (done on `feat/probe-lean-g2`: one GPU poll per 30 s and a memoised
+basic-info identity — the optional switch from `nvidia-smi -q -x` to
+`--query-gpu` still needs a host with a card to measure), **G4** (memory ceiling
+for 1 GB nodes), and **G9** on the panel
 (one probe per target instead of per task, plus dispatch jitter), which is the
 only remaining step that touches dispatch admission semantics.
 
