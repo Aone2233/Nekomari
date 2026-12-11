@@ -70,22 +70,31 @@ Still open from the same audit:
   the flag is named `--disable-compression` (an alias was proposed), and the
   cheap field trims (64-hex `counter_epoch`, nanosecond `sampled_at`, the
   `quality` map's repeated "ok") buy little once deflate is in front of them.
-- **G4** — implemented on `feat/g4-memory-ceiling`, opt-in by design. Two
+- **G4** — merged as `b9799594` (#236), opt-in by design. Two
   profiles for the Go runtime soft heap limit: `guard` (default, 64 MiB) sits
   well above the working set, so it changes nothing at steady state and only
   sharpens collection if the heap runs away; `small` (opt-in, 8 MiB) trades CPU
   for resident memory; `off` and an explicit `--memory-ceiling-mib` also exist.
-  Measured on the 1 GB test node (722 MiB, 1 vCPU, Debian 12, no Agent installed
-  — the report loop ran as a harness): unrestricted 12,024 KiB median RSS,
-  3,048 collections/min, 152.7 ms/min of pause; at 8 MiB **11,332 KiB, 9,071
-  collections/min, 372 ms/min** — 5.8% less RSS for about three times the
-  collections, and 12 MiB behaves like unrestricted, as the audit said. A 24 MiB
-  transient allocation under the 8 MiB limit neither OOMed nor stopped reporting
-  (253,303 reports in 90 s) and RSS returned to baseline. The audit's −20% RSS
-  and 5→40 collections/min did **not** reproduce to the digit: that run drove the
-  Agent's 5 s loop, this one a tight loop, so only the direction carries over.
-  Remaining: decide which fleet nodes take `small` (the audit's guidance is
-  1 GB nodes only) and measure it there.
+  Two measurements on the 1 GB test node (722 MiB, 1 vCPU, Debian 12). First a
+  tight-loop harness, driving the Agent's own report function: unrestricted
+  12,024 KiB median RSS, 3,048 collections/min, 152.7 ms/min of pause; at 8 MiB
+  **11,332 KiB, 9,071 collections/min, 372 ms/min**, and 12 MiB behaves like
+  unrestricted, as the audit said. A 24 MiB transient allocation under the 8 MiB
+  limit neither OOMed nor stopped reporting (253,303 reports in 90 s) and RSS
+  returned to baseline. Then **two 30-minute runs over a real WebSocket**
+  (local gorilla stub, no TLS, same machine): `guard` 20,516 KiB median RSS with
+  28 collections (0.9/min) and 1.94 ms of pause, `small` **17,476 KiB with 1,538
+  collections (50/min) and 52.67 ms**, i.e. **−3,040 KiB (−14.8%) for 54× the
+  collections**; the CPU cost measured over ten minutes is **0.032% → 0.099%,
+  +0.067 points ≈ 2.1 s/hour**, with **0.034 ms of STW per collection** and 0.003%
+  of the time in STW either way.
+  Settled scope: `small` is for nodes with **≤ 1 GiB of memory** and stays
+  **opt-in** — 3 MiB is worth 2.1 s/hour on a 1 vCPU node and meaningless on a
+  64 GB one, so the default does not move.
+  Bounds on the numbers: both runs were TLS-less (the fleet uses https), the stub
+  is not the panel, and each run was 30 minutes rather than 24 hours. Against the
+  audit's 13.66 → 10.95 MiB (−20%) and 5 → 40 collections/min only the direction
+  and the "about 3 MiB" scale agree; the absolute values are not comparable.
 - **24 h traffic counter** — an exact figure is still owed, but the interim
   measurement replaces both earlier numbers. The panel's own rollups put the
   fleet at **≈15,300–15,500 reports/day**, not 17,280: the 1 s report ticker
