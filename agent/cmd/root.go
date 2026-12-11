@@ -12,8 +12,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 	"syscall"
+	"time"
 
 	"github.com/Aone2233/nekomari/agent/dnsresolver"
 	"github.com/Aone2233/nekomari/agent/monitoring/netstatic"
@@ -181,6 +181,11 @@ var RootCmd = &cobra.Command{
 		tokenOnCommandLine = os.Getenv("AGENT_TOKEN") == "" && tokenFlagProvided(os.Args)
 		if flags.PreferIPVersion != "" && flags.PreferIPVersion != "4" && flags.PreferIPVersion != "6" {
 			return fmt.Errorf("invalid --prefer-ip-version value %q: expected 4 or 6", flags.PreferIPVersion)
+		}
+		// Set the runtime soft heap limit before any monitoring starts, so the
+		// first report already runs under it.
+		if err := applyMemoryCeiling(flags.MemoryProfile, flags.MemoryCeilingMiB); err != nil {
+			return err
 		}
 		// 捕获中止信号，优雅退出
 		stopCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -354,6 +359,8 @@ func init() {
 	RootCmd.PersistentFlags().BoolVar(&flags.MemoryReportRawUsed, "memory-exclude-bcf", false, "Use \"raminfo.Used = v.Total - v.Free - v.Buffers - v.Cached\" calculation for memory usage")
 	RootCmd.PersistentFlags().StringVar(&flags.CustomDNS, "custom-dns", "", "Custom DNS server to use (e.g. 8.8.8.8, 114.114.114.114). By default, the program uses the system DNS resolver.")
 	RootCmd.PersistentFlags().IntVar(&flags.DNSCacheTTL, "dns-cache-ttl", 0, "Cache probe DNS answers for this many seconds (0 disables; opt-in)")
+	RootCmd.PersistentFlags().StringVar(&flags.MemoryProfile, "memory-profile", "guard", "Go runtime soft heap limit profile: guard (default, 64 MiB cap that only bites on runaway growth), small (opt-in, 8 MiB, trades CPU for resident memory), off")
+	RootCmd.PersistentFlags().IntVar(&flags.MemoryCeilingMiB, "memory-ceiling-mib", 0, "Explicit soft heap limit in MiB; overrides --memory-profile (0 uses the profile default)")
 	RootCmd.PersistentFlags().BoolVar(&flags.EnableGPU, "gpu", false, "Enable detailed GPU monitoring (usage, memory, multi-GPU support)")
 	RootCmd.PersistentFlags().BoolVar(&flags.ShowWarning, "show-warning", false, "Show security warning on Windows, run once as a subprocess")
 	RootCmd.PersistentFlags().StringVar(&warningPanelHost, "warning-panel-host", "", "Panel host shown by the notification helper")

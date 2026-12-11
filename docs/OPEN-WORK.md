@@ -70,7 +70,22 @@ Still open from the same audit:
   the flag is named `--disable-compression` (an alias was proposed), and the
   cheap field trims (64-hex `counter_epoch`, nanosecond `sampled_at`, the
   `quality` map's repeated "ok") buy little once deflate is in front of them.
-- **G4** — a memory ceiling for 1 GB nodes: not started.
+- **G4** — implemented on `feat/g4-memory-ceiling`, opt-in by design. Two
+  profiles for the Go runtime soft heap limit: `guard` (default, 64 MiB) sits
+  well above the working set, so it changes nothing at steady state and only
+  sharpens collection if the heap runs away; `small` (opt-in, 8 MiB) trades CPU
+  for resident memory; `off` and an explicit `--memory-ceiling-mib` also exist.
+  Measured on the 1 GB test node (722 MiB, 1 vCPU, Debian 12, no Agent installed
+  — the report loop ran as a harness): unrestricted 12,024 KiB median RSS,
+  3,048 collections/min, 152.7 ms/min of pause; at 8 MiB **11,332 KiB, 9,071
+  collections/min, 372 ms/min** — 5.8% less RSS for about three times the
+  collections, and 12 MiB behaves like unrestricted, as the audit said. A 24 MiB
+  transient allocation under the 8 MiB limit neither OOMed nor stopped reporting
+  (253,303 reports in 90 s) and RSS returned to baseline. The audit's −20% RSS
+  and 5→40 collections/min did **not** reproduce to the digit: that run drove the
+  Agent's 5 s loop, this one a tight loop, so only the direction carries over.
+  Remaining: decide which fleet nodes take `small` (the audit's guidance is
+  1 GB nodes only) and measure it there.
 - **24 h traffic counter** — an exact figure is still owed, but the interim
   measurement replaces both earlier numbers. The panel's own rollups put the
   fleet at **≈15,300–15,500 reports/day**, not 17,280: the 1 s report ticker
