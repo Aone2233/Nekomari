@@ -76,9 +76,13 @@ Still open from the same audit:
   fleet at **≈15,300–15,500 reports/day**, not 17,280: the 1 s report ticker
   quantises the 5 s target to 5–6 s. A 300 s socket sample on the canary read
   **1,056 B up and 97 B down per report** — already deflated, because the panel
-  negotiates permessage-deflate (see G5) — so the Agent sends **≈15.5 MiB/day**.
-  The uncompressed payload of 1,245 B would put the same report count at
-  18.3 MiB/day, which makes "20.5 MiB/day" only a pre-compression upper bound. The panel's `net.in/out.rate` is interface-wide — on
+  negotiates permessage-deflate (see G5) — which puts that sample at
+  **≈15.5 MiB/day**; the uncompressed payload of 1,245 B would put the same
+  report count at 18.3 MiB/day, so "20.5 MiB/day" is only a pre-compression upper
+  bound. A **continuous counter started 2026-12-11 16:00 (+08)** samples the
+  canary's socket every 60 s (`/home/ubuntu/traffic-counter/canary-24h.jsonl`) and
+  reads **≈12.4 MiB/day** in its first minutes; its 24 h total replaces both
+  figures. The panel's `net.in/out.rate` is interface-wide — on
   OC424 it reads ~11.2 GiB/day for the whole host — and must not be quoted as
   Agent traffic.
 
@@ -87,6 +91,30 @@ Still open from the same audit:
 check — 20 h 36 m uptime, 24 MB RSS, 36 metric series — with its review
 scheduled for 2026-12-11 18:00 (+08). It compares the new Agent against the
 v1.8.20 panel; it does not exercise G7's HEAD path, which needs the new panel.
+
+**Next release (v1.8.21):** the first Agent release since v1.8.12 — v1.8.13–v1.8.20
+were panel-only — carrying the six merged probe-lean changes (G1, G2, G3, G7, G8,
+G10). G5 needs no code: permessage-deflate already ships on both ends.
+
+Gates, in order:
+
+1. the 24 h canary review (`Auto-oc424-canary-g7g10`, scheduled 2026-12-11 18:00
+   +08) — the only evidence that the new Agent is stable against the v1.8.20 panel;
+2. the exact 24 h traffic counter running on that node
+   (`/home/ubuntu/traffic-counter/canary-24h.jsonl`) so the release note quotes a
+   measurement instead of a range;
+3. release prep: a plain `X.Y.Z` version in `build.sh`, `[Unreleased]` renamed to
+   the release section, the plugin version test, then the tag;
+4. the release workflow: both architectures, 11/11;
+5. panel canary from a staging compose project on OC424 (never the production
+   container), then the panel cutover with its 9/9 check;
+6. agent rollout in batches — canary node, then the small nodes, then the rest —
+   keeping one rollback copy per node; Windows-WAN stays on its verified v1.8.7.
+
+Not in v1.8.21: G9 wiring (it changes dispatch authority and needs its own
+canary — v1.8.22), G4 (scope not yet agreed; the candidate test host is
+`2604:abc0:50::11:601e`, 722 MiB RAM / 1 vCPU, reachable from OC424), and the G5
+flag alias.
 
 **Production database (2026-11-30):**
 
