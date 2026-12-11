@@ -147,18 +147,17 @@ func GenerateReport() []byte {
 	mark("cpu", cpu.Valid)
 	mark("cgroup", cg != nil)
 
-	ram := unit.Ram()
-	available, cached, buffers, zswap := unit.MemoryDetails()
+	// One /proc/meminfo parse feeds RAM, swap and the additive detail fields.
+	mem := unit.MemorySnapshot()
 	data.Ram = usageReport{
-		Total: ram.Total, Used: ram.Used, Mode: ram.Mode,
-		Available: available, Cached: cached, Buffers: buffers, Zswap: zswap,
+		Total: mem.Ram.Total, Used: mem.Ram.Used, Mode: mem.Ram.Mode,
+		Available: mem.Available, Cached: mem.Cached, Buffers: mem.Buffers, Zswap: mem.Zswap,
 	}
-	mark("ram", ram.Valid)
-	data.Quality["ram_mode"] = ram.Mode
+	mark("ram", mem.Ram.Valid)
+	data.Quality["ram_mode"] = mem.Ram.Mode
 
-	swap := unit.Swap()
-	data.Swap = usageReport{Total: swap.Total, Used: swap.Used}
-	mark("swap", swap.Valid)
+	data.Swap = usageReport{Total: mem.Swap.Total, Used: mem.Swap.Used}
+	mark("swap", mem.Swap.Valid)
 	load := unit.Load()
 	data.Load = loadReport{Load1: load.Load1, Load5: load.Load5, Load15: load.Load15}
 	mark("load", load.Valid)

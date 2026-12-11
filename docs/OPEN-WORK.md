@@ -62,6 +62,18 @@ Before any rollout, repeat the measurement on a real task mix — the fixture is
 loopback, so its byte counts are not a WAN figure — and note that G2's
 nvidia-smi cost still needs a host with a card.
 
+**Agent host cost (2026-12-10, open):** G1 of the probe audit is on
+`feat/probe-lean-g1` — one report now reads the immutable parts of `/proc`
+once (static CPU identity, boot id, one meminfo parse, memoised mount table),
+measured at 728,628 -> 233,838 ns and 2,078 -> 824 allocations per report, with
+the wire unchanged. Still open from the same audit (evidence:
+`.runtest/lean-2026-12-10/REPORT.md`): **G3** (`ProcessCount` over `/proc` and
+the mount-table parse at 5,000 processes / 200 mounts), **G5** (report payload
+and compression), **G2** (nvidia-smi per report on a GPU host — needs a host
+with a card), **G4** (memory ceiling for 1 GB nodes), and **G9** on the panel
+(one probe per target instead of per task, plus dispatch jitter), which is the
+only remaining step that touches dispatch admission semantics.
+
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
 closed the stale-reader hold on OC424. Keep the verified recovery points;
 do not reinsert missing history from old snapshots. Before further upgrades,
@@ -2271,7 +2283,6 @@ the plugin/`allowSystemRPC` second factor, is now described in
 | D10 | **How much of the remaining frontend polish to do at once** | Three known batches: ~33 unconverted `toLocaleString*` sites (the helper now exists), ~24 re-implementations of the mutation-envelope check, and 8 `dangerouslySetInnerHTML` sites fed by locale strings | Each is mechanical but wide; they are the kind of change that is safe alone and risky mixed with a release |
 | D11 | **Agent privilege and platform footprint** | Non-root agents are still the exception (MAC-WAN); ICMP tasks force root on hosts without `setcap`. Windows/macOS agent footprint and peak memory are unmeasured. Ping precision shipped in v1.6.24, so it is no longer part of this decision | Moving agents between users/init systems is a fleet-wide change; the footprint gaps are measurements, not code |
 | D12 | **Independent-media recovery and legacy retention** | MAC-WAN custody, actual pre/post encrypted recovery, encrypted nightly schedule and v1.7.3 health/heartbeat alerts are delivered. Owner reports offline copy downloaded; actual independent-media restore remains unverified. | No identity on OC424/OVH; same-UID Hermes/root/Docker remain trusted. All old plaintext/manual rollback copies remain; deletion and periodic restore-drill policy still need explicit treatment |
-
 
 ## How to read this
 

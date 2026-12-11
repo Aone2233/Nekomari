@@ -2,11 +2,75 @@ package monitoring
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/shirou/gopsutil/v4/disk"
 )
+
+// disk.Partitions re-parses the mount table on every call: measured 92 us on a
+// 33-mount host where the two statfs calls that follow cost 1.5 us together. So
+// the table, not the statfs, is what to cache. The cache is keyed on the
+// identity of /proc/mounts and /proc/self/mountinfo: when either changes, the
+// next report re-reads.
+var (
+	// diskPartitionsFn is a seam; tests replace it to count reads.
+	diskPartitionsFn = disk.Partitions
+	// mountTableStampFn is a seam returning a cheap identity for the mount table.
+	mountTableStampFn = func() string {
+		var b strings.Builder
+		for _, path := range []string{"/proc/mounts", "/proc/self/mountinfo"} {
+			info, err := os.Stat(path)
+			if err != nil {
+				// Unknown identity: never serve a cached table.
+				return ""
+			}
+			fmt.Fprintf(&b, "%s:%d:%d;", path, info.ModTime().UnixNano(), info.Size())
+		}
+		return b.String()
+	}
+	diskPartitionCache struct {
+		sync.Mutex
+		entries map[bool]diskPartitionCacheEntry
+	}
+)
+
+type diskPartitionCacheEntry struct {
+	stamp string
+	parts []disk.PartitionStat
+}
+
+func cachedPartitions(all bool) ([]disk.PartitionStat, error) {
+	stamp := mountTableStampFn()
+	if stamp == "" {
+		return diskPartitionsFn(all)
+	}
+	diskPartitionCache.Lock()
+	entry, ok := diskPartitionCache.entries[all]
+	diskPartitionCache.Unlock()
+	if ok && entry.stamp == stamp {
+		return entry.parts, nil
+	}
+	parts, err := diskPartitionsFn(all)
+	if err != nil {
+		return nil, err
+	}
+	diskPartitionCache.Lock()
+	if diskPartitionCache.entries == nil {
+		diskPartitionCache.entries = make(map[bool]diskPartitionCacheEntry)
+	}
+	diskPartitionCache.entries[all] = diskPartitionCacheEntry{stamp: stamp, parts: parts}
+	diskPartitionCache.Unlock()
+	return parts, nil
+}
+
+func resetDiskPartitionCacheForTest() {
+	diskPartitionCache.Lock()
+	diskPartitionCache.entries = nil
+	diskPartitionCache.Unlock()
+}
 
 type DiskInfo struct {
 	Total  uint64      `json:"total"`
@@ -26,7 +90,7 @@ type DiskMount struct {
 func Disk() DiskInfo {
 	diskinfo := DiskInfo{Valid: true}
 	// 获取所有分区，使用 true 避免物理磁盘被 gopsutil 错误排除
-	usage, err := disk.Partitions(true)
+	usage, err := cachedPartitions(true)
 	if err != nil {
 		diskinfo.Valid = false
 		diskinfo.Total = 0
@@ -205,7 +269,7 @@ func DiskList() ([]string, error) {
 			}
 		}
 	} else {
-		usage, err := disk.Partitions(true)
+		usage, err := cachedPartitions(true)
 		if err != nil {
 			return nil, err
 		}
