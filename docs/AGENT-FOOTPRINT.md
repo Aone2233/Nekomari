@@ -291,8 +291,12 @@ inside it:
 | G1 | 9 | 432 |
 | G2 / G3 | 3 (the first upload only) | 3, then **0 in steady state** |
 
-`free` and `pveversion` never ran: the first is only used by `agent --check-mem`,
-the second only on the Proxmox detection path.
+`free` never ran — it is only used by `agent --check-mem` — but `pveversion`
+**did**, so the three commands above are a floor rather than the whole story: the
+independent re-check on OC424 counted **four spawns per upload** (`lspci`,
+`pveversion`, `systemd-detect-virt`, `uname`), **12 in a 150 s window at a
+one-minute info interval**, against the first upload only for the merged build.
+Whether the fourth fires depends on the host looking like Proxmox.
 
 ### Scale
 
