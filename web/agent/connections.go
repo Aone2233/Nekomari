@@ -22,8 +22,19 @@ var (
 		id     int64
 		expire time.Time
 	})
-	mu = sync.RWMutex{}
+	// lastDisconnect records when a node's socket went away, so the status list
+	// can keep it online for a short grace period instead of blinking whenever a
+	// lossy path reconnects. Command and exec paths still require a live
+	// connection: only GetAllOnlineUUIDs reads this map.
+	lastDisconnect = make(map[string]time.Time)
+	mu             = sync.RWMutex{}
 )
+
+// onlineGrace is how long a node stays listed as online after its socket drops.
+var onlineGrace = 60 * time.Second
+
+// nowFn is a seam for the grace window's clock.
+var nowFn = time.Now
 
 const recentReportRetention = time.Minute
 
@@ -92,6 +103,7 @@ func DeleteClientConditionally(uuid string, connToRemove *connection.SafeConn) {
 		delete(connectedClients, uuid)
 		delete(v2Clients, uuid)
 		retirePinnedWSLocked(uuid)
+		lastDisconnect[uuid] = nowFn()
 	}
 }
 func DeleteConnectedClients(uuid string) {
@@ -103,6 +115,7 @@ func DeleteConnectedClients(uuid string) {
 	delete(connectedClients, uuid)
 	delete(v2Clients, uuid)
 	retirePinnedWSLocked(uuid)
+	lastDisconnect[uuid] = nowFn()
 }
 
 // ResetClient retires connection/presence/commands but preserves measurements.
@@ -116,6 +129,7 @@ func ResetClient(uuid string) {
 	delete(v2Clients, uuid)
 	retirePinnedWSLocked(uuid)
 	delete(presenceOnly, uuid)
+	delete(lastDisconnect, uuid)
 	delete(reportClamps, uuid)
 	DeleteV2EventQueue(uuid)
 	mu.Unlock()
@@ -151,21 +165,32 @@ func SetPresence(uuid string, connectionID int64, present bool) {
 	}
 	if cur, ok := presenceOnly[uuid]; ok && cur.id == connectionID {
 		delete(presenceOnly, uuid)
+		lastDisconnect[uuid] = nowFn()
 	}
 }
 
 // GetAllOnlineUUIDs returns a de-duplicated list of online UUIDs from both WebSocket and non-WebSocket agents.
 func GetAllOnlineUUIDs() []string {
-	mu.RLock()
-	defer mu.RUnlock()
+	// A write lock: expired grace entries are pruned on the same pass.
+	mu.Lock()
+	defer mu.Unlock()
 	set := make(map[string]struct{})
 	for k := range connectedClients {
 		set[k] = struct{}{}
 	}
-	now := time.Now()
+	now := nowFn()
 	for k, v := range presenceOnly {
 		if v.expire.After(now) {
 			set[k] = struct{}{}
+		}
+	}
+	// The grace window: a node whose socket just dropped stays listed, so a
+	// reconnect on a lossy path does not blink the status in the panel.
+	for k, at := range lastDisconnect {
+		if now.Sub(at) < onlineGrace {
+			set[k] = struct{}{}
+		} else {
+			delete(lastDisconnect, k)
 		}
 	}
 	res := make([]string, 0, len(set))
