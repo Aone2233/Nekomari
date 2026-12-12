@@ -4,8 +4,12 @@
 // The panel dispatches one probe per task, so two tasks pointing at one target
 // from one node measure it twice in a cycle. The grouping half
 // (utils/probeGroup.go) decides which tasks are the same probe; this ledger
-// records, per dispatch, which followers may reuse the leader's result, and is
-// consumed exactly once so a retried result cannot answer a later cycle.
+// records, per dispatch, which followers may reuse the leader's result.
+//
+// One dispatch can produce two results for the same leader: the main target and,
+// when the task has a Reference, the role="reference" point. The entry is
+// therefore consumed once per role and dropped when the roles the leader owes
+// have arrived (or when it expires).
 package fanout
 
 import (
@@ -13,8 +17,10 @@ import (
 	"time"
 )
 
-// Key identifies one dispatch: the node, the leader task, and the dispatch
-// ticket the panel minted for that delivery.
+// Key identifies one dispatch: the node and the leader task. A per-delivery
+// ticket would tighten this to (client, leader, nonce); the Agent's result
+// carries no ticket today, so Nonce stays empty and the entry is replaced at the
+// next dispatch of the same leader.
 type Key struct {
 	Client string
 	Leader uint
@@ -22,11 +28,13 @@ type Key struct {
 }
 
 // Entry is one planned cycle: the leader measures, the followers reuse that
-// measurement as long as their definition has not changed since the dispatch.
+// measurement when their definition has not changed since the dispatch.
 type Entry struct {
 	Identity  string
 	Followers []uint
 	Expires   time.Time
+	Pending   int             // results the leader still owes (1, or 2 with a reference)
+	Seen      map[string]bool // roles already answered
 }
 
 // Ledger is bounded and memory only: a restart loses at most one cycle, which
@@ -45,12 +53,15 @@ func New(max int) *Ledger {
 	return &Ledger{max: max, entries: make(map[Key]Entry)}
 }
 
-// Plan records one dispatch and the followers that may reuse its result. It
-// returns false when the entry was not stored, which must never block the
-// dispatch itself.
-func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.Time) bool {
+// Plan records one dispatch. pending is how many results the leader will send:
+// one, or two when the task also probes a reference. It returns false when the
+// entry was not stored, which must never block the dispatch.
+func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.Time, pending int) bool {
 	if key.Client == "" || len(followers) == 0 {
 		return false
+	}
+	if pending <= 0 {
+		pending = 1
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -59,22 +70,38 @@ func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.T
 	}
 	followersCopy := make([]uint, len(followers))
 	copy(followersCopy, followers)
-	l.entries[key] = Entry{Identity: identity, Followers: followersCopy, Expires: expires}
+	l.entries[key] = Entry{
+		Identity:  identity,
+		Followers: followersCopy,
+		Expires:   expires,
+		Pending:   pending,
+		Seen:      make(map[string]bool, pending),
+	}
 	return true
 }
 
-// Consume takes the entry for one result and removes it, so a duplicate result
-// finds nothing. An expired entry is dropped rather than reused.
-func (l *Ledger) Consume(key Key, now time.Time) (Entry, bool) {
+// Consume takes the entry for one result of the given role. The same role never
+// consumes twice (so an Agent retry writes only the leader), and the entry goes
+// away once the leader owes nothing more.
+func (l *Ledger) Consume(key Key, role string, now time.Time) (Entry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry, ok := l.entries[key]
 	if !ok {
 		return Entry{}, false
 	}
-	delete(l.entries, key)
 	if !entry.Expires.After(now) {
+		delete(l.entries, key)
 		return Entry{}, false
+	}
+	if entry.Seen[role] {
+		return Entry{}, false
+	}
+	entry.Seen[role] = true
+	if len(entry.Seen) >= entry.Pending {
+		delete(l.entries, key)
+	} else {
+		l.entries[key] = entry
 	}
 	return entry, true
 }

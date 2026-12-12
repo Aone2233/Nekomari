@@ -154,6 +154,10 @@ func handleV2RPCOperation(ctx context.Context, uuid string, req v2.RawRequest, a
 		}); err != nil {
 			return failure("failed to save ping result", err)
 		}
+		// G9: when this cycle planned a fan-out, the leader's result answers the
+		// followers too. They are written after the leader, so a follower failure
+		// cannot cost the measurement the Agent reported.
+		fanoutPingFollowers(ctx, uuid, params)
 		return v2.Success(req.ID, gin.H{"status": "success"})
 	case v2.MethodAgentTaskResult:
 		var params v2.TaskResultParams
