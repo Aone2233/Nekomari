@@ -620,7 +620,7 @@ func newWSDialer() *websocket.Dialer {
 		HandshakeTimeout:  15 * time.Second,
 		NetDialContext:    dnsresolver.GetDialContextWithPreference(15*time.Second, flags.PreferIPVersion),
 		Proxy:             http.ProxyFromEnvironment,
-		EnableCompression: !flags.DisableCompression,
+		EnableCompression: !flags.DisableCompression && !flags.DisableWSCompression,
 	}
 	if flags.IgnoreUnsafeCert {
 		d.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}

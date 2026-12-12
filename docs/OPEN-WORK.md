@@ -81,8 +81,10 @@ Still open from the same audit:
   cycle** against 2 without fan-out) and both tasks held **9 rollup rows**, equal
   and without a gap.
   Still open from this round: the canary covered http only, one node and N=2, so
-  icmp/tcp tasks, tasks that differ in interval, and dispatch jitter are
-  untested.
+  icmp/tcp tasks end to end and dispatch jitter are untested. Tasks that differ in
+  interval are no longer a canary item: the interval is part of the grouping key
+  and `TestPlanProbeGroupsNeverMixesIntervals` pins it, so a future caller that
+  hands over a mixed list still cannot merge two schedules.
 - **G5** — permessage-deflate is **already in production**, not a remaining
   optimisation: the Agent offers it by default (`newWSDialer`,
   `EnableCompression: !flags.DisableCompression`, in v1.8.12) and the panel
@@ -91,7 +93,9 @@ Still open from the same audit:
   `Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover;
   client_no_context_takeover`, and plain without the offer. There is no second
   upgrader — the pinned handshake rides the same socket. What remains is small:
-  the flag is named `--disable-compression` (an alias was proposed), and the
+  `--disable-ws-compression` now exists for operators who want to stop deflating
+  WebSocket reports without losing the gzip POST fallback (the broader
+  `--disable-compression` still turns off both), and the
   cheap field trims (64-hex `counter_epoch`, nanosecond `sampled_at`, the
   `quality` map's repeated "ok") buy little once deflate is in front of them.
 - **G4** — merged as `b9799594` (#236), opt-in by design. Two
