@@ -116,29 +116,29 @@ check — 20 h 36 m uptime, 24 MB RSS, 36 metric series — with its review
 scheduled for 2026-12-11 18:00 (+08). It compares the new Agent against the
 v1.8.20 panel; it does not exercise G7's HEAD path, which needs the new panel.
 
-**Next release (v1.8.21):** the first Agent release since v1.8.12 — v1.8.13–v1.8.20
-were panel-only — carrying the six merged probe-lean changes (G1, G2, G3, G7, G8,
-G10). G5 needs no code: permessage-deflate already ships on both ends.
+**v1.8.21 (2026-12-12):** the first Agent release since v1.8.12 is published —
+tag `v1.8.21` on `0063b612`, GitHub release marked Pre-release, five
+architectures built and both deploy verifications green (11/11 jobs). It carries
+the six probe-audit changes, the two memory profiles (G4: `small` is for 1 GiB
+nodes or less and stays opt-in) and the panel heartbeat/offline-grace fix (P0).
 
-Gates, in order:
+The production panel was cut over to `ghcr.io/aone2233/nekomari:v1.8.21` on that
+digest with the databases backed up first (`.backup` under `mode=ro`,
+`quick_check` ok, 23 registrations before and after); the banner reports
+`v1.8.21 (hash: 0063b61)` and `/api/public`, `/install`, `/admin` answer 200 while
+the `/standalone` tool URLs keep their 301s.
 
-1. the 24 h canary review (`Auto-oc424-canary-g7g10`, scheduled 2026-12-11 18:00
-   +08) — the only evidence that the new Agent is stable against the v1.8.20 panel;
-2. the exact 24 h traffic counter running on that node
-   (`/home/ubuntu/traffic-counter/canary-24h.jsonl`) so the release note quotes a
-   measurement instead of a range;
-3. release prep: a plain `X.Y.Z` version in `build.sh`, `[Unreleased]` renamed to
-   the release section, the plugin version test, then the tag;
-4. the release workflow: both architectures, 11/11;
-5. panel canary from a staging compose project on OC424 (never the production
-   container), then the panel cutover with its 9/9 check;
-6. agent rollout in batches — canary node, then the small nodes, then the rest —
-   keeping one rollback copy per node; Windows-WAN stays on its verified v1.8.7.
+**P0 acceptance passed**: in the hour after the cutover, `is reconnected` was
+**0** on every node against a 46/hour baseline (AKKO 29, BERO 17), with zero error
+lines, and a 45-second capture on the staging panel showed the heartbeat pinging
+every **15.0 s** with a pong each time. AKKO's stale `komari.orderly2233.org`
+endpoint (retired by the operator) was replaced with
+`https://nekomari.orderly2233.org`, its agent now runs from a per-node token file
+with the shared auto-discovery key removed from the host, and the shared key
+still needs rotating in the panel.
 
-Not in v1.8.21: G9 wiring (it changes dispatch authority and needs its own
-canary — v1.8.22), G4 (scope not yet agreed; the candidate test host is
-`2604:abc0:50::11:601e`, 722 MiB RAM / 1 vCPU, reachable from OC424), and the G5
-flag alias.
+Still open for this release: the **Agent rollout** (the fleet still runs v1.8.12;
+only the canary node runs the new build) — it is waiting for an explicit decision.
 
 **Production database (2026-11-30):**
 
