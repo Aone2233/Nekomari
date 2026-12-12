@@ -53,25 +53,36 @@ Agent release is still v1.8.12 (v1.8.13–v1.8.20 were panel-only releases).
 
 Still open from the same audit:
 
-- **G9** — wired on `feat/g9-fanout-ledger` (draft #242), not merged. The
-  dispatch half plans each interval cycle with `utils.PlanProbeGroups`, records
-  one `internal/fanout` entry per (node, leader) and skips the followers; the
-  result half writes each follower from the leader's result after the leader's
-  own record, re-reading the row and requiring the probe identity to be unchanged
-  and the node to still apply, under `pingguard`. Counters `fanout_dispatched`,
-  `fanout_written`, `fanout_dropped_identity`, `fanout_dropped_membership`,
-  `fanout_dropped_reserved` and `fanout_expired` are logged once a minute for the
-  canary. Correlation is panel-only — the Agent's result carries no per-delivery
-  ticket, so an entry lives for one interval plus 10 s and a genuinely delayed
-  result can consume the next cycle's entry (one stale follower sample, recorded
-  in the design doc rather than hidden; a `Ticket` on the wire would tighten it
-  and needs an Agent release). The 14-task fixture is in
-  (`utils/fanout_fixture_test.go`, `web/api/client/fanout_fixture_test.go`): 14
-  identical tasks on one node produce **one** dispatch — target-side cost drops
-  by **13/14** — and the leader's single result still leaves **all 14 tasks with
-  exactly one point** in the cycle, with a duplicate Agent retry adding none.
-  Still to do: the two-identical-tasks canary on OC424 (needs an explicit
-  decision), and dispatch jitter is still not done.
+- **G9** — merged (`16378490`, #242). The dispatch half plans each interval cycle
+  with `utils.PlanProbeGroups`, records one `internal/fanout` entry per
+  (node, leader) and skips the followers; the result half writes each follower
+  from the leader's result after the leader's own record, re-reading the row and
+  requiring the probe identity to be unchanged and the node to still apply, under
+  `pingguard`. Counters `fanout_dispatched`, `fanout_written`,
+  `fanout_dropped_identity`, `fanout_dropped_membership`, `fanout_dropped_reserved`
+  and `fanout_expired` log once a minute. Correlation is panel-only — the Agent's
+  result carries no per-delivery ticket, so an entry lives for one interval plus
+  10 s and a genuinely delayed result can consume the next cycle's entry (one
+  stale follower sample; a `Ticket` on the wire would tighten it and needs an
+  Agent release).
+  Verified two ways. The 14-task fixture (`utils/fanout_fixture_test.go`,
+  `web/api/client/fanout_fixture_test.go`) shows 14 identical tasks on one node
+  producing **one** dispatch — target-side cost down **13/14** — while **all 14
+  tasks still receive exactly one point** per cycle, and a duplicate Agent retry
+  adds none. Then a live canary on OC424, entirely off production: a local build
+  of this branch as `nekomari:v1.8.21-g9` in a third compose project
+  (`nekomari-staging-g9`, `127.0.0.1:25782`), a temporary v1.8.12 Agent
+  (`g9-canary-node`, connected only to it) and two http tasks identical except
+  for their names (`g9-canary-alpha`, `g9-canary-beta`,
+  `http://127.0.0.1:25800/`, 30 s). Over 06:22:30-06:31:55 UTC (9.4 minutes, 19
+  cycles) `fanout_dispatched` reached **19** and `fanout_written` **18** (the
+  last cycle's result was still in flight), every drop counter stayed **0**, the
+  counting target saw **20 hits** (one self-check plus 19 probes, i.e. **1.0 per
+  cycle** against 2 without fan-out) and both tasks held **9 rollup rows**, equal
+  and without a gap.
+  Still open from this round: the canary covered http only, one node and N=2, so
+  icmp/tcp tasks, tasks that differ in interval, and dispatch jitter are
+  untested.
 - **G5** — permessage-deflate is **already in production**, not a remaining
   optimisation: the Agent offers it by default (`newWSDialer`,
   `EnableCompression: !flags.DisableCompression`, in v1.8.12) and the panel
