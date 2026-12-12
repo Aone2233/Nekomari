@@ -65,10 +65,13 @@ Still open from the same audit:
   ticket, so an entry lives for one interval plus 10 s and a genuinely delayed
   result can consume the next cycle's entry (one stale follower sample, recorded
   in the design doc rather than hidden; a `Ticket` on the wire would tighten it
-  and needs an Agent release). Still to do before this leaves draft: the 14-task
-  fixture showing target bytes down (N-1)/N **and** every task still receiving a
-  point each cycle, then the two-identical-tasks canary on OC424. Dispatch jitter
-  is still not done.
+  and needs an Agent release). The 14-task fixture is in
+  (`utils/fanout_fixture_test.go`, `web/api/client/fanout_fixture_test.go`): 14
+  identical tasks on one node produce **one** dispatch — target-side cost drops
+  by **13/14** — and the leader's single result still leaves **all 14 tasks with
+  exactly one point** in the cycle, with a duplicate Agent retry adding none.
+  Still to do: the two-identical-tasks canary on OC424 (needs an explicit
+  decision), and dispatch jitter is still not done.
 - **G5** — permessage-deflate is **already in production**, not a remaining
   optimisation: the Agent offers it by default (`newWSDialer`,
   `EnableCompression: !flags.DisableCompression`, in v1.8.12) and the panel

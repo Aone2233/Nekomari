@@ -169,7 +169,7 @@ func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task model
 			// Context is still active, continue.
 		}
 
-		agent_runtime.DispatchPing(clientUUID, v2.PingParams{
+		dispatchProbe(clientUUID, v2.PingParams{
 			TaskID:              task.Id,
 			Type:                task.Type,
 			Target:              task.Target,
@@ -306,6 +306,10 @@ func pingTasksFamilySkips(pingTasks []models.PingTask, addresses *clientAddressL
 func ReloadPingSchedule(pingTasks []models.PingTask) error {
 	return manager.Reload(pingTasks)
 }
+
+// dispatchProbe is the seam the fan-out fixture counts dispatches with; the
+// panel always dispatches through the agent runtime.
+var dispatchProbe = agent_runtime.DispatchPing
 
 // fanoutSlack is how long past one interval a planned entry may still answer a
 // result: long enough for a slow probe, short enough that a lost leader result
