@@ -374,6 +374,7 @@ func init() {
 	RootCmd.PersistentFlags().StringVar(&flags.RouteTargets, "route-targets", "", "Optional numeric return-route targets: telecom=IP,unicom=IP,mobile=IP; runs every 24 hours, requires traceroute -I -A")
 	RootCmd.PersistentFlags().StringVar(&flags.RouteStateFile, "route-state-file", "./route_probe_state.json", "Persistent 24-hour route probe state; keep the working directory across upgrades")
 	RootCmd.PersistentFlags().BoolVar(&flags.DisableCompression, "disable-compression", false, "Disable v2 gzip/permessage-deflate compression")
+	RootCmd.PersistentFlags().BoolVar(&flags.DisableWSCompression, "disable-ws-compression", false, "Disable only the WebSocket permessage-deflate offer; the gzip POST fallback still follows --disable-compression")
 	RootCmd.PersistentFlags().StringVar(&flags.PreferIPVersion, "prefer-ip-version", "", "Prefer IP version for dashboard connections: 4 or 6")
 	RootCmd.PersistentFlags().ParseErrorsWhitelist.UnknownFlags = true
 }

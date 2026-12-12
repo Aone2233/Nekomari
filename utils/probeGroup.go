@@ -96,6 +96,7 @@ type ProbeGroup struct {
 func PlanProbeGroups(tasks []models.PingTask, clients []string) []ProbeGroup {
 	type groupKey struct {
 		client   string
+		interval int
 		identity string
 	}
 	groups := make(map[groupKey][]uint)
@@ -108,7 +109,10 @@ func PlanProbeGroups(tasks []models.PingTask, clients []string) []ProbeGroup {
 			if !task.AppliesToClient(client) {
 				continue
 			}
-			key := groupKey{client: client, identity: identity.Key()}
+			// The interval is part of the key even though callers pass one interval's
+			// tasks: two tasks that fire on different schedules must never share a
+			// dispatch, and relying on the caller for that is a silent trap.
+			key := groupKey{client: client, interval: task.Interval, identity: identity.Key()}
 			groups[key] = append(groups[key], task.Id)
 		}
 	}
