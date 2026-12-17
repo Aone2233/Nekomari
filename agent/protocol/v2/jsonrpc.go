@@ -187,20 +187,24 @@ type reportParams struct {
 // PingParams mirrors the panel's dispatch shape. Additive v1.8 fields are
 // zero/empty for legacy tasks.
 type PingParams struct {
-	TaskID              uint   `json:"ping_task_id"`
-	Type                string `json:"ping_type"`
-	Target              string `json:"ping_target"`
-	Reference           string `json:"ping_reference,omitempty"`
-	ProbeAttempts       int    `json:"probe_attempts,omitempty"`
-	ProbeSpacingMS      int    `json:"probe_spacing_ms,omitempty"`
-	ProbeTimeoutMS      int    `json:"probe_timeout_ms,omitempty"`
-	HTTPMode            string `json:"http_mode,omitempty"`
-	HTTPExpectedStatus  string `json:"http_expected_status,omitempty"`
+	TaskID             uint   `json:"ping_task_id"`
+	Type               string `json:"ping_type"`
+	Target             string `json:"ping_target"`
+	Reference          string `json:"ping_reference,omitempty"`
+	ProbeAttempts      int    `json:"probe_attempts,omitempty"`
+	ProbeSpacingMS     int    `json:"probe_spacing_ms,omitempty"`
+	ProbeTimeoutMS     int    `json:"probe_timeout_ms,omitempty"`
+	HTTPMode           string `json:"http_mode,omitempty"`
+	HTTPExpectedStatus string `json:"http_expected_status,omitempty"`
 	// HTTPProbeMethod is the additive G7 opt-in verb: empty/get keeps the
 	// legacy GET, head sends HEAD (falling back to GET on 405/501), range
 	// sends "Range: bytes=0-0" and accepts 206.
-	HTTPProbeMethod string `json:"http_probe_method,omitempty"`
+	HTTPProbeMethod     string `json:"http_probe_method,omitempty"`
 	IPVersionPreference string `json:"ip_version_preference,omitempty"`
+	// Ticket is the panel's panel-side fan-out correlation token. It is
+	// optional and must be echoed back unchanged; old panels omit it, in which
+	// case the result carries no ticket either.
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // HTTPProbeReport is the additive HTTP phase breakdown. Pointers keep an
@@ -263,7 +267,7 @@ func BuildPingResultPayloadWithRole(taskID uint, pingType, role string, value in
 // 本函数保持旧签名与旧线缆形状（没有 value_us）：value 是毫秒，这是旧面板唯一认识的
 // 单位。真实测量路径请用 BuildPingResultPayloadWithRoleFamilyAndMicros 附带微秒值。
 func BuildPingResultPayloadWithRoleAndFamily(taskID uint, pingType, role, family string, value int, finishedAt time.Time) interface{} {
-	return buildPingResultPayload(taskID, pingType, role, family, value, nil, PingProbeStats{}, finishedAt)
+	return buildPingResultPayload(taskID, pingType, role, family, value, nil, PingProbeStats{}, "", finishedAt)
 }
 
 // BuildPingResultPayloadWithRoleFamilyAndMicros 在带 role/family 的负载上再附加微秒精度。
@@ -280,19 +284,19 @@ func BuildPingResultPayloadWithRoleAndFamily(taskID uint, pingType, role, family
 //   - 旧面板直接忽略不认识的 value_us（Go 的 json.Unmarshal 会跳过未知字段）。
 //
 // 本函数是 agent 真实测量路径唯一该用的构建函数。
-func BuildPingResultPayloadWithRoleFamilyAndMicros(taskID uint, pingType, role, family string, value int, valueUS int64, finishedAt time.Time) interface{} {
-	return buildPingResultPayload(taskID, pingType, role, family, value, &valueUS, PingProbeStats{}, finishedAt)
+func BuildPingResultPayloadWithRoleFamilyAndMicros(taskID uint, pingType, role, family string, value int, valueUS int64, ticket string, finishedAt time.Time) interface{} {
+	return buildPingResultPayload(taskID, pingType, role, family, value, &valueUS, PingProbeStats{}, ticket, finishedAt)
 }
 
 // BuildPingResultPayloadWithStats is the v1.8 additive path: the legacy
 // value/value_us fields are unchanged, and the multi-probe/HTTP/address fields
 // are written only when the corresponding pointer or string is present.
-func BuildPingResultPayloadWithStats(taskID uint, pingType, role, family string, value int, valueUS int64, stats PingProbeStats, finishedAt time.Time) interface{} {
-	return buildPingResultPayload(taskID, pingType, role, family, value, &valueUS, stats, finishedAt)
+func BuildPingResultPayloadWithStats(taskID uint, pingType, role, family string, value int, valueUS int64, stats PingProbeStats, ticket string, finishedAt time.Time) interface{} {
+	return buildPingResultPayload(taskID, pingType, role, family, value, &valueUS, stats, ticket, finishedAt)
 }
 
 // buildPingResultPayload 组装 ping 结果通知；valueUS 为 nil 时不写 value_us（旧形状）。
-func buildPingResultPayload(taskID uint, pingType, role, family string, value int, valueUS *int64, stats PingProbeStats, finishedAt time.Time) interface{} {
+func buildPingResultPayload(taskID uint, pingType, role, family string, value int, valueUS *int64, stats PingProbeStats, ticket string, finishedAt time.Time) interface{} {
 	params := map[string]interface{}{
 		"task_id":     taskID,
 		"ping_type":   pingType,
@@ -304,6 +308,9 @@ func buildPingResultPayload(taskID uint, pingType, role, family string, value in
 	}
 	if family != "" {
 		params["family"] = family
+	}
+	if ticket != "" {
+		params["ticket"] = ticket
 	}
 	if valueUS != nil {
 		params["value_us"] = *valueUS

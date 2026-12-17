@@ -431,6 +431,10 @@ type PingResultParams struct {
 	// 「同一任务、不同路径」拆成两条序列。旧 agent 不发该字段，此时为空，
 	// 行为与改动前完全一致。
 	Family string `json:"family,omitempty"`
+	// Ticket echoes the panel's per-dispatch fan-out ticket. Empty means the
+	// panel did not send one (old panel) or the Agent did not echo it (old
+	// Agent); the panel then falls back to the pre-ticket (node, task) match.
+	Ticket string `json:"ticket,omitempty"`
 	// Additive v1.8 probe-truth fields. Omitted by old Agents; zero values are
 	// always accompanied by the pointer, so `success=0` is not an absent field.
 	Attempts       *int             `json:"attempts,omitempty"`
@@ -482,6 +486,11 @@ type PingParams struct {
 	HTTPExpectedStatus  string `json:"http_expected_status,omitempty"`
 	HTTPProbeMethod     string `json:"http_probe_method,omitempty"`
 	IPVersionPreference string `json:"ip_version_preference,omitempty"`
+	// Ticket correlates the result with one planned fan-out cycle on the
+	// panel. Additive: old Agents ignore it and report no ticket, which the
+	// panel accepts as the legacy match; new Agents echo it so a delayed
+	// result cannot consume the next cycle's followers.
+	Ticket string `json:"ticket,omitempty"`
 }
 
 type MessageParams struct {

@@ -886,18 +886,18 @@ func runReferenceProbeConfig(conn *ws.SafeConn, p v2.PingParams, reference strin
 		}
 		value, valueUS := pingResultValues(latencyUS, err == nil)
 		if reason := unavailableReason(err); reason != "" {
-			uploadPingResult(conn, kind, v2.BuildPingResultPayloadWithStats(p.TaskID, kind, "reference", family, value, valueUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: reason}, time.Now()))
+			uploadPingResult(conn, kind, v2.BuildPingResultPayloadWithStats(p.TaskID, kind, "reference", family, value, valueUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: reason}, p.Ticket, time.Now()))
 			return
 		}
 		uploadPingResult(conn, kind, v2.BuildPingResultPayloadWithRoleFamilyAndMicros(
-			p.TaskID, kind, "reference", family, value, valueUS, time.Now()))
+			p.TaskID, kind, "reference", family, value, valueUS, p.Ticket, time.Now()))
 		return
 	}
 	cycle := runProbeCycle(measure, attempts, spacing)
 	value, valueUS := pingResultValues(cycle.firstUS, cycle.success > 0)
 	stats := cycle.stats()
 	uploadPingResult(conn, kind, v2.BuildPingResultPayloadWithStats(
-		p.TaskID, kind, "reference", cycle.family, value, valueUS, stats, time.Now()))
+		p.TaskID, kind, "reference", cycle.family, value, valueUS, stats, p.Ticket, time.Now()))
 }
 
 // runPingTask 保留旧签名，供既有测试/调用方使用。
@@ -960,11 +960,11 @@ func runPingTaskConfig(conn *ws.SafeConn, p v2.PingParams) {
 		})
 		pingResult, pingResultUS := pingResultValues(latencyUS, ok)
 		if unavailable != "" {
-			uploadPingResult(conn, pingType, v2.BuildPingResultPayloadWithStats(p.TaskID, pingType, "", family, pingResult, pingResultUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: unavailable}, time.Now()))
+			uploadPingResult(conn, pingType, v2.BuildPingResultPayloadWithStats(p.TaskID, pingType, "", family, pingResult, pingResultUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: unavailable}, p.Ticket, time.Now()))
 			return
 		}
 		uploadPingResult(conn, pingType, v2.BuildPingResultPayloadWithRoleFamilyAndMicros(
-			p.TaskID, pingType, "", family, pingResult, pingResultUS, time.Now()))
+			p.TaskID, pingType, "", family, pingResult, pingResultUS, p.Ticket, time.Now()))
 		return
 	}
 
@@ -972,7 +972,7 @@ func runPingTaskConfig(conn *ws.SafeConn, p v2.PingParams) {
 	value, valueUS := pingResultValues(cycle.firstUS, cycle.success > 0)
 	stats := cycle.stats()
 	uploadPingResult(conn, pingType, v2.BuildPingResultPayloadWithStats(
-		p.TaskID, pingType, "", cycle.family, value, valueUS, stats, time.Now()))
+		p.TaskID, pingType, "", cycle.family, value, valueUS, stats, p.Ticket, time.Now()))
 }
 
 // runHTTPProbeConfig measures HTTP with the additive phase breakdown. The
@@ -1006,7 +1006,7 @@ func runHTTPProbeConfig(conn *ws.SafeConn, p v2.PingParams, target, role string)
 			stats.ProbeStatus, stats.ProbeReason = "unknown", reason
 		}
 		uploadPingResult(conn, "http", v2.BuildPingResultPayloadWithStats(
-			p.TaskID, "http", role, out.family, value, valueUS, stats, time.Now()))
+			p.TaskID, "http", role, out.family, value, valueUS, stats, p.Ticket, time.Now()))
 		return
 	}
 
@@ -1018,7 +1018,7 @@ func runHTTPProbeConfig(conn *ws.SafeConn, p v2.PingParams, target, role string)
 		stats.HTTP = diagnostic
 	}
 	uploadPingResult(conn, "http", v2.BuildPingResultPayloadWithStats(
-		p.TaskID, "http", role, cycle.family, value, valueUS, stats, time.Now()))
+		p.TaskID, "http", role, cycle.family, value, valueUS, stats, p.Ticket, time.Now()))
 }
 
 // probeCycle is the result of N attempts in one scheduled cycle.
@@ -1332,17 +1332,17 @@ func runDualPingWithConfig(conn *ws.SafeConn, p v2.PingParams) {
 			}
 			value, valueUS := pingResultValues(latencyUS, err == nil)
 			if reason := unavailableReason(err); reason != "" {
-				uploadPingResult(conn, leg.kind, v2.BuildPingResultPayloadWithStats(p.TaskID, leg.kind, "", family, value, valueUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: reason}, time.Now()))
+				uploadPingResult(conn, leg.kind, v2.BuildPingResultPayloadWithStats(p.TaskID, leg.kind, "", family, value, valueUS, v2.PingProbeStats{ProbeStatus: "unknown", ProbeReason: reason}, p.Ticket, time.Now()))
 				continue
 			}
 			uploadPingResult(conn, leg.kind, v2.BuildPingResultPayloadWithRoleFamilyAndMicros(
-				p.TaskID, leg.kind, "", family, value, valueUS, time.Now()))
+				p.TaskID, leg.kind, "", family, value, valueUS, p.Ticket, time.Now()))
 			continue
 		}
 		cycle := runProbeCycle(measure, attempts, spacing)
 		value, valueUS := pingResultValues(cycle.firstUS, cycle.success > 0)
 		uploadPingResult(conn, leg.kind, v2.BuildPingResultPayloadWithStats(
-			p.TaskID, leg.kind, "", cycle.family, value, valueUS, cycle.stats(), time.Now()))
+			p.TaskID, leg.kind, "", cycle.family, value, valueUS, cycle.stats(), p.Ticket, time.Now()))
 	}
 }
 

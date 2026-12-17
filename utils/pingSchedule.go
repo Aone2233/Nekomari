@@ -2,6 +2,8 @@ package utils
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
@@ -108,14 +110,14 @@ func (m *PingTaskManager) Reload(pingTasks []models.PingTask) error {
 			for i := range tasks {
 				cycle = append(cycle, tasks[i].task)
 			}
-			fanoutSkip := m.planFanout(cycle, interval)
+			fanoutSkip, fanoutTickets := m.planFanout(cycle, interval)
 			var work sync.WaitGroup
 			for i := range tasks {
 				entry := &tasks[i]
 				work.Add(1)
 				go func() {
 					defer work.Done()
-					m.executePingTaskTracked(ctx, entry.task, addresses, &entry.rotation, &work, fanoutSkip)
+					m.executePingTaskTracked(ctx, entry.task, addresses, &entry.rotation, &work, fanoutSkip, fanoutTickets)
 				}()
 			}
 			// The scheduler can only drain work that its callback owns. Pinned
@@ -143,10 +145,10 @@ func executePingTask(ctx context.Context, task models.PingTask, addresses *clien
 }
 
 func (m *PingTaskManager) executePingTask(ctx context.Context, task models.PingTask, addresses *clientAddressLookup, rotation *atomic.Uint64) {
-	m.executePingTaskTracked(ctx, task, addresses, rotation, nil, nil)
+	m.executePingTaskTracked(ctx, task, addresses, rotation, nil, nil, nil)
 }
 
-func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task models.PingTask, addresses *clientAddressLookup, rotation *atomic.Uint64, work *sync.WaitGroup, fanoutSkip map[string]struct{}) {
+func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task models.PingTask, addresses *clientAddressLookup, rotation *atomic.Uint64, work *sync.WaitGroup, fanoutSkip map[string]struct{}, fanoutTickets map[string]string) {
 	// A partial deployment or imported future configuration must not send a
 	// family-pinned hostname to a legacy Agent, which ignores unknown fields.
 	if task.TargetFamily != "" {
@@ -158,7 +160,8 @@ func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task model
 	for _, clientUUID := range targetPingClientUUIDs(task, addresses) {
 		// A follower of this cycle's fan-out is measured by its leader, so it is
 		// not dispatched on its own.
-		if _, skip := fanoutSkip[fanoutSkipKey(clientUUID, task.Id)]; skip {
+		key := fanoutSkipKey(clientUUID, task.Id)
+		if _, skip := fanoutSkip[key]; skip {
 			continue
 		}
 		select {
@@ -169,7 +172,7 @@ func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task model
 			// Context is still active, continue.
 		}
 
-		dispatchProbe(clientUUID, v2.PingParams{
+		params := v2.PingParams{
 			TaskID:              task.Id,
 			Type:                task.Type,
 			Target:              task.Target,
@@ -181,7 +184,14 @@ func (m *PingTaskManager) executePingTaskTracked(ctx context.Context, task model
 			HTTPExpectedStatus:  task.HTTPExpectedStatus,
 			HTTPProbeMethod:     task.HTTPProbeMethod,
 			IPVersionPreference: task.IPVersionPreference,
-		})
+		}
+		// G9: only a planned leader carries the cycle's ticket. The Agent echoes
+		// it so a delayed result cannot consume the next cycle's followers; an
+		// old Agent ignores the unknown field and still matches by (node, task).
+		if ticket := fanoutTickets[key]; ticket != "" {
+			params.Ticket = ticket
+		}
+		dispatchProbe(clientUUID, params)
 	}
 }
 
@@ -339,16 +349,16 @@ func unionTaskClients(tasks []models.PingTask) []string {
 
 // planFanout records, for one interval cycle, which task on which node measures
 // a probe and which tasks reuse that measurement. It returns the skip set the
-// per-task dispatch consults, so a follower is never probed twice.
+// per-task dispatch consults, so a follower is never probed twice, and the
+// per-leader tickets attached to those dispatches.
 //
-// Panel-only by design: the entry is keyed by (node, leader) and lives for one
-// interval plus a small slack, because a result carries no dispatch ticket.
-// A genuinely delayed result can therefore consume the next cycle's entry; the
-// consequence is one stale follower sample, which the follower's own next cycle
-// replaces, and it is written down here rather than hidden.
-func (m *PingTaskManager) planFanout(tasks []models.PingTask, interval int) map[string]struct{} {
+// The entry is keyed by (node, leader) and lives for one interval plus a small
+// slack. The ticket on the dispatch lets a new Agent's echoed result prove it
+// belongs to this cycle; an old Agent ignores the field and reports no ticket,
+// which the result path still accepts with the pre-ticket (node, leader) match.
+func (m *PingTaskManager) planFanout(tasks []models.PingTask, interval int) (map[string]struct{}, map[string]string) {
 	if len(tasks) < 2 || interval <= 0 {
-		return nil
+		return nil, nil
 	}
 	logFanoutOnce.Do(func() {
 		fanout.Logf = func(format string, args ...any) { logger.Infof("pingschedule", format, args...) }
@@ -360,7 +370,7 @@ func (m *PingTaskManager) planFanout(tasks []models.PingTask, interval int) map[
 	groups := PlanProbeGroups(tasks, unionTaskClients(tasks))
 	if len(groups) == 0 {
 		fanout.LogCounters(now, time.Minute)
-		return nil
+		return nil, nil
 	}
 	byID := make(map[uint]models.PingTask, len(tasks))
 	for _, task := range tasks {
@@ -368,6 +378,7 @@ func (m *PingTaskManager) planFanout(tasks []models.PingTask, interval int) map[
 	}
 	expires := now.Add(time.Duration(interval)*time.Second + fanoutSlack)
 	skip := make(map[string]struct{}, len(groups))
+	tickets := make(map[string]string, len(groups))
 	for _, group := range groups {
 		leader, ok := byID[group.Leader]
 		if !ok {
@@ -381,16 +392,33 @@ func (m *PingTaskManager) planFanout(tasks []models.PingTask, interval int) map[
 		if identity.Reference != "" {
 			pending = 2 // main target plus the reference point
 		}
-		if !fanout.Default.Plan(fanout.Key{Client: group.Client, Leader: group.Leader}, identity.Key(), group.Followers, expires, pending) {
+		ticket := newFanoutTicket()
+		if !fanout.Default.Plan(fanout.Key{Client: group.Client, Leader: group.Leader}, identity.Key(), group.Followers, expires, pending, ticket) {
 			continue
 		}
 		fanout.AddDispatched()
+		tickets[fanoutSkipKey(group.Client, group.Leader)] = ticket
 		for _, follower := range group.Followers {
 			skip[fanoutSkipKey(group.Client, follower)] = struct{}{}
 		}
 	}
 	fanout.LogCounters(now, time.Minute)
-	return skip
+	return skip, tickets
+}
+
+// fanoutTicketCounter backs the fallback when crypto/rand is unavailable. A
+// ticketed result only needs to be unique within this process's ledger.
+var fanoutTicketCounter atomic.Uint64
+
+// newFanoutTicket returns one per-dispatch correlation token. crypto/rand
+// failing is not a reason to skip the cycle: the counter still separates
+// concurrent dispatches in this process.
+func newFanoutTicket() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return "fanout-" + strconv.FormatUint(fanoutTicketCounter.Add(1), 10)
 }
 
 // logFanoutOnce installs the panel logger on the fan-out counters once.

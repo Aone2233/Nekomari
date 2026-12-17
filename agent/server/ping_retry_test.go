@@ -238,7 +238,7 @@ func TestSlowButSuccessfulProbeReachesThePanelAsLatencyNotLoss(t *testing.T) {
 	latencyUS, ok := measureWithRetries(79, "http", measure)
 	value, valueUS := pingResultValues(latencyUS, ok)
 
-	raw, err := json.Marshal(v2.BuildPingResultPayloadWithRoleFamilyAndMicros(79, "http", "", "ipv4", value, valueUS, time.Now()))
+	raw, err := json.Marshal(v2.BuildPingResultPayloadWithRoleFamilyAndMicros(79, "http", "", "ipv4", value, valueUS, "", time.Now()))
 	if err != nil {
 		t.Fatalf("marshal ping payload: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestFailedProbeReportsTheLossSentinelInBothFields(t *testing.T) {
 		t.Fatalf("pingResultValues = (%d, %d), want (-1, -1)", value, valueUS)
 	}
 
-	raw, err := json.Marshal(v2.BuildPingResultPayloadWithRoleFamilyAndMicros(80, "tcp", "", "ipv4", value, valueUS, time.Now()))
+	raw, err := json.Marshal(v2.BuildPingResultPayloadWithRoleFamilyAndMicros(80, "tcp", "", "ipv4", value, valueUS, "", time.Now()))
 	if err != nil {
 		t.Fatalf("marshal ping payload: %v", err)
 	}

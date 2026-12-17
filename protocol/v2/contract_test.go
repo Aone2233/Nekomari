@@ -44,7 +44,7 @@ const (
 // 单独列出来是为了防止"两边一起删"这种情况：集合相等只能发现单侧漂移，若某个字段从两份
 // 副本同时消失，集合比较依然通过，而这个功能其实已经没了。
 var requiredPingWireFields = []string{
-	"task_id", "ping_type", "value", "value_us", "finished_at", "role", "family",
+	"task_id", "ping_type", "value", "value_us", "finished_at", "role", "family", "ticket",
 	"attempts", "success", "loss_pct", "min_us", "avg_us", "max_us", "jitter_us",
 	"http", "resolved_ip", "resolved_family", "probe_mode",
 }

@@ -17,7 +17,7 @@ func TestPlanFanoutSkipsFollowers(t *testing.T) {
 		{Id: 3, Type: "icmp", Target: "8.8.8.8", Interval: 60, Clients: models.StringArray{"node-a"}},
 	}
 	before := fanout.Default.Len()
-	skip := m.planFanout(tasks, 60)
+	skip, _ := m.planFanout(tasks, 60)
 	if len(skip) != 1 {
 		t.Fatalf("skip set = %v, want exactly the follower of task 1", skip)
 	}
@@ -36,7 +36,7 @@ func TestPlanFanoutSkipsFollowers(t *testing.T) {
 // only one interval's tasks must group only those.
 func TestPlanFanoutIgnoresSingletons(t *testing.T) {
 	m := new(PingTaskManager)
-	skip := m.planFanout([]models.PingTask{
+	skip, _ := m.planFanout([]models.PingTask{
 		{Id: 11, Type: "tcp", Target: "example.com:443", Interval: 60, Clients: models.StringArray{"node-a"}},
 	}, 60)
 	if len(skip) != 0 {

@@ -17,14 +17,13 @@ import (
 	"time"
 )
 
-// Key identifies one dispatch: the node and the leader task. A per-delivery
-// ticket would tighten this to (client, leader, nonce); the Agent's result
-// carries no ticket today, so Nonce stays empty and the entry is replaced at the
-// next dispatch of the same leader.
+// Key identifies one dispatch: the node and the leader task. The per-delivery
+// ticket lives on the Entry rather than in the map key so the newest plan for a
+// leader always replaces the previous one: a delayed result then fails the
+// ticket check instead of reviving an old plan or consuming the new one.
 type Key struct {
 	Client string
 	Leader uint
-	Nonce  string
 }
 
 // Entry is one planned cycle: the leader measures, the followers reuse that
@@ -33,6 +32,7 @@ type Entry struct {
 	Identity  string
 	Followers []uint
 	Expires   time.Time
+	Ticket    string          // panel-generated correlation token; empty means pre-ticket plan
 	Pending   int             // results the leader still owes (1, or 2 with a reference)
 	Seen      map[string]bool // roles already answered
 }
@@ -56,7 +56,7 @@ func New(max int) *Ledger {
 // Plan records one dispatch. pending is how many results the leader will send:
 // one, or two when the task also probes a reference. It returns false when the
 // entry was not stored, which must never block the dispatch.
-func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.Time, pending int) bool {
+func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.Time, pending int, ticket string) bool {
 	if key.Client == "" || len(followers) == 0 {
 		return false
 	}
@@ -74,6 +74,7 @@ func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.T
 		Identity:  identity,
 		Followers: followersCopy,
 		Expires:   expires,
+		Ticket:    ticket,
 		Pending:   pending,
 		Seen:      make(map[string]bool, pending),
 	}
@@ -83,7 +84,12 @@ func (l *Ledger) Plan(key Key, identity string, followers []uint, expires time.T
 // Consume takes the entry for one result of the given role. The same role never
 // consumes twice (so an Agent retry writes only the leader), and the entry goes
 // away once the leader owes nothing more.
-func (l *Ledger) Consume(key Key, role string, now time.Time) (Entry, bool) {
+//
+// A non-empty ticket must match the planned entry when both are non-empty: a
+// result from a previous cycle or another dispatch is refused without touching
+// the current entry, so it cannot write stale follower points. An empty ticket
+// keeps the pre-ticket behaviour for old Agents that do not echo the field.
+func (l *Ledger) Consume(key Key, ticket, role string, now time.Time) (Entry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry, ok := l.entries[key]
@@ -92,6 +98,10 @@ func (l *Ledger) Consume(key Key, role string, now time.Time) (Entry, bool) {
 	}
 	if !entry.Expires.After(now) {
 		delete(l.entries, key)
+		return Entry{}, false
+	}
+	if ticket != "" && entry.Ticket != "" && ticket != entry.Ticket {
+		AddDroppedTicket()
 		return Entry{}, false
 	}
 	if entry.Seen[role] {

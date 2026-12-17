@@ -18,7 +18,7 @@ func TestBuildPingResultPayloadWithStatsIsAdditive(t *testing.T) {
 		HTTP:       &HTTPProbeReport{StatusCode: &status, Redirects: &redirects, Reachable: &reachable, Available: &available},
 		ResolvedIP: "2001:db8::1", ResolvedFamily: "ipv6", ProbeMode: "multi",
 	}
-	payload := BuildPingResultPayloadWithStats(7, "icmp", "", "ipv6", 5, 5000, stats, time.Now())
+	payload := BuildPingResultPayloadWithStats(7, "icmp", "", "ipv6", 5, 5000, stats, "", time.Now())
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestBuildPingResultPayloadWithStatsIsAdditive(t *testing.T) {
 }
 
 func TestBuildPingResultPayloadWithoutStatsKeepsLegacyShape(t *testing.T) {
-	payload := BuildPingResultPayloadWithRoleFamilyAndMicros(7, "icmp", "", "ipv4", 2, 2345, time.Now())
+	payload := BuildPingResultPayloadWithRoleFamilyAndMicros(7, "icmp", "", "ipv4", 2, 2345, "", time.Now())
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)

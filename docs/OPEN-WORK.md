@@ -59,12 +59,20 @@ Still open from the same audit:
   from the leader's result after the leader's own record, re-reading the row and
   requiring the probe identity to be unchanged and the node to still apply, under
   `pingguard`. Counters `fanout_dispatched`, `fanout_written`,
-  `fanout_dropped_identity`, `fanout_dropped_membership`, `fanout_dropped_reserved`
-  and `fanout_expired` log once a minute. Correlation is panel-only — the Agent's
-  result carries no per-delivery ticket, so an entry lives for one interval plus
-  10 s and a genuinely delayed result can consume the next cycle's entry (one
-  stale follower sample; a `Ticket` on the wire would tighten it and needs an
-  Agent release).
+  `fanout_dropped_identity`, `fanout_dropped_membership`, `fanout_dropped_reserved`,
+  `fanout_dropped_ticket` and `fanout_expired` log once a minute. Correlation
+  started panel-only (keyed by node and leader), so a genuinely delayed result
+  could consume the next cycle's entry and write one stale follower sample. The
+  per-dispatch `ticket` is now additive on the wire as **unreleased source**
+  (needs an Agent release): the panel attaches it to the leader dispatch of a
+  planned group, the Agent echoes it on every result path (main, reference, HTTP,
+  dual, multi-probe), and `fanout.Consume` rejects a non-matching ticket without
+  consuming the entry. An Agent that does not echo it — the whole fleet today —
+  still matches by the old empty-ticket rule, so deploying this panel cannot stop
+  followers from receiving points before the fleet upgrades. The echo is tested
+  at the protocol builder and over a loopback WebSocket for tcp
+  main/reference and http; it has not yet run against a real upgraded Agent or in
+  the canary.
   Verified two ways. The 14-task fixture (`utils/fanout_fixture_test.go`,
   `web/api/client/fanout_fixture_test.go`) shows 14 identical tasks on one node
   producing **one** dispatch — target-side cost down **13/14** — while **all 14
@@ -81,10 +89,11 @@ Still open from the same audit:
   cycle** against 2 without fan-out) and both tasks held **9 rollup rows**, equal
   and without a gap.
   Still open from this round: the canary covered http only, one node and N=2, so
-  icmp/tcp tasks end to end and dispatch jitter are untested. Tasks that differ in
-  interval are no longer a canary item: the interval is part of the grouping key
-  and `TestPlanProbeGroupsNeverMixesIntervals` pins it, so a future caller that
-  hands over a mixed list still cannot merge two schedules.
+  icmp/tcp tasks end to end, dispatch jitter and the ticket path against a
+  ticket-capable Agent build are untested. Tasks that differ in interval are no
+  longer a canary item: the interval is part of the grouping key and
+  `TestPlanProbeGroupsNeverMixesIntervals` pins it, so a future caller that hands
+  over a mixed list still cannot merge two schedules.
 - **G5** — permessage-deflate is **already in production**, not a remaining
   optimisation: the Agent offers it by default (`newWSDialer`,
   `EnableCompression: !flags.DisableCompression`, in v1.8.12) and the panel

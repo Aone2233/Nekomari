@@ -35,16 +35,18 @@ func TestFanoutFixtureFourteenTasksDispatchOnce(t *testing.T) {
 	var mu sync.Mutex
 	dispatched := make([]uint, 0, n)
 	previousDispatch := dispatchProbe
+	var leaderTicket string
 	dispatchProbe = func(_ string, params v2.PingParams) bool {
 		mu.Lock()
 		dispatched = append(dispatched, params.TaskID)
+		leaderTicket = params.Ticket
 		mu.Unlock()
 		return true
 	}
 	t.Cleanup(func() { dispatchProbe = previousDispatch })
 
 	m := new(PingTaskManager)
-	skip := m.planFanout(tasks, 60)
+	skip, tickets := m.planFanout(tasks, 60)
 	if len(skip) != len(followers) {
 		t.Fatalf("skip set has %d entries, want %d followers", len(skip), len(followers))
 	}
@@ -65,7 +67,7 @@ func TestFanoutFixtureFourteenTasksDispatchOnce(t *testing.T) {
 		work.Add(1)
 		go func() {
 			defer work.Done()
-			m.executePingTaskTracked(context.Background(), task, addresses, new(atomic.Uint64), nil, skip)
+			m.executePingTaskTracked(context.Background(), task, addresses, new(atomic.Uint64), nil, skip, tickets)
 		}()
 	}
 	work.Wait()
@@ -75,6 +77,9 @@ func TestFanoutFixtureFourteenTasksDispatchOnce(t *testing.T) {
 	}
 	if dispatched[0] != 1 {
 		t.Fatalf("dispatching task %d, want the leader (lowest id)", dispatched[0])
+	}
+	if leaderTicket == "" || leaderTicket != tickets[fanoutSkipKey("node-a", 1)] {
+		t.Fatalf("leader ticket = %q, want the planned ticket %q", leaderTicket, tickets[fanoutSkipKey("node-a", 1)])
 	}
 	// Target-side cost: 1 of 14 probes, i.e. (N-1)/N fewer bytes.
 	reduction := float64(n-len(dispatched)) / float64(n)

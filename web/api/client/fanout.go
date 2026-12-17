@@ -51,7 +51,7 @@ func fanoutPingFollowersWith(ctx context.Context, clientUUID string, params v2.P
 	if ctx == nil || clientUUID == "" || params.TaskID == 0 || ledger == nil {
 		return 0
 	}
-	entry, ok := ledger.Consume(fanout.Key{Client: clientUUID, Leader: params.TaskID}, params.Role, time.Now())
+	entry, ok := ledger.Consume(fanout.Key{Client: clientUUID, Leader: params.TaskID}, params.Ticket, params.Role, time.Now())
 	if !ok || len(entry.Followers) == 0 {
 		return 0
 	}

@@ -13,12 +13,9 @@ import (
 // 14-task fixture that is 14x the probe traffic for 14x the same measurement
 // (evidence: .runtest/lean-2026-12-10/REPORT.md, section 9).
 //
-// This file is the safe half of the fix: it decides which tasks describe the
-// same probe on the same node. It does NOT dispatch anything. Delivery still has
-// to gain a fan-out ledger -- the Agent answers with one task_id, so the panel
-// has to accept that answer for the leader and write the same measurement for
-// its followers, with a TTL covering one interval -- and that ledger is the part
-// which must be verified against a real canary before it is wired in.
+// This file only decides which tasks describe the same probe on the same node.
+// The wired dispatch and result halves live in utils/pingSchedule.go and
+// web/api/client/fanout.go over internal/fanout.
 //
 // The identity below is deliberately every field that changes what the Agent
 // sends. A field missing here would merge two probes that are not the same

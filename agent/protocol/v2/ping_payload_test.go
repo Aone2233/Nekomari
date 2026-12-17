@@ -54,7 +54,7 @@ func TestLegacyPingPayloadHasNoMicrosecondField(t *testing.T) {
 // 真实测量路径用带微秒的构建函数：value 仍是毫秒（旧面板），value_us 是精度来源。
 func TestMicrosecondPingPayloadCarriesBothFields(t *testing.T) {
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	method, params := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(9, "tcp", "", "ipv4", 1420, 1_420_000, at))
+	method, params := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(9, "tcp", "", "ipv4", 1420, 1_420_000, "", at))
 
 	if method != MethodAgentPingResult {
 		t.Fatalf("method = %q, want %q", method, MethodAgentPingResult)
@@ -79,7 +79,7 @@ func TestMicrosecondPingPayloadCarriesBothFields(t *testing.T) {
 // 失败（丢包）时两个字段都是 -1：面板的丢包判据是 Value<0，微秒字段跟同一个哨兵，
 // 这样"没连上"在任何一侧都只有一种表示。
 func TestMicrosecondPingPayloadKeepsTheLossSentinel(t *testing.T) {
-	_, params := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(11, "icmp", "", "", -1, -1, time.Now()))
+	_, params := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(11, "icmp", "", "", -1, -1, "", time.Now()))
 
 	if got := params["value"]; got != float64(-1) {
 		t.Fatalf("value = %v, want -1", got)
@@ -102,5 +102,23 @@ func TestShortPingBuildersKeepTheOldShape(t *testing.T) {
 		if _, ok := params["value"]; !ok {
 			t.Fatal("the legacy builder dropped value")
 		}
+	}
+}
+
+// G9: the panel's per-dispatch ticket must survive the round trip unchanged,
+// and an absent ticket must keep the pre-ticket wire shape (old panels).
+func TestPingPayloadEchoesTicketOnlyWhenPresent(t *testing.T) {
+	at := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	_, withTicket := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(9, "icmp", "", "ipv4", 5, 5000, "ticket-abc", at))
+	if withTicket["ticket"] != "ticket-abc" {
+		t.Fatalf("ticket = %v, want ticket-abc", withTicket["ticket"])
+	}
+	_, without := decodePingResult(t, BuildPingResultPayloadWithRoleFamilyAndMicros(9, "icmp", "", "ipv4", 5, 5000, "", at))
+	if _, ok := without["ticket"]; ok {
+		t.Fatal("an empty ticket must not be written")
+	}
+	_, statsTicket := decodePingResult(t, BuildPingResultPayloadWithStats(9, "icmp", "", "ipv4", 5, 5000, PingProbeStats{}, "ticket-xyz", at))
+	if statsTicket["ticket"] != "ticket-xyz" {
+		t.Fatalf("stats ticket = %v, want ticket-xyz", statsTicket["ticket"])
 	}
 }
