@@ -30,17 +30,17 @@ for its evidence: v1.8.16 panel (`c45d9f0`, `sha256:a8fa5030…`), the
 passed `panel-upgrade-check.sh` 9/9 with zero restarts, 22/22 Agents reporting and
 zero ERROR lines. v1.8.16 is the security release for three credential disclosures
 that the `viewer` tier enabled; production held one `admin` account and no viewer
-or operator, so nothing was exposed. v1.8.14 added the `users.role` column. Use **21 live registrations and 14
-probe definitions**. DAL01 was sold; do not contact or re-register it. Keep the
+or operator, so nothing was exposed. v1.8.14 added the `users.role` column. Use **23 live registrations and 13
+probe definitions** (read-only count on the production database, 2026-12-17). DAL01 was sold; do not contact or re-register it. Keep the
 pre-v1.8.14 archive and the previous Compose file as the rollback pair. **Still
 needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
-**Agent probe lean (2026-12-11):** the six changes from this audit are merged into
-`main` (`a62a18a1`). Nothing here is released: they sit on top of the v1.8.20
-tag as unreleased work, no panel or Agent in the fleet runs them, and the last
-Agent release is still v1.8.12 (v1.8.13–v1.8.20 were panel-only releases).
+**Agent probe lean (2026-12-11):** the six changes from this audit were merged
+into `main` (`a62a18a1`) as unreleased work on top of the v1.8.20 tag.
+**v1.8.21 released them and the fleet now reports that version** — see the
+rollout entry below; v1.8.13–v1.8.20 were panel-only releases.
 
 | Step | Merged as | What landed, with its measurement |
 |---|---|---|
@@ -174,8 +174,15 @@ endpoint (retired by the operator) was replaced with
 with the shared auto-discovery key removed from the host, and the shared key
 still needs rotating in the panel.
 
-Still open for this release: the **Agent rollout** (the fleet still runs v1.8.12;
-only the canary node runs the new build) — it is waiting for an explicit decision.
+**Agent rollout (2026-12-17):** the fleet reports it. A read-only query on the
+production database at 08:12 UTC found 22 of 23 registrations reporting
+`v1.8.21` with a fresh `updated_at` (all within the preceding 15 minutes), plus
+`Windows-WAN` on `v1.8.7` — the same hold as the v1.8.12 rollout, where its
+SYSTEM account's PowerShell policy is `Restricted`. That is a version-and-
+freshness check, **not** the per-host acceptance the v1.8.12 rollout recorded
+(two disjoint telemetry windows and a host acknowledgement); it establishes what
+the services report, not that each path was exercised. `AX6600 | iStoreOS` had
+not reported since 2026-12-16 15:27 UTC and is the one stale registration.
 
 **Production database (2026-11-30):**
 

@@ -3,6 +3,37 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## Documentation site rebuild (2026-12-17, UTC)
+
+The published site had been serving the **2026-09-28** build: `nekomari-docs`
+held an image from that day, every HTML file was stamped Sep 28, and the
+`## 排查面板首开慢` section added to `site/content/guides/deployment.md` on
+2026-11-30 was absent (`grep -c` counted 0 for both that heading and
+`Server-Timing`). Five commits had touched `site/` since the image was built,
+and this repository's deploy script is manual by design, so nothing rebuilt it.
+
+Nothing else on the host was updated: the panel stays on the v1.8.21 image and
+no Agent was touched.
+
+- Sources were synced into a dedicated tree on the host,
+  `/home/ubuntu/docs-deploy/src` (`site/`, `deploy/docs/`, the two reused
+  `docs/` pages, `README.md`, `LICENSE` — the same inputs
+  `deploy/docs/Dockerfile` copies), rather than into the October
+  `nekomari-build/src` snapshot.
+- The running image was tagged `nekomari-docs:pre-20261217` first, because
+  `deploy.sh` rebuilds the `nekomari-docs:local` tag in place and would
+  otherwise leave no named rollback. Rollback is `docker rm -f nekomari-docs`
+  then starting that tag on `127.0.0.1:25775`.
+- `sh deploy/docs/deploy.sh` rebuilt and replaced the container; the in-image
+  `node site/script/build.mjs check` and `mkdocs build --strict` both passed
+  before the switch, so the old container was never at risk.
+
+Verified on the rebuilt container: healthy, page files stamped 2026-12-17, the
+new section present, and `200` for `/`, `/introduction/`,
+`/guides/deployment/`, `/guides/agent/`, `/reference/ip-info-api/` and
+`/reference/third-party/` both directly on `127.0.0.1:25775` and through
+`https://nekomari-docs.66040321.xyz`.
+
 ## v1.8.20 panel cutover (2026-12-10, UTC)
 
 A payload release: the embedded archive no longer stores the admin bundle twice, release
