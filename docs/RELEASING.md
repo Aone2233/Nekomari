@@ -2,6 +2,16 @@
 
 ## Cut a release
 
+**v1.8.22 report trim (2026-12-18, 11:00 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.22)
+from `1c0e6a51`, all nine release jobs green and the image publication green.
+The assets carry the standard `komari-agent-<os>-<arch>` names, so the tag passed
+the Agent publication gate on the first attempt — v1.8.21's first tag was stopped
+by that same gate, for the opposite reason. GitHub Latest stays v1.8.2, and
+`latest` and `1.8` keep the previous image digest (`119f7aab…`) while the
+release's own tag is `fda95e84…`. **Nothing is deployed:** no panel cutover, no
+Agent upgraded, and the panel must be cut over first when that happens (see
+[OPEN-WORK](./OPEN-WORK.md) for the fingerprint ordering).
+
 **v1.8.20 payload (2026-12-10, 06:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.20)
 from `df1ce6e7`, 11/11 on both architectures. 42.37 MiB → 36.76 MiB per binary
 (no duplicated admin bundle in the archive, `-s -w`), four legacy standalone URLs

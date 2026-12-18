@@ -194,9 +194,16 @@ freshness check, **not** the per-host acceptance the v1.8.12 rollout recorded
 the services report, not that each path was exercised. `AX6600 | iStoreOS` had
 not reported since 2026-12-16 15:27 UTC and is the one stale registration.
 
-**v1.8.22 (2026-12-18):** prepared on `f9832ed2`, awaiting its tag. It trims
-four report fields the panel never read and reads the per-report /proc files into
-one pooled buffer (G11), and the panel normalises the two fingerprints at ingest.
+**v1.8.22 (2026-12-18):** published — tag `v1.8.22` on `1c0e6a51`, marked
+Pre-release, five architectures built, all nine release jobs green and the image
+publication green; the record is in [`RELEASING.md`](./RELEASING.md#cut-a-release).
+The assets carry the standard `komari-agent-<os>-<arch>` names, so this tag
+cleared the Agent publication gate on the first attempt; GitHub Latest is still
+**v1.8.2** and the image's `latest` and `1.8` keep the previous digest.
+**Nothing is deployed and no Agent is upgraded** — the panel cutover and the fleet
+rollout are separate decisions. It trims four report fields the panel never read
+and reads the per-report /proc files into one pooled buffer (G11), and the panel
+normalises the two fingerprints at ingest.
 Measured on OC424 against the previous tree, same /proc: one report 1,165 B to
 895 B of JSON and 629 B to 509 B deflated (**-19%**), `GenerateReport` 356 to 146
 allocations and 65,656 B to 22,697 B of churn, `ReadProcMeminfo` 121 to 9
