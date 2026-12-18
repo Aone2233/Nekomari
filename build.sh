@@ -51,6 +51,16 @@ echo "==> [3/5] 打包内嵌默认主题 -> web/public/defaultTheme/{dist.tar.zs
 # 装配规则（面板前台 + admin/ + standalone/ + 清单，以及 preview 为什么要重写）都在脚本里，
 # 与 CI/发布走同一份，避免以前 build.sh 与工作流各打各的、产出两个不同的面板。
 node script/embed-theme.mjs
+# 提交在仓库里的那份归档与本仓库的前端源码不同步是常态，不是构建出错：rollup 的 chunk
+# 切分不可复现（同一份源码两次构建会得到不同的 chunk 文件名），所以 CI 明确不做
+# "归档 == 重建结果" 的断言，只保证发出去的二进制用当前源码重建（见 ci.yml 里
+# Pack embedded theme 的注释）。这里把它说出来，免得下一次被 `git status` 里的
+# 3.5 MiB 改动吓一跳。
+if [ -d "$ROOT/.git" ] && ! git -C "$ROOT" diff --quiet -- web/public/defaultTheme/dist.tar.zst 2>/dev/null; then
+  echo "   注意：提交的 dist.tar.zst 与本次重建不同（chunk 切分不可复现，属预期）。"
+  echo "   没有改前端源码时：git checkout -- web/public/defaultTheme/dist.tar.zst"
+  echo "   改了前端源码时：把重建后的归档一起提交。"
+fi
 
 echo "==> [4/5] 构建服务端"
 # 注入版本与 hash：main.go 用「hash == unknown」判断这是不是开发构建，并据此决定
@@ -61,7 +71,9 @@ echo "==> [4/5] 构建服务端"
 # 插件；所以这里取最近的 tag，而不是 describe 的 "v1.6.10-3-g4e7d389"。取不到就
 # 退回 0.0.1（默认值，可比较）。见 FORK.md。
 VERSION="$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v0.0.1)"
-if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+# 用 grep 而不是 bash 的 [[ =~ ]]：脚本被 'sh build.sh' 调用时（Debian 的 /bin/sh 是
+# dash）[[ 会 "not found"，于是这一整段版本校验被静默跳过 —— 检查没跑，但看起来跑过了。
+if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   echo "!! 最近的 tag '$VERSION' 不是纯 vX.Y.Z；插件门会拒绝所有带约束的插件。" >&2
   echo "   本次本地构建回退到 v0.0.1。" >&2
   VERSION="v0.0.1"
