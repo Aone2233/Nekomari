@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,16 +17,14 @@ import (
 
 // --- references (the pre-G11 implementations, kept as the oracle) ---
 
-func refParseMeminfo(t *testing.T, path string) *ProcMemInfo {
+// refParseMeminfoBytes is the pre-G11 parser over a snapshot, so the comparison
+// cannot race the live file: /proc/meminfo changes between two reads (available
+// memory moves every second), which made an earlier version of this test fail by
+// 1 MB for exactly that reason.
+func refParseMeminfoBytes(t *testing.T, data []byte) *ProcMemInfo {
 	t.Helper()
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("reference open: %v", err)
-	}
-	defer file.Close()
-
 	info := &ProcMemInfo{Seen: make(map[string]bool)}
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		parts := strings.Fields(scanner.Text())
 		if len(parts) < 2 {
@@ -156,34 +155,23 @@ func TestProcMeminfoMatchesTheScannerParser(t *testing.T) {
 		"Trailing:   42\n" +
 		"CRLF: 42 kB\r\n"
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "meminfo")
-	if err := os.WriteFile(path, []byte(fixture), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	compareMeminfo(t, path, refParseMeminfo(t, path))
+	compareMeminfoBytes(t, []byte(fixture))
 }
 
 func TestProcMeminfoMatchesOnTheRealFile(t *testing.T) {
-	path := "/proc/meminfo"
-	if _, err := os.Stat(path); err != nil {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
 		t.Skipf("no procfs: %v", err)
 	}
-	compareMeminfo(t, path, refParseMeminfo(t, path))
+	compareMeminfoBytes(t, data)
 }
 
-func compareMeminfo(t *testing.T, path string, want *ProcMemInfo) {
+func compareMeminfoBytes(t *testing.T, data []byte) {
 	t.Helper()
-	if dir := filepath.Dir(path); path != "/proc/meminfo" {
-		old := flags.HostProc
-		flags.HostProc = dir
-		t.Cleanup(func() { flags.HostProc = old })
-	}
-	got, err := ReadProcMeminfo()
-	if err != nil {
-		t.Fatalf("ReadProcMeminfo(%s): %v", path, err)
-	}
+	want := refParseMeminfoBytes(t, data)
+	got := &ProcMemInfo{Seen: make(map[string]bool, len(meminfoFields))}
+	parseProcMeminfo(data, got)
+
 	fields := map[string][2]uint64{
 		"MemTotal":     {got.MemTotal, want.MemTotal},
 		"MemFree":      {got.MemFree, want.MemFree},
