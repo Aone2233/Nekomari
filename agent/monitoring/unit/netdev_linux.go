@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"strings"
 )
 
 // procNetDevPath is a variable so a test can point the parser at a fixture. It
@@ -90,56 +88,4 @@ func netDevCounters(fields []byte) (rx, tx uint64, ok bool) {
 		values[i] = value
 	}
 	return values[0], values[8], true
-}
-
-// shouldIncludeName is shouldInclude over the bytes of an interface name, so the
-// per-interface string is only built for the interfaces the report carries.
-func shouldIncludeName(name []byte, includeNics, excludeNics map[string]struct{}) bool {
-	for pattern := range excludeNics {
-		if nameMatchesPattern(pattern, name) {
-			return false
-		}
-	}
-	for pattern := range includeNics {
-		if nameMatchesPattern(pattern, name) {
-			return true
-		}
-	}
-	for loopbackName := range loopbackNames {
-		if hasBytePrefix(name, loopbackName) {
-			return false
-		}
-	}
-	return len(includeNics) == 0
-}
-
-// nameMatchesPattern is filepath.Match for the patterns an operator writes.
-// Without meta characters Match is a plain comparison, so the fast path here is
-// numerically identical; only a real glob pays for the string.
-func nameMatchesPattern(pattern string, name []byte) bool {
-	if strings.ContainsAny(pattern, "*?[\\") {
-		matched, _ := filepath.Match(pattern, string(name))
-		return matched
-	}
-	if len(pattern) != len(name) {
-		return false
-	}
-	for i := 0; i < len(pattern); i++ {
-		if pattern[i] != name[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func hasBytePrefix(name []byte, prefix string) bool {
-	if len(name) < len(prefix) {
-		return false
-	}
-	for i := 0; i < len(prefix); i++ {
-		if name[i] != prefix[i] {
-			return false
-		}
-	}
-	return true
 }
