@@ -8,9 +8,12 @@ The assets carry the standard `komari-agent-<os>-<arch>` names, so the tag passe
 the Agent publication gate on the first attempt — v1.8.21's first tag was stopped
 by that same gate, for the opposite reason. GitHub Latest stays v1.8.2, and
 `latest` and `1.8` keep the previous image digest (`119f7aab…`) while the
-release's own tag is `fda95e84…`. **Nothing is deployed:** no panel cutover, no
-Agent upgraded, and the panel must be cut over first when that happens (see
-[OPEN-WORK](./OPEN-WORK.md) for the fingerprint ordering).
+release's own tag is `fda95e84…`. **The panel was cut over the same day**, 9/9 with
+zero restarts and 21/21 nodes reporting, in that order and not the reverse: v1.8.22
+shortens both report fingerprints, so the panel has to be storing 16 hex characters before
+any node starts sending them — see
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1822-panel-cutover-2026-12-18-utc) and
+[OPEN-WORK](./OPEN-WORK.md). **No Agent is upgraded yet.**
 
 **v1.8.20 payload (2026-12-10, 06:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.20)
 from `df1ce6e7`, 11/11 on both architectures. 42.37 MiB → 36.76 MiB per binary

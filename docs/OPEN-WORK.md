@@ -14,7 +14,15 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Production panel (2026-12-10):** OC424 runs the pinned v1.8.20 panel (`df1ce6e`,
+**Production panel (2026-12-18):** OC424 runs the pinned v1.8.22 panel (`1c0e6a5`,
+`sha256:fda95e84…`); the
+[cutover](./DEPLOY-OC424.md#v1822-panel-cutover-2026-12-18-utc) passed 9/9 with zero
+restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. It had to
+go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a panel
+still storing 64 would have read every upgraded node as having rebooted once — the
+restart counter across the switch is what shows it did not. **20 of the 21 registered
+nodes still run v1.8.21 and Windows-WAN runs v1.8.7, so the Agent half of this rollout is
+open.** The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
 lines, and the retired standalone URLs were confirmed 301 on the running instance. The
@@ -200,8 +208,8 @@ publication green; the record is in [`RELEASING.md`](./RELEASING.md#cut-a-releas
 The assets carry the standard `komari-agent-<os>-<arch>` names, so this tag
 cleared the Agent publication gate on the first attempt; GitHub Latest is still
 **v1.8.2** and the image's `latest` and `1.8` keep the previous digest.
-**Nothing is deployed and no Agent is upgraded** — the panel cutover and the fleet
-rollout are separate decisions. It trims four report fields the panel never read
+**The panel is deployed** to it (see the production-panel entry above); **no Agent is
+upgraded yet**, which is the remaining half of this rollout. It trims four report fields the panel never read
 and reads the per-report /proc files into one pooled buffer (G11), and the panel
 normalises the two fingerprints at ingest.
 Measured on OC424 against the previous tree, same /proc: one report 1,165 B to

@@ -34,6 +34,49 @@ new section present, and `200` for `/`, `/introduction/`,
 `/reference/third-party/` both directly on `127.0.0.1:25775` and through
 `https://nekomari-docs.66040321.xyz`.
 
+## v1.8.22 panel cutover (2026-12-18, UTC)
+
+The fingerprint-format release, and the panel half has to go first: the Agent now sends
+16 hex characters for `boot_id_hash` and `counter_epoch` instead of the full
+64-character digest, and this panel truncates both at ingest, so a node still sending 64
+characters and the same node after its Agent upgrade normalise to the same stored string.
+A v1.8.22 Agent reporting to a v1.8.21 panel would have been stored beside the old
+64-character value and read as one reboot (`system.restarts` +1) and one invalidated
+traffic bucket.
+
+Backup with SQLite's `.backup` under `mode=ro`, verified before the switch:
+`quick_check` ok, 21 registrations, 13 probe definitions, `AONE2233|admin`, and the
+archive 199,876,608 B — the same size as the live file
+(`komari.db.pre-v1.8.22-20261218T142345Z.bak`). Only the Compose `image:` line changed,
+pinning
+`ghcr.io/aone2233/nekomari:v1.8.22@sha256:fda95e84df261f1ecb70b06dfdba59bb33fda4b2655de0ca8bac486b9383be68`;
+the binary reported `v1.8.22 (hash: 1c0e6a5)`. The container answered nothing for the
+first ~20 s while it started and was healthy and answering 200 from 35 s on — recorded
+because a curl loop across that gap looks exactly like a switch that failed.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, 0 restarts, 0 ERROR lines,
+21 registrations, and `quick_check` of the running database. `/api/public`, `/`,
+`/install` and `/admin` answer 200; `/standalone/{bulk,config,forecast,maintenance}`
+answer 301 to `/admin/<tool>` and `/standalone/sla/sla.html` still answers 200. All 21
+registered nodes had a metric rollup within five minutes — 22 distinct series entities,
+the 21 nodes plus the panel's own internal `_nekomar…` series.
+
+Two things worth keeping from this release:
+
+- **The restart counter is the test.** Across the whole metric store, `system.restarts`
+  holds exactly one rollup with a value (`SB01 | 软银 JP 落地`, 1.0, historical) and the
+  switch added none, so no node was read as rebooted by the format change. A restarted
+  panel begins with an empty in-memory baseline, which is why that held even for the
+  64-character reports the fleet still sends; repeat the same query after the Agents are
+  upgraded, when the reports are already short and there is no such cover.
+- **The first fan-out counter line carries the new field:**
+  `dispatched=0 written=0 dropped_identity=0 dropped_membership=0 dropped_reserved=0
+  dropped_ticket=0 expired=0`. `dropped_ticket` is v1.8.22's correlation counter, and
+  0 beside `dispatched=0` is the idle state rather than a missing feature.
+
+Rollback is `docker-compose.yml.pre-v1.8.22` plus `docker compose up -d`; the databases
+were not replaced.
+
 ## v1.8.20 panel cutover (2026-12-10, UTC)
 
 A payload release: the embedded archive no longer stores the admin bundle twice, release
