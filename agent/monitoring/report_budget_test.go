@@ -9,10 +9,13 @@ import "testing"
 //
 // G11 then replaced the three per-report /proc text parsers with pooled reads
 // and byte scanning, taking the report from 325 allocations / 56.6 KB / 214 us
-// to 142 / 22.3 KB / ~160 us on the 2026-12-18 measurement host. The ceiling is
-// set at 500 rather than at the measured 142 because the count carries the
-// host's interface, mount and block-device counts, which a CI runner does not
-// share with that host.
+// to 142 / 22.3 KB / ~160 us on the 2026-12-18 measurement host. The tight
+// ceiling that follows from that measurement lives in report_budget_linux_test.go
+// and applies to Linux only: the Windows and macOS report paths reach their
+// numbers through gopsutil and the platform APIs, which were never measured, so
+// this file keeps the ceiling they have always passed. That is not theoretical:
+// when this ceiling was lowered to 500 for everyone, the Windows runner measured
+// 755 (windows-latest, 2026-12-18) while Linux measured 142.
 func TestGenerateReportAllocationBudget(t *testing.T) {
 	// Pin the readers that would otherwise measure a different code path, and
 	// restore whatever another test in this package left behind.
@@ -27,8 +30,8 @@ func TestGenerateReportAllocationBudget(t *testing.T) {
 		GenerateReport()
 	}
 	allocs := testing.AllocsPerRun(10, func() { GenerateReport() })
-	if allocs > 500 {
-		t.Fatalf("GenerateReport allocates %.0f objects per report, budget is 500 (pre-G1 baseline was 2078, post-G1 824, post-G11 142)", allocs)
+	if allocs > 1000 {
+		t.Fatalf("GenerateReport allocates %.0f objects per report, budget is 1000 (pre-G1 baseline was 2078, post-G1 824, post-G11 142 on Linux)", allocs)
 	}
 }
 
