@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"math"
-	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -51,65 +50,77 @@ func (info *ProcMemInfo) hasFields(keys ...string) bool {
 // report.
 var meminfoReadHook func()
 
+// meminfoField is one line of /proc/meminfo this package reads.
+type meminfoField struct {
+	name string
+	ptr  func(*ProcMemInfo) *uint64
+}
+
+// meminfoFields is also the set of keys Seen can hold. The previous parser
+// stored every key in the file (55 lines, one string allocation each) into a map
+// that only ever answered hasFields() questions about these twelve.
+var meminfoFields = []meminfoField{
+	{"MemTotal", func(i *ProcMemInfo) *uint64 { return &i.MemTotal }},
+	{"MemFree", func(i *ProcMemInfo) *uint64 { return &i.MemFree }},
+	{"MemAvailable", func(i *ProcMemInfo) *uint64 { return &i.MemAvailable }},
+	{"Buffers", func(i *ProcMemInfo) *uint64 { return &i.Buffers }},
+	{"Cached", func(i *ProcMemInfo) *uint64 { return &i.Cached }},
+	{"SwapTotal", func(i *ProcMemInfo) *uint64 { return &i.SwapTotal }},
+	{"SwapFree", func(i *ProcMemInfo) *uint64 { return &i.SwapFree }},
+	{"SwapCached", func(i *ProcMemInfo) *uint64 { return &i.SwapCached }},
+	{"Shmem", func(i *ProcMemInfo) *uint64 { return &i.Shmem }},
+	{"SReclaimable", func(i *ProcMemInfo) *uint64 { return &i.SReclaimable }},
+	{"Zswap", func(i *ProcMemInfo) *uint64 { return &i.Zswap }},
+	{"Zswapped", func(i *ProcMemInfo) *uint64 { return &i.Zswapped }},
+}
+
 func ReadProcMeminfo() (*ProcMemInfo, error) {
 	if meminfoReadHook != nil {
 		meminfoReadHook()
 	}
-	file, err := os.Open(procRoot() + "/meminfo")
-	if err != nil {
+	info := &ProcMemInfo{Seen: make(map[string]bool, len(meminfoFields))}
+	if err := withProcFile(procRoot()+"/meminfo", func(data []byte) error {
+		parseProcMeminfo(data, info)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	return info, nil
+}
 
-	info := &ProcMemInfo{Seen: make(map[string]bool)}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
+// parseProcMeminfo fills info from the bytes of /proc/meminfo.
+//
+// Semantics are the previous parser's, field for field: the value is the first
+// decimal token after the colon, kB are converted to bytes, a value that would
+// overflow the conversion is skipped, and Seen records only values that parsed.
+// What changed is the cost: no scanner, no strings.Fields, no string per line.
+func parseProcMeminfo(data []byte, info *ProcMemInfo) {
+	for len(data) > 0 {
+		var line []byte
+		line, data = nextLine(data)
+		colon := bytes.IndexByte(line, ':')
+		if colon <= 0 {
 			continue
 		}
-
-		key := strings.TrimSuffix(parts[0], ":")
-		valStr := parts[1]
-		val, err := strconv.ParseUint(valStr, 10, 64)
-		if err != nil {
+		key := line[:colon]
+		rest := line[colon+1:]
+		for len(rest) > 0 && isProcSpace(rest[0]) {
+			rest = rest[1:]
+		}
+		value, _, ok := parseUintBytes(rest)
+		if !ok || value > math.MaxUint64/1024 {
 			continue
 		}
-		if val > math.MaxUint64/1024 {
-			continue
-		}
-		val *= 1024 // Convert kB to bytes
-		info.Seen[key] = true
-
-		switch key {
-		case "MemTotal":
-			info.MemTotal = val
-		case "MemFree":
-			info.MemFree = val
-		case "MemAvailable":
-			info.MemAvailable = val
-		case "Buffers":
-			info.Buffers = val
-		case "Cached":
-			info.Cached = val
-		case "SwapTotal":
-			info.SwapTotal = val
-		case "SwapFree":
-			info.SwapFree = val
-		case "SwapCached":
-			info.SwapCached = val
-		case "Shmem":
-			info.Shmem = val
-		case "SReclaimable":
-			info.SReclaimable = val
-		case "Zswap":
-			info.Zswap = val
-		case "Zswapped":
-			info.Zswapped = val
+		value *= 1024 // kB to bytes
+		for _, field := range meminfoFields {
+			if string(key) != field.name {
+				continue
+			}
+			*field.ptr(info) = value
+			info.Seen[field.name] = true
+			break
 		}
 	}
-	return info, scanner.Err()
 }
 
 func GetMemHtopLike() RamInfo {

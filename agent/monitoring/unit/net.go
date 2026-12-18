@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -108,58 +107,59 @@ func procNetSockstatCount(root string) (tcpCount, udpCount int, err error) {
 // tw 是可选字段：缺失时只少算 TIME_WAIT，不能因此判失败退回整表解析。
 // 两行的 inuse 缺任意一个都算解析失败（由调用方决定是否回退）。
 func parseSockstatFile(path, tcpKey, udpKey string) (tcpCount, udpCount int, err error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer file.Close()
-
 	var haveTCP, haveUDP bool
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 3 {
-			continue
-		}
-
-		var target *int
-		var found *bool
-		switch fields[0] {
-		case tcpKey:
-			target, found = &tcpCount, &haveTCP
-		case udpKey:
-			target, found = &udpCount, &haveUDP
-		default:
-			continue
-		}
-
-		isTCPLine := fields[0] == tcpKey
-		total := 0
-		haveInuse := false
-		for i := 1; i+1 < len(fields); i++ {
-			field := fields[i]
-			if field == "inuse" {
-				haveInuse = true
-			} else if field != "tw" || !isTCPLine {
+	err = withProcFile(path, func(data []byte) error {
+		for len(data) > 0 {
+			var line []byte
+			line, data = nextLine(data)
+			tokens := newTokenScanner(line)
+			label, ok := tokens.next()
+			if !ok {
 				continue
 			}
-			n, convErr := strconv.Atoi(fields[i+1])
-			if convErr != nil {
-				return 0, 0, fmt.Errorf("malformed %s count in %s: %w", field, path, convErr)
+			isTCP := string(label) == tcpKey
+			if !isTCP && string(label) != udpKey {
+				continue
 			}
-			total += n
+			total := 0
+			haveInuse := false
+			for {
+				field, ok := tokens.next()
+				if !ok {
+					break
+				}
+				if string(field) != "inuse" && (!isTCP || string(field) != "tw") {
+					continue
+				}
+				raw, ok := tokens.next()
+				if !ok {
+					return fmt.Errorf("missing %s count in %s", field, path)
+				}
+				n, _, ok := parseUintBytes(raw)
+				if !ok {
+					return fmt.Errorf("malformed %s count %q in %s", field, raw, path)
+				}
+				if string(field) == "inuse" {
+					haveInuse = true
+				}
+				total += int(n)
+			}
+			if !haveInuse {
+				return fmt.Errorf("no inuse field in %s line of %s", label, path)
+			}
+			if isTCP {
+				tcpCount, haveTCP = total, true
+			} else {
+				udpCount, haveUDP = total, true
+			}
 		}
-		if !haveInuse {
-			return 0, 0, fmt.Errorf("no inuse field in %s line of %s", fields[0], path)
+		if !haveTCP || !haveUDP {
+			return fmt.Errorf("no %s/%s inuse fields in %s", tcpKey, udpKey, path)
 		}
-		*target = total
-		*found = true
-	}
-	if err := scanner.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return 0, 0, err
-	}
-	if !haveTCP || !haveUDP {
-		return 0, 0, fmt.Errorf("no %s/%s inuse fields in %s", tcpKey, udpKey, path)
 	}
 	return tcpCount, udpCount, nil
 }
@@ -400,6 +400,19 @@ func collectNetworkTotals(includeNics, excludeNics map[string]struct{}) (totalUp
 }
 
 func collectNetworkSample(includeNics, excludeNics map[string]struct{}) (totalUp, totalDown uint64, names []string, err error) {
+	// G11: where procfs exists, read /proc/net/dev directly instead of letting
+	// gopsutil build one IOCountersStat per interface for two numbers. A failure
+	// here falls through to gopsutil, so an unreadable or unusual procfs keeps
+	// reporting exactly what it reported before.
+	if procNetDevPath != "" {
+		if up, down, selected, fastErr := procNetworkSample(includeNics, excludeNics); fastErr == nil {
+			if len(selected) == 0 {
+				return 0, 0, nil, fmt.Errorf("no network interfaces selected")
+			}
+			return up, down, selected, nil
+		}
+	}
+
 	ioCounters, err := net.IOCounters(true)
 	if err != nil {
 		return 0, 0, nil, fmt.Errorf("failed to get network IO counters: %w", err)
