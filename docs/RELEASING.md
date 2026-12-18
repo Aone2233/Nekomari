@@ -13,7 +13,9 @@ zero restarts and 21/21 nodes reporting, in that order and not the reverse: v1.8
 shortens both report fingerprints, so the panel has to be storing 16 hex characters before
 any node starts sending them — see
 [DEPLOY-OC424](./DEPLOY-OC424.md#v1822-panel-cutover-2026-12-18-utc) and
-[OPEN-WORK](./OPEN-WORK.md). **No Agent is upgraded yet.**
+[OPEN-WORK](./OPEN-WORK.md). **The fleet followed the same day: 18 of 21 nodes are on
+v1.8.22**, two have no access path and `Windows-WAN` is held at v1.8.7 — see
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc).
 
 **v1.8.20 payload (2026-12-10, 06:19 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.20)
 from `df1ce6e7`, 11/11 on both architectures. 42.37 MiB → 36.76 MiB per binary

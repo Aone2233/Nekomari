@@ -14,22 +14,26 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Agent rollout to v1.8.22 (2026-12-18, in progress):** four nodes are upgraded and
-verified — `BandwagonHost MegaBox Pro`, `HK04`, `甲骨文 OC424` (arm64, the panel's own
-host) and `BERO HOST` — each with `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH: the
-checksum matched, the new binary was executed **before** the old one was replaced, the
-previous binary is kept as `*.pre-v1.8.22-*`, `cap_net_raw` survived, and the service
-came back with 0 authentication errors. The panel reports all four at v1.8.22 within its
-basic-info interval, and **no `system.restarts` row appeared for any of them**, which is
-the proof the 16-character fingerprint is not read as a reboot.
+**Agent rollout to v1.8.22 (2026-12-18): 18 of 21 nodes done**, each with
+`deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the node could
+not reach the release assets — the record, the three shapes that needed a different route
+and the per-node acceptance are in
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). Every node verified
+the same five things (checksum, the new binary executing, a kept `*.pre-v1.8.22-*` backup,
+the unit active, `cap_net_raw` intact), and across eighteen Agent restarts **no
+`system.restarts` row appeared** — the 16-character fingerprint is not read as a reboot.
 
-**The remaining 16 nodes need the panel dispatch** (`admin:rollAgentUpdate`), and that is a
-sensitive admin RPC: no admin credential exists on either host, so it is waiting on one.
-Pinning `clients.target_version` in the database is **not** a substitute on its own — the
-panel re-sends a persisted target only when the node's WebSocket (re)connects
-(`resendPersistedAgentUpdateTargetOperation` in `web/api/client/report_v2.go`), and a healthy
-Agent socket does not reconnect: it exists until it fails. Writing the pin and waiting
-would look like a rollout that silently did not happen.
+**Two nodes are left and they are not a decision, they are a missing route:**
+`GLBB | 东京 动态家宽` refuses every key on this host and `MAC Server | 微服务器` sits
+behind the campus NAT (its reported address answers as the router, and no
+192.168.100.x candidate has SSH). Both still need either an access path or
+`admin:rollAgentUpdate`, which is a sensitive admin RPC and no admin credential exists on
+either host. Note that a database pin is **not** a substitute: the panel re-sends a
+persisted target only when the node's WebSocket (re)connects
+(`resendPersistedAgentUpdateTargetOperation`), and a healthy Agent socket never reconnects
+on its own — the pin would look like a rollout that silently did not happen. `AONE` also
+runs with `--disable-auto-update`, so a dispatch would not have reached it either.
+`Windows-WAN` stays on v1.8.7 by policy.
 
 **Two defects found while doing this, both worth fixing before the next rollout:**
 
@@ -51,9 +55,9 @@ would look like a rollout that silently did not happen.
 restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. It had to
 go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a panel
 still storing 64 would have read every upgraded node as having rebooted once — the
-restart counter across the switch is what shows it did not. **20 of the 21 registered
-nodes still run v1.8.21 and Windows-WAN runs v1.8.7, so the Agent half of this rollout is
-open.** The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
+restart counter across the switch is what shows it did not. **18 of the 21 registered
+nodes then followed it to v1.8.22 the same day** (see the Agent rollout entry below); two
+have no access path and `Windows-WAN` is held at v1.8.7. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
 lines, and the retired standalone URLs were confirmed 301 on the running instance. The
@@ -69,8 +73,9 @@ for its evidence: v1.8.16 panel (`c45d9f0`, `sha256:a8fa5030…`), the
 passed `panel-upgrade-check.sh` 9/9 with zero restarts, 22/22 Agents reporting and
 zero ERROR lines. v1.8.16 is the security release for three credential disclosures
 that the `viewer` tier enabled; production held one `admin` account and no viewer
-or operator, so nothing was exposed. v1.8.14 added the `users.role` column. Use **23 live registrations and 13
-probe definitions** (read-only count on the production database, 2026-12-17). DAL01 was sold; do not contact or re-register it. Keep the
+or operator, so nothing was exposed. v1.8.14 added the `users.role` column. Use **21 live registrations and 13
+probe definitions** (read-only count on the production database, 2026-12-18; the
+earlier 23 was before the roster changed). DAL01 was sold; do not contact or re-register it. Keep the
 pre-v1.8.14 archive and the previous Compose file as the rollback pair. **Still
 needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and

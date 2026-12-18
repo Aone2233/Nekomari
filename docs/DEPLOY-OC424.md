@@ -34,6 +34,60 @@ new section present, and `200` for `/`, `/introduction/`,
 `/reference/third-party/` both directly on `127.0.0.1:25775` and through
 `https://nekomari-docs.66040321.xyz`.
 
+## v1.8.22 Agent rollout (2026-12-18, UTC)
+
+**18 of the 21 registered nodes now run v1.8.22**, after the panel cutover below and
+never before it. Two are still on v1.8.21 because no access path exists from either host —
+`GLBB | 东京 动态家宽` (209.33.170.102 refuses every key we hold, including the two
+side keys in `~/.ssh`) and `MAC Server | 微服务器` (behind the campus NAT: its reported
+address 59.66.23.138 answers as an ImmortalWrt router, not as that host, and no
+192.168.100.x candidate opened port 22). `Windows-WAN` stays on v1.8.7 by policy.
+
+The path was `deploy/fleet/upgrade-agent.sh v1.8.22` per node, over SSH from the panel
+host where it has an alias and from the workstation through `MAC-WAN` otherwise. Each run
+printed the same five proofs: `checksum ok`, `the new binary executes`, a
+`*.pre-v1.8.22-*` backup, `service: active`, and `ICMP: available via raw socket` — the
+last one matters because replacing a binary drops `cap_net_raw` and the loss shows up as
+packet loss, not as an error.
+
+Three nodes needed a different route, and each one is a shape the batch script does not
+cover:
+
+| Node | Why the standard path failed | What was done instead |
+|---|---|---|
+| `HKHKT` | `curl: (6) Could not resolve host: release-assets.githubusercontent.com` — the node cannot reach the release CDN at all | downloaded the asset on this host, matched it against the published `SHA256SUMS.txt`, copied it over, installed with a staged script modelled on `install-staged-agent.sh` for OpenRC (`/etc/init.d` + `rc-service`) |
+| `Po0` | `Failed to connect to github.com port 443` | same staged download; `deploy/install-staged-agent.sh` itself, which is the documented path for exactly this |
+| `AONE` | it is Windows 11 and the Agent runs as a **scheduled task** named `nekomari-agent` as `SYSTEM`, not as a service | staged `.exe`, hash checked, old exe kept as `.pre-v1.8.22-<ts>`, then `Stop-ScheduledTask` → replace → `Start-ScheduledTask`, and the task state plus `--version` read back |
+
+Two more things worth keeping:
+
+- **A 0644 copy in `/tmp` is not a broken binary.** The first staged attempt on `HKHKT`
+  reported "staged binary does not execute"; the real error was `rc=126 Permission
+  denied` because `scp` writes 0644. Stage next to the target and `chmod 755` before
+  executing, which is what `upgrade-agent.sh` already does and my first script did not.
+- **`AONE` runs with `--disable-auto-update`**, and the two OpenWrt routers restart
+  through procd (`/etc/init.d/komari-agent restart`) rather than systemd or OpenRC, so a
+  panel-dispatched rollout could not have finished this fleet on its own. `AX6600` and
+  `R68S` were staged with the arm64 asset (`8a163e8b…`) into `/usr/bin/komari-agent` and
+  the running process was confirmed to map the new file.
+
+Acceptance, read from the panel rather than from the upgrade scripts: 18 clients report
+v1.8.22; **all 21** have a fresh `cpu.usage` rollup (worst 46 s) and 71 rollups in the
+hour, so no node's series has a hole; `traffic.interval.valid` holds 210 valid rollups in
+the last ten minutes, i.e. the fingerprint change invalidated no traffic bucket; there are
+**0 ERROR lines**; and `system.restarts` still holds exactly **one** rollup with a value
+(`SB01`, 1.0, historical) — across eighteen agent restarts and a panel restart, nothing
+was read as a node reboot. All `target_version` values are empty afterwards.
+
+One loose end: after the canary's pin was cleared, `BandwagonHost MegaBox Pro` showed
+`target_version=v1.8.22` again. The only writer of that column is
+`admin:rollAgentUpdate`, the report and basic-info paths write through a column map and
+cannot touch it, and it was cleared a second time and has stayed empty since. Recorded
+rather than explained away.
+
+Rollback on any node is its <code>*.pre-v1.8.22-*</code> file plus a restart of its unit
+(`systemctl`, `rc-service`, `/etc/init.d/komari-agent` or `Start-ScheduledTask`).
+
 ## v1.8.22 panel cutover (2026-12-18, UTC)
 
 The fingerprint-format release, and the panel half has to go first: the Agent now sends
