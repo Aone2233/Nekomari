@@ -14,26 +14,33 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Agent rollout to v1.8.22 (2026-12-18): 18 of 21 nodes done**, each with
+**Agent rollout to v1.8.22 (2026-12-18): 20 of 21 nodes done**, each with
 `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the node could
-not reach the release assets — the record, the three shapes that needed a different route
+not reach the release assets — the record, the five shapes that needed a different route
 and the per-node acceptance are in
 [DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). Every node verified
 the same five things (checksum, the new binary executing, a kept `*.pre-v1.8.22-*` backup,
-the unit active, `cap_net_raw` intact), and across eighteen Agent restarts **no
+the unit active, `cap_net_raw` intact), and across twenty Agent restarts **no
 `system.restarts` row appeared** — the 16-character fingerprint is not read as a reboot.
+`Windows-WAN` left its v1.8.7 hold the same day, upgraded in place as a `SYSTEM`
+scheduled task without invoking that account's `Restricted` PowerShell.
 
-**Two nodes are left and they are not a decision, they are a missing route:**
-`GLBB | 东京 动态家宽` refuses every key on this host and `MAC Server | 微服务器` sits
-behind the campus NAT (its reported address answers as the router, and no
-192.168.100.x candidate has SSH). Both still need either an access path or
-`admin:rollAgentUpdate`, which is a sensitive admin RPC and no admin credential exists on
-either host. Note that a database pin is **not** a substitute: the panel re-sends a
-persisted target only when the node's WebSocket (re)connects
+**One node is left and it is not a decision, it is a missing privilege:**
+`MAC Server | 微服务器` is MAC-WAN itself (`59.66.23.138:52022` is a DNAT to
+`192.168.100.168`), its Agent is a **system** unit with `User=root` and a root-owned
+binary under `/home/macos`, and `sudo` there needs a password nobody has placed on that
+host. `admin:rollAgentUpdate` is not an alternative either: it is a sensitive admin RPC
+with no credential on either host, and a database pin is **not** a substitute anyway — the
+panel re-sends a persisted target only when the node's WebSocket (re)connects
 (`resendPersistedAgentUpdateTargetOperation`), and a healthy Agent socket never reconnects
-on its own — the pin would look like a rollout that silently did not happen. `AONE` also
-runs with `--disable-auto-update`, so a dispatch would not have reached it either.
-`Windows-WAN` stays on v1.8.7 by policy.
+on its own, so the pin would look like a rollout that silently did not happen. `AONE` runs
+with `--disable-auto-update`, so a dispatch would not have reached it either.
+
+Two operational notes from this round, both about the *paths* rather than the nodes:
+the workstation's ssh config still reaches MAC-WAN through `ProxyJump OC424`, and that is
+now the one route that fails (OC424 cannot reach the campus address at all), while a direct
+connection from this host works intermittently; and `GLBB` is only reachable with
+`-o ProxyJump=QWRT` because its vendor NAT accepts Beijing sources alone.
 
 **Two defects found while doing this, both worth fixing before the next rollout:**
 
@@ -56,8 +63,8 @@ restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. 
 go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a panel
 still storing 64 would have read every upgraded node as having rebooted once — the
 restart counter across the switch is what shows it did not. **18 of the 21 registered
-nodes then followed it to v1.8.22 the same day** (see the Agent rollout entry below); two
-have no access path and `Windows-WAN` is held at v1.8.7. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
+nodes then followed it to v1.8.22 the same day** (see the Agent rollout entry below); the
+twenty-first needs root on the Mac it runs on. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
 lines, and the retired standalone URLs were confirmed 301 on the running instance. The

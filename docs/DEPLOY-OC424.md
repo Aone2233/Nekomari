@@ -36,12 +36,9 @@ new section present, and `200` for `/`, `/introduction/`,
 
 ## v1.8.22 Agent rollout (2026-12-18, UTC)
 
-**18 of the 21 registered nodes now run v1.8.22**, after the panel cutover below and
-never before it. Two are still on v1.8.21 because no access path exists from either host —
-`GLBB | 东京 动态家宽` (209.33.170.102 refuses every key we hold, including the two
-side keys in `~/.ssh`) and `MAC Server | 微服务器` (behind the campus NAT: its reported
-address 59.66.23.138 answers as an ImmortalWrt router, not as that host, and no
-192.168.100.x candidate opened port 22). `Windows-WAN` stays on v1.8.7 by policy.
+**20 of the 21 registered nodes now run v1.8.22**, after the panel cutover below and
+never before it. The one hold is `MAC Server | 微服务器`, which is **MAC-WAN itself**
+(see below) and needs root on that host.
 
 The path was `deploy/fleet/upgrade-agent.sh v1.8.22` per node, over SSH from the panel
 host where it has an alias and from the workstation through `MAC-WAN` otherwise. Each run
@@ -58,6 +55,8 @@ cover:
 | `HKHKT` | `curl: (6) Could not resolve host: release-assets.githubusercontent.com` — the node cannot reach the release CDN at all | downloaded the asset on this host, matched it against the published `SHA256SUMS.txt`, copied it over, installed with a staged script modelled on `install-staged-agent.sh` for OpenRC (`/etc/init.d` + `rc-service`) |
 | `Po0` | `Failed to connect to github.com port 443` | same staged download; `deploy/install-staged-agent.sh` itself, which is the documented path for exactly this |
 | `AONE` | it is Windows 11 and the Agent runs as a **scheduled task** named `nekomari-agent` as `SYSTEM`, not as a service | staged `.exe`, hash checked, old exe kept as `.pre-v1.8.22-<ts>`, then `Stop-ScheduledTask` → replace → `Start-ScheduledTask`, and the task state plus `--version` read back |
+| `GLBB` | its entry point is `167.254.242.36:35206`, and the vendor's NAT only accepts Beijing sources — the panel's 209.33.170.102 is the dynamic *egress*, not an address you can log in to | from MAC-WAN with `-o ProxyJump=QWRT`, i.e. out through the campus WAN, exactly as the ssh config's own comment says |
+| `Windows-WAN` | it had been held at **v1.8.7** since v1.8.12: the Agent runs as a `SYSTEM` scheduled task and that account's PowerShell policy is `Restricted`, which is what stopped the earlier rollback rehearsal | upgraded **in place** at `C:\Program Files\Nekomari-Agent-v1.8.7\`, keeping the task definition and the token file beside it untouched: staged `.exe` hash-checked, `.pre-v1.8.22-<ts>` kept, `schtasks /end` → copy → `schtasks /run`. The operator's approval to lift the hold arrived the same day; **nothing ran as `SYSTEM` and no PowerShell was invoked under that account**, so the policy that blocked the earlier attempt never applied |
 
 Two more things worth keeping:
 
@@ -71,19 +70,34 @@ Two more things worth keeping:
   `R68S` were staged with the arm64 asset (`8a163e8b…`) into `/usr/bin/komari-agent` and
   the running process was confirmed to map the new file.
 
-Acceptance, read from the panel rather than from the upgrade scripts: 18 clients report
-v1.8.22; **all 21** have a fresh `cpu.usage` rollup (worst 46 s) and 71 rollups in the
-hour, so no node's series has a hole; `traffic.interval.valid` holds 210 valid rollups in
+Acceptance, read from the panel rather than from the upgrade scripts: 20 clients report
+v1.8.22; **all 21** have a fresh `cpu.usage` rollup (worst 51 s) and a full hour of
+rollups each, so no node's series has a hole; `traffic.interval.valid` holds 210 valid rollups in
 the last ten minutes, i.e. the fingerprint change invalidated no traffic bucket; there are
 **0 ERROR lines**; and `system.restarts` still holds exactly **one** rollup with a value
 (`SB01`, 1.0, historical) — across eighteen agent restarts and a panel restart, nothing
 was read as a node reboot. All `target_version` values are empty afterwards.
 
-One loose end: after the canary's pin was cleared, `BandwagonHost MegaBox Pro` showed
-`target_version=v1.8.22` again. The only writer of that column is
-`admin:rollAgentUpdate`, the report and basic-info paths write through a column map and
-cannot touch it, and it was cleared a second time and has stayed empty since. Recorded
-rather than explained away.
+**`MAC Server` is MAC-WAN, not a second machine.** `59.66.23.138:52022` is a DNAT to
+`192.168.100.168` — the Mac's wired address — and the Agent there is
+`/home/macos/nekomari-agent/komari-agent-linux-amd64` under a **system** unit whose
+`User=root`, so replacing the binary and restarting it both need root, and `sudo` on that
+host asks for a password we do not hold. It also serves a reminder about stale notes: the
+workstation's ssh config still jumps to it through `ProxyJump OC424`, which is now the one
+path that does **not** work (OC424 no longer reaches the campus address at all, not even
+ICMP), while a direct connection from this host does — intermittently, with
+`Connection timed out during banner exchange` in between.
+
+One loose end, seen twice: after a pin was cleared, `BandwagonHost MegaBox Pro` showed
+`target_version=v1.8.22` again (the second time stamped `15:46:02`). Ruled out: the Agent
+persists no target on that node (no state file, and `agent/server/basicInfo.go` sends only
+`update.CurrentVersion`), the report and basic-info paths write through a column map and
+cannot touch that column, and the only writer in this repository is
+`admin:rollAgentUpdate`. The panel's own `logs` table holds `warn` rows reading
+`query database SQL on main` at 15:42:47 and 15:51:05 — a message that appears **nowhere**
+in this repository's source, which points at an installed plugin rather than at the panel.
+Both times it was cleared and the fleet's targets are empty; recorded rather than explained
+away.
 
 Rollback on any node is its <code>*.pre-v1.8.22-*</code> file plus a restart of its unit
 (`systemctl`, `rc-service`, `/etc/init.d/komari-agent` or `Start-ScheduledTask`).
