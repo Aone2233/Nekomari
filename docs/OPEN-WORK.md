@@ -14,6 +14,37 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**Agent rollout to v1.8.22 (2026-12-18, in progress):** four nodes are upgraded and
+verified — `BandwagonHost MegaBox Pro`, `HK04`, `甲骨文 OC424` (arm64, the panel's own
+host) and `BERO HOST` — each with `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH: the
+checksum matched, the new binary was executed **before** the old one was replaced, the
+previous binary is kept as `*.pre-v1.8.22-*`, `cap_net_raw` survived, and the service
+came back with 0 authentication errors. The panel reports all four at v1.8.22 within its
+basic-info interval, and **no `system.restarts` row appeared for any of them**, which is
+the proof the 16-character fingerprint is not read as a reboot.
+
+**The remaining 16 nodes need the panel dispatch** (`admin:rollAgentUpdate`), and that is a
+sensitive admin RPC: no admin credential exists on either host, so it is waiting on one.
+Pinning `clients.target_version` in the database is **not** a substitute on its own — the
+panel re-sends a persisted target only when the node's WebSocket (re)connects
+(`resendPersistedAgentUpdateTargetOperation` in `web/api/client/report_v2.go`), and a healthy
+Agent socket does not reconnect: it exists until it fails. Writing the pin and waiting
+would look like a rollout that silently did not happen.
+
+**Two defects found while doing this, both worth fixing before the next rollout:**
+
+- `deploy/fleet/fleet-upgrade.sh` pipes `upgrade-agent.sh` into the node over stdin
+  (`sudo -n sh -s`), so it **cannot pass a version**, and the per-node script then resolves
+  its target from `releases/latest` — which is still **v1.8.2** because this project keeps
+  GitHub Latest behind the fleet. Run as the comment documents it, the batch script would
+  have every node download whatever Latest points at, i.e. downgrade the fleet from
+  v1.8.21 to v1.8.2. It needs either a required version argument that it forwards, or a
+  refusal when the resolved tag is older than the running one.
+- `agent`'s release-tracking default is the same hazard in miniature: a node with an empty
+  target follows Latest, so the same 9-version gap applies to any agent that restarts
+  without a pin. That is why the fleet has been pinned per rollout; it is not a property
+  the code enforces.
+
 **Production panel (2026-12-18):** OC424 runs the pinned v1.8.22 panel (`1c0e6a5`,
 `sha256:fda95e84…`); the
 [cutover](./DEPLOY-OC424.md#v1822-panel-cutover-2026-12-18-utc) passed 9/9 with zero
