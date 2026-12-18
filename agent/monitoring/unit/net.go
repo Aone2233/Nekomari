@@ -476,7 +476,10 @@ func updateNetworkSpeedSampleWithScope(totalUp, totalDown uint64, now time.Time,
 	if reset {
 		networkSpeedSample.generation++
 		hash := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", networkSampleSession, scope, networkSpeedSample.generation)))
-		networkSpeedSample.epoch = fmt.Sprintf("%x", hash)
+		// Sixteen hex characters: the epoch is compared for equality to decide
+		// whether a traffic delta is admissible, never parsed, and the full digest
+		// was 51 B of every report after compression.
+		networkSpeedSample.epoch = fmt.Sprintf("%x", hash[:8])
 		networkSpeedSample.scope = scope
 		networkSpeedSample.totalUp = totalUp
 		networkSpeedSample.totalDown = totalDown

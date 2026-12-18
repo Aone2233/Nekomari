@@ -49,7 +49,11 @@ func BootIDHash() string {
 	if id == "" || len(id) > 128 {
 		return ""
 	}
+	// Sixteen hex characters, not the whole digest: the value is only ever
+	// compared for equality (the panel counts a restart when it changes), and 64
+	// hex characters were 50 B of every report after compression — the one field
+	// that a deflate pass cannot shrink, because a hash never repeats.
 	sum := sha256.Sum256([]byte(id))
-	bootIDState.root, bootIDState.hash = root, hex.EncodeToString(sum[:])
+	bootIDState.root, bootIDState.hash = root, hex.EncodeToString(sum[:8])
 	return bootIDState.hash
 }

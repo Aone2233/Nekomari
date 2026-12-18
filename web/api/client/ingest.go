@@ -29,6 +29,7 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 	if err := normalizeReportTimestamp(&report, time.Now()); err != nil {
 		return err
 	}
+	normalizeReportFingerprints(&report)
 	clamped, err := clients.NormalizeReportResources(&report)
 	if err != nil {
 		return err
@@ -46,6 +47,34 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 		refreshPostPresence(uuid)
 	}
 	return nil
+}
+
+// fingerprintHexLength is how much of a hex fingerprint the panel keeps.
+//
+// Since the next Agent release the Agent sends 16 hex characters for
+// boot_id_hash and counter_epoch instead of the full 64-character digest: both
+// are only ever compared for equality (a changed boot id means the host
+// rebooted; a changed epoch means the traffic counters were rebased), and the
+// pair cost ~100 B of every report after compression because a hash never
+// repeats and therefore cannot compress.
+//
+// Truncating here as well is what makes a rolling upgrade of the fleet boring:
+// a node still sending 64 characters and the same node after the upgrade
+// normalise to the same string, so the format change is not read as a reboot
+// (system.restarts +1 per node) or allowed to invalidate one traffic bucket per
+// node on the day it is upgraded.
+const fingerprintHexLength = 16
+
+func normalizeReportFingerprints(report *v2.Report) {
+	report.BootIDHash = truncateFingerprint(report.BootIDHash)
+	report.CounterEpoch = truncateFingerprint(report.CounterEpoch)
+}
+
+func truncateFingerprint(value string) string {
+	if len(value) <= fingerprintHexLength {
+		return value
+	}
+	return value[:fingerprintHexLength]
 }
 
 func normalizeReportTimestamp(report *v2.Report, receivedAt time.Time) error {

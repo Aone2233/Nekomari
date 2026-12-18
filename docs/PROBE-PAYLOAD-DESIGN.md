@@ -81,21 +81,64 @@ Two small items, neither of them bandwidth:
   `--disable-ws-compression`. Renaming would be a CLI-compatibility change with
   no byte benefit, and the current name is the honest one because it covers the
   POST fallback too.
-- **Cheap field trimming — measured 2026-12-18, and the earlier "a few bytes"
-  estimate was wrong.** `counter_epoch` is 64 hex chars repeated every report,
-  `sampled_at` carries nanoseconds, `message` is usually empty, and `quality`
-  repeats `"ok"` for 14 keys. Deleting each field from a real report and
-  re-compressing measures what it saves on the wire: `quality` **−84 B
-  (−13 %)**, `boot_id_hash` −50 B, `counter_epoch` −51 B, the nanosecond
-  `sampled_at` −29 B, all four **−215 B of 633 B (−34 %)**. The map compresses
-  better than its 230 B of JSON suggests, but the two 64-hex strings barely
-  compress at all and together cost about what the map does. The mounts array is
-  the opposite case: 246 B of JSON, 90 B on the wire, because mount entries
-  repeat. So this *is* a bandwidth item, worth ≈3 MiB/day per node at the fleet's
-  ≈15 400 reports/day. It is still a contract change on both sides, so it belongs
-  in one additive step with an Agent release — sending `boot_id_hash` and
-  `counter_epoch` on change (and at connect) is the cheapest half.
+- **Cheap field trimming — measured, implemented, and the earlier "a few bytes"
+  estimate was wrong.** Deleting each field from a real report and re-compressing
+  measured the ceiling: `quality` **−84 B**, `boot_id_hash` −50 B,
+  `counter_epoch` −51 B, the nanosecond `sampled_at` −29 B — **−215 B of 633 B
+  (−34 %)**. What shipped is the safe half of that, described below; the mounts
+  array stays (246 B of JSON, 90 B on the wire, because mount entries repeat).
   Measurement: [`AGENT-FOOTPRINT.md`](./AGENT-FOOTPRINT.md#2026-12-18-measurement-the-round-after-g1g4).
+
+## Field trims, implemented 2026-12-18
+
+Four changes, all additive on the wire, none of them a protocol break:
+
+| Field | Before | After |
+|---|---|---|
+| `quality` | `"ok"` for every field that worked (230 B of JSON) | only the fields this report could **not** measure; a healthy node sends no map at all (`omitempty`) |
+| `boot_id_hash` | 64 hex characters | 16 hex characters (`sha256` prefix) |
+| `counter_epoch` | 64 hex characters | 16 hex characters (`sha256` prefix) |
+| `sampled_at` | nanosecond RFC3339 | millisecond RFC3339 |
+
+Why those are safe rather than merely smaller:
+
+- **`quality`**: every reader already treated an absent key as a known value —
+  `metricstore/report_mapping.go` (`qualityOK`), `metricstore/interval_traffic.go`,
+  `metricstore/report_batcher.go`, `web/rpc/jsonrpc/latest_status.go`
+  (`knownReportValue`), and the panel's `liveData` helper all test
+  "present *and* not ok". An old panel reading a new report therefore loses
+  nothing. `quality` is now `omitempty` on both sides; the Panel's copy already
+  was. The Agent also stopped writing `ram_mode` into it — nothing read that key,
+  and the probe-quality page counted it as an unknown field.
+- **`boot_id_hash` / `counter_epoch`**: both are only ever compared for equality
+  (the panel counts a restart when the boot id changes, and admits a traffic delta
+  only while the epoch is unchanged). Sixteen hex characters is 64 bits of a
+  `sha256`; a collision needs ~2³² nodes before it is worth considering. They are
+  the two fields compression cannot help with, because a hash never repeats.
+- **`sampled_at`**: the panel accepts a ±30 s clock window and buckets samples by
+  the second at best; the nanoseconds only cost bytes, and unpredictable digits do
+  not compress.
+
+**The reconciliation that makes a rolling upgrade boring:** the panel truncates
+both fingerprints to 16 hex characters at ingest
+(`fingerprintHexLength` in `web/api/client/ingest.go`). A node still sending 64
+characters and the same node after the upgrade normalise to the same string, so
+the format change is not read as a reboot (`system.restarts` +1 per node, which
+is what it would otherwise look like) and cannot invalidate a traffic bucket per
+node on the day it upgrades.
+
+**Measured after the change**, on a host with four genuinely unknown fields
+(`cgroup`, `cpu`, `net_rate`, `traffic_cycle`):
+
+| | before | after |
+|---|---:|---:|
+| one report, JSON | 1 179 B | **931 B** |
+| one report, `flate.BestCompression` | 633 B | **525 B (−17 %)** |
+
+A node whose fields are all known drops the whole `quality` map and lands lower;
+this host keeps 83 B of it because those four fields really are unknown there,
+which is the point. At the fleet's ≈15 400 reports/day, 525 B is **≈7.7 MiB/day**
+per node against 9.3 MiB/day before.
 
 ## Non-goals
 

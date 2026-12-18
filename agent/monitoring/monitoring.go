@@ -25,13 +25,16 @@ type report struct {
 	Uptime      uint64            `json:"uptime"`
 	Process     int               `json:"process"`
 	// Backup 仅在配置了 --backup-status-file 时填充，否则为 nil（omitempty）。
-	Backup                *backupReport     `json:"backup,omitempty"`
-	Message               string            `json:"message"`
-	SampledAt             time.Time         `json:"sampled_at"`
-	SampleIntervalSeconds float64           `json:"sample_interval_seconds"`
-	CounterEpoch          string            `json:"counter_epoch,omitempty"`
-	Quality               map[string]string `json:"quality"`
-	BootIDHash            string            `json:"boot_id_hash,omitempty"`
+	Backup                *backupReport `json:"backup,omitempty"`
+	Message               string        `json:"message"`
+	SampledAt             time.Time     `json:"sampled_at"`
+	SampleIntervalSeconds float64       `json:"sample_interval_seconds"`
+	CounterEpoch          string        `json:"counter_epoch,omitempty"`
+	// Quality carries only the fields this report could not measure. An absent
+	// key is a known value (the panel reads it that way), so a healthy node sends
+	// no map at all and omitempty keeps the key off the wire.
+	Quality    map[string]string `json:"quality,omitempty"`
+	BootIDHash string            `json:"boot_id_hash,omitempty"`
 }
 
 type cpuReport struct {
@@ -123,11 +126,21 @@ type gpuDeviceReport struct {
 func GenerateReport() []byte {
 	message := ""
 	data := report{SampleIntervalSeconds: flags.Interval, Quality: make(map[string]string)}
+	// mark records a field the report could not measure.
+	//
+	// Writing "ok" for every field that worked was 230 B of a 1,179 B report and
+	// 84 B of the 633 B that survived compression (measured 2026-12-18). The
+	// panel has always read a present-but-not-ok key as unknown and an absent one
+	// as a known value (metricstore/report_mapping.go qualityOK,
+	// latest_status.knownReportValue, the panel's liveData helper), so the "ok"
+	// entries were bytes with no reader.
 	mark := func(key string, valid bool) {
-		data.Quality[key] = "unknown"
 		if valid {
-			data.Quality[key] = "ok"
+			// A later successful read clears an earlier failure for this key.
+			delete(data.Quality, key)
+			return
 		}
+		data.Quality[key] = "unknown"
 	}
 
 	cpu := unit.Cpu()
@@ -154,7 +167,6 @@ func GenerateReport() []byte {
 		Available: mem.Available, Cached: mem.Cached, Buffers: mem.Buffers, Zswap: mem.Zswap,
 	}
 	mark("ram", mem.Ram.Valid)
-	data.Quality["ram_mode"] = mem.Ram.Mode
 
 	data.Swap = usageReport{Total: mem.Swap.Total, Used: mem.Swap.Used}
 	mark("swap", mem.Swap.Valid)
@@ -257,6 +269,10 @@ func GenerateReport() []byte {
 	}
 	// 基础模式下，GPU信息已在basicInfo中处理
 
+	// Millisecond precision is all the panel uses (it accepts a ±30 s clock window
+	// and buckets samples by the second at best). Nanoseconds cost six bytes on
+	// every report and never repeat, so they do not compress either.
+	data.SampledAt = data.SampledAt.Truncate(time.Millisecond)
 	data.Message = message
 
 	s, err := json.Marshal(data)

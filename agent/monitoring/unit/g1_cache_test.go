@@ -89,7 +89,10 @@ func TestBootIDHashIsCachedPerProcRoot(t *testing.T) {
 	}
 	first := BootIDHash()
 	second := BootIDHash()
-	if first == "" || len(first) != 64 {
+	// Sixteen hex characters since the 2026-12-18 payload trim: the hash is only
+	// compared for equality, and the full digest was 50 B of every report after
+	// compression.
+	if first == "" || len(first) != 16 {
 		t.Fatalf("unexpected boot id hash %q", first)
 	}
 	if first != second {

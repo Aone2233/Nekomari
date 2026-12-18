@@ -432,6 +432,13 @@ the live set, which is 2.2 MiB in total. **Resident memory is at its floor.**
 3. **No binary-size work.** Already stripped.
 4. **No further RSS work.** At the floor.
 
+Both of the first two were implemented the same day and are recorded where they
+belong: the parser rewrite as the G11 section above, the field trims as
+["Field trims, implemented 2026-12-18"](./PROBE-PAYLOAD-DESIGN.md#field-trims-implemented-2026-12-18)
+(one report went 1 179 B → 931 B of JSON and 633 B → 525 B after deflate on a
+host that keeps four genuinely unknown fields; a fully healthy node drops the
+whole `quality` map instead).
+
 Bounds: one host, one architecture, a test binary rather than the Agent process,
 `flate.BestCompression` rather than the negotiated permessage-deflate framing,
 and no arm64 repeat of any of it.
