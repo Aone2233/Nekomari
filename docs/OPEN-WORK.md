@@ -51,15 +51,15 @@ rollout entry below; v1.8.13–v1.8.20 were panel-only releases.
 | G2 | `fdc8ed58` (#227) | The GPU poll runs at most once per 30 s (failures cached too), the basic-info identity is memoised per process, and `--query-gpu` is tried before the XML path. Basic-info spawns: the independent re-check measured **4 per upload on OC424** (`lspci`, `pveversion`, `systemd-detect-virt`, `uname`) — 12 in a 150 s window at a 1-minute info interval, against 4 for main (first upload only); the earlier "3 per upload" missed `pveversion`, which does fire on a host that looks like Proxmox. nvidia-smi: **125 ms → 23 ms** per call on an RTX 5070 Ti. |
 | G3 | `874c3d13` (#228) | Pooled `getdents` process count: **5,000 processes 2.94 ms / 10,033 allocs → 1.41 ms / 3 allocs**, 290 real processes 350 µs → 209 µs; **200 mounts 539 µs / 579 allocs → 21 µs / 28**. The re-measurement is written up in `docs/AGENT-FOOTPRINT.md`. |
 
-- **G11 — done, unreleased.** The three per-report /proc parsers
+- **G11 — done, ships in v1.8.22.** The three per-report /proc parsers
   (`/proc/meminfo`, `/proc/net/sockstat`, `/proc/net/dev`) read into one pooled
   buffer and scan bytes instead of `bufio.Scanner` + `strings.Fields`, and
   gopsutil's per-interface structs are gone from the report path (with a fallback
   when `/proc/net/dev` cannot be read). On production hardware the report went
   from 65,656 B / 356 allocations to 22,697 B / 146, and meminfo from 121
   allocations to 9; the report's own time falls 10 %, because what is left is
-  syscalls, not text. It ships with the next Agent release together with the
-  fan-out ticket, not on its own. Measurement, the differential tests and the
+  syscalls, not text. It shipped in v1.8.22 together with the fan-out ticket and
+  the payload trims, not on its own. Measurement, the differential tests and the
   bounds are in [`AGENT-FOOTPRINT.md`](./AGENT-FOOTPRINT.md).
 
 Still open from the same audit:
@@ -74,9 +74,8 @@ Still open from the same audit:
   `fanout_dropped_ticket` and `fanout_expired` log once a minute. Correlation
   started panel-only (keyed by node and leader), so a genuinely delayed result
   could consume the next cycle's entry and write one stale follower sample. The
-  per-dispatch `ticket` is now additive on the wire as **unreleased source**
-  (needs an Agent release): the panel attaches it to the leader dispatch of a
-  planned group, the Agent echoes it on every result path (main, reference, HTTP,
+  per-dispatch `ticket` is additive on the wire and ships in **v1.8.22**: the
+  panel attaches it to the leader dispatch of a planned group, the Agent echoes it on every result path (main, reference, HTTP,
   dual, multi-probe), and `fanout.Consume` rejects a non-matching ticket without
   consuming the entry. An Agent that does not echo it — the whole fleet today —
   still matches by the old empty-ticket rule, so deploying this panel cannot stop
@@ -195,6 +194,30 @@ freshness check, **not** the per-host acceptance the v1.8.12 rollout recorded
 the services report, not that each path was exercised. `AX6600 | iStoreOS` had
 not reported since 2026-12-16 15:27 UTC and is the one stale registration.
 
+**v1.8.22 (2026-12-18):** prepared on `f9832ed2`, awaiting its tag. It trims
+four report fields the panel never read and reads the per-report /proc files into
+one pooled buffer (G11), and the panel normalises the two fingerprints at ingest.
+Measured on OC424 against the previous tree, same /proc: one report 1,165 B to
+895 B of JSON and 629 B to 509 B deflated (**-19%**), `GenerateReport` 356 to 146
+allocations and 65,656 B to 22,697 B of churn, `ReadProcMeminfo` 121 to 9
+allocations.
+
+**The panel goes first.** `boot_id_hash` and `counter_epoch` are compared as
+strings, so an Agent sending the 16-character form to a v1.8.21 panel that still
+stores 64 characters is read as one reboot — one `system.restarts` point and one
+dropped traffic bucket per node, once. `quality` needs no ordering: the shipped
+mapping already treats an absent key as healthy (`!exists || q == "ok"`), which is
+what the failures-only map relies on, so a v1.8.21 panel reads a v1.8.22 report
+correctly and so does a theme that follows the same rule. A theme that tests
+`quality[key] == "ok"` instead will read every healthy field as unknown.
+
+Two build-tooling defects went with it (`2fd3de6f`): `build.sh` was committed
+mode 644, so the documented `./build.sh` could not run at all, and its unguarded
+`[[ =~ ]]` failed under `sh build.sh`. The archive it regenerates
+(`web/public/defaultTheme/dist.tar.zst`) is still not committed, because the
+rollup chunk split is not reproducible; the script now says so where it writes it.
+
+
 **Production database (2026-11-30):**
 
 **Production database (2026-11-30):** The [shutdown-state reconciliation](./DEPLOY-OC424.md#main-database-reconciliation-2026-11-30-utc)
@@ -296,6 +319,18 @@ Agent module independently pinned the same version. That failed commit was
 not deployed. #182 fixed both dependencies; the release commit passed
 [exact CI](https://github.com/Aone2233/Nekomari/actions/runs/45307225895)
 and the later cutover is recorded above.
+
+**CI follow-up (2026-12-18):** the Windows `build & test` job failed the
+unnegotiated branch of `TestReportFrameShrinksOnTheWireWhenNegotiated` — 7,039 B
+counted for a 6,906 B report against a 64-byte framing allowance — and the same
+run passed on re-run with no change, so it is a flake and not a regression: the
+test ran 40 times (120 subtests) on Linux without a failure, and the assertion
+that broke predates this work. The extra 133 bytes are unexplained; ten of them
+are frame framing, and the counter is read after the client's `ReadMessage`
+returns, so a close frame from the server handler's deferred `conn.Close()` or a
+late write on the same connection is the plausible account rather than a measured
+one. Nothing was widened to hide it. If it recurs, record the byte count first
+and check whether `conn.Close()` races the counter before touching the tolerance.
 
 **CI follow-up (2026-11-15):** Windows run 43714186713 failed the `series`
 case of `TestLostDeleteAcknowledgementStopsPendingDataFromReturning`: its two

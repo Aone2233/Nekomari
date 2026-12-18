@@ -6,6 +6,71 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [1.8.22] — 2026-12-18 (Agent release)
+
+A report-path release. No value the panel reads changes: the bytes on the wire
+shrink, the allocator work per report falls by two thirds, and a fan-out result
+that arrives late can no longer land on the next cycle's entry. **Upgrade the
+panel before the Agents** — the two fingerprints below are compared as strings,
+and an Agent sending the short form to a panel that still stores the long one is
+read as one reboot.
+
+### Four report fields nobody read (OC424, arm64, real /proc)
+
+- **`quality` carries failures only.** It spelled out `"ok"` for every healthy
+  field — fourteen entries on a full host — so a constant ran through the JSON
+  and through deflate on every report. A field is now written only when it
+  failed and deleted again when a later cycle succeeds, and the map is omitted
+  when nothing failed. The semantics for a consumer do not change: absent means
+  healthy, which is how the panel's metric mapping already reads it
+  (`!exists || q == "ok"`). `ram_mode` is gone; nothing read it.
+- **`boot_id_hash` and `counter_epoch` are 16 hex characters, not 64.** Both are
+  compared for equality and nothing else. The panel truncates whatever arrives to
+  the same 16 at ingest, so a node still on the long form compares equal to one
+  on the short form and the rollout counts neither a restart nor a dropped
+  traffic bucket.
+- **`sampled_at` is truncated to the millisecond.** The panel accepts it inside a
+  -5 minute / +30 second window and displays it; nanoseconds bought nothing.
+
+Measured on one real report from OC424, same /proc, before and after:
+**1,165 B to 895 B of JSON**, and **629 B to 509 B deflated, -19%** — deflate is
+already in front of these bytes (G5), which is why the plain figure moves further
+than the wire figure. On the dev container, which has four real unknown fields
+rather than three, 1,179 B to 931 B and 633 B to 525 B.
+
+### Every report reads /proc into one pooled buffer (G11)
+
+`/proc/meminfo`, `/proc/net/dev` and `/proc/net/sockstat` were scanned with
+`bufio.Scanner` and then split with `strings.Fields`, which allocates a string per
+line and a slice per field. They are now read once into a 32 KiB pooled buffer and
+tokenised as bytes; a file larger than the buffer falls back to `os.ReadFile`
+rather than being truncated. `collectNetworkSample` also stopped asking gopsutil
+for two numbers out of `/proc/net/dev`, which built eighteen structures to answer;
+non-Linux platforms keep the gopsutil path.
+
+Same call, same host (OC424, real /proc), previous tree against this one:
+
+| Call | Before | After |
+|---|---|---|
+| `GenerateReport` | 65,656 B / 356 allocs | **22,697 B / 146 allocs** |
+| `ReadProcMeminfo` | 28.6 µs / 121 allocs | **15.7 µs / 9 allocs** |
+| `collectNetworkSample` | 87.7 µs / 79 allocs | **69.9 µs / 5 allocs** |
+| `ConnectionsCount` | 29.6 µs / 32 allocs | **26.7 µs / 8 allocs** |
+
+The report's own latency barely moves — what is left is syscalls: a `statfs` per
+mount point, the CPU read, the process walk. The gain is the allocation rate: at a
+5 s interval that is **1.13 GB/day of garbage down to 392 MB/day**, which is felt
+on the 1 GiB nodes and not on the big ones.
+
+### A fan-out result carries its ticket (G9)
+
+The fan-out ledger recorded one `internal/fanout` entry per (node, leader) and
+skipped the followers, but the Agent's result carried no per-dispatch identity, so
+an entry lived one interval plus ten seconds and a genuinely delayed result could
+consume the next cycle's entry — one stale follower sample. The dispatch now mints
+a ticket, the Agent echoes it on the result, and the ledger rejects a result whose
+ticket does not match. An Agent that does not echo a ticket behaves as before.
+
 ## [1.8.21] — 2026-12-11 (opt-in Agent release)
 
 The first Agent release since v1.8.12 — v1.8.13 through v1.8.20 were panel-only —
