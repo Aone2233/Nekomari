@@ -51,6 +51,17 @@ rollout entry below; v1.8.13–v1.8.20 were panel-only releases.
 | G2 | `fdc8ed58` (#227) | The GPU poll runs at most once per 30 s (failures cached too), the basic-info identity is memoised per process, and `--query-gpu` is tried before the XML path. Basic-info spawns: the independent re-check measured **4 per upload on OC424** (`lspci`, `pveversion`, `systemd-detect-virt`, `uname`) — 12 in a 150 s window at a 1-minute info interval, against 4 for main (first upload only); the earlier "3 per upload" missed `pveversion`, which does fire on a host that looks like Proxmox. nvidia-smi: **125 ms → 23 ms** per call on an RTX 5070 Ti. |
 | G3 | `874c3d13` (#228) | Pooled `getdents` process count: **5,000 processes 2.94 ms / 10,033 allocs → 1.41 ms / 3 allocs**, 290 real processes 350 µs → 209 µs; **200 mounts 539 µs / 579 allocs → 21 µs / 28**. The re-measurement is written up in `docs/AGENT-FOOTPRINT.md`. |
 
+- **G11 — done, unreleased.** The three per-report /proc parsers
+  (`/proc/meminfo`, `/proc/net/sockstat`, `/proc/net/dev`) read into one pooled
+  buffer and scan bytes instead of `bufio.Scanner` + `strings.Fields`, and
+  gopsutil's per-interface structs are gone from the report path (with a fallback
+  when `/proc/net/dev` cannot be read). On production hardware the report went
+  from 65,656 B / 356 allocations to 22,697 B / 146, and meminfo from 121
+  allocations to 9; the report's own time falls 10 %, because what is left is
+  syscalls, not text. It ships with the next Agent release together with the
+  fan-out ticket, not on its own. Measurement, the differential tests and the
+  bounds are in [`AGENT-FOOTPRINT.md`](./AGENT-FOOTPRINT.md).
+
 Still open from the same audit:
 
 - **G9** — merged (`16378490`, #242). The dispatch half plans each interval cycle

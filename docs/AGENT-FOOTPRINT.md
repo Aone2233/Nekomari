@@ -435,3 +435,56 @@ the live set, which is 2.2 MiB in total. **Resident memory is at its floor.**
 Bounds: one host, one architecture, a test binary rather than the Agent process,
 `flate.BestCompression` rather than the negotiated permessage-deflate framing,
 and no arm64 repeat of any of it.
+
+### G11: the three /proc parsers, rewritten (same day)
+
+The first recommendation above was implemented immediately after it was
+measured, because the change is local: three parsers, no protocol change, no
+panel change.
+
+| Call | before | after | delta |
+|---|---:|---:|---:|
+| `ReadProcMeminfo` | 16.2 µs / 12 128 B / **125 allocs** | 7.3–9.9 µs / 760 B / **9** | −50 % time, −94 % bytes |
+| `parseSockstatFile` | 10.0 µs / 4 856 B / 16 | 7.5–8.9 µs / 128 B / 3 | −20 % time |
+| `collectNetworkSample` | 26.4 µs / 13 576 B / 48 | 20.0–22.0 µs / 156 B / 5 | −24 % time, −99 % bytes |
+| `GenerateReport` | 214 µs / 56 595 B / 325 | 157–171 µs / 22 369 B / 142 | **−25 % time, −61 % bytes, −56 % allocs** |
+
+What changed: one pooled 32 KiB buffer and a single read per file
+(`withProcFile`), byte-level scanning instead of `bufio.Scanner` +
+`strings.Fields`, a twelve-entry field table instead of a map keyed by every
+line's name, and `/proc/net/dev` read directly instead of gopsutil building one
+`IOCountersStat` per interface. `Seen` now records exactly the twelve keys
+`hasFields` asks about — the previous parser stored all 55.
+
+Then the same A/B on the production host (OC424, arm64, 4 vCPU) with both trees
+compiled there and run back to back:
+
+| Call | before (v1.8.21 tree) | after | delta |
+|---|---:|---:|---:|
+| `GenerateReport` | 597.8 µs / 65 656 B / 356 allocs | **539.7 µs / 22 697 B / 146** | −10 % time, −65 % bytes, −59 % allocs |
+| `ReadProcMeminfo` | 28.6 µs / 11 952 B / 121 | **15.7 µs / 768 B / 9** | −45 % time |
+| `collectNetworkSample` | 87.7 µs / 22 168 B / 79 | **69.9 µs / 160 B / 5** | −20 % time |
+| `ConnectionsCount` | 29.6 µs / 9 496 B / 32 | **26.7 µs / 304 B / 8** | −10 % time |
+
+The report's own time falls only 10 % on that host because the remaining cost is
+not text parsing: it is `Statfs` per mount, the CPU and process reads, and the
+syscalls themselves. **The win that matters is the allocation rate**, which is
+what a small node's GC pays: 65 656 B × 17 280 reports/day = **1.13 GB/day** of
+churn before, 22 697 B = **392 MB/day** after.
+
+Correctness on the production host was checked by running both trees' report
+path against the real `/proc` there: identical key set, identical structure,
+identical `connections` (250 TCP / 11 UDP), `process` (282) and cumulative
+network totals, with `ram.used` differing by 1 MB because the two runs are
+seconds apart.
+
+What makes it safe to ship: `g11_parsers_test.go` compares every new parser
+against the implementation it replaced — on fixtures that include the malformed
+shapes (missing colon, non-numeric value, overflow, CRLF, truncated counter
+line) and on the real `/proc` files — and compares the network parser against
+gopsutil on a fixed file through `HOST_PROC`, so the comparison is exact rather
+than racing the host's own traffic. `collectNetworkSample` falls back to
+gopsutil whenever the direct read fails, so an unusual procfs keeps reporting
+what it reported before. Allocation budgets (12 for meminfo, 12 for the network
+sample, 500 for the whole report) keep the next regression from being invisible.
+
