@@ -81,13 +81,21 @@ Two small items, neither of them bandwidth:
   `--disable-ws-compression`. Renaming would be a CLI-compatibility change with
   no byte benefit, and the current name is the honest one because it covers the
   POST fallback too.
-- **Cheap field trimming.** `counter_epoch` is 64 hex chars repeated every
-  report, `sampled_at` carries nanoseconds, `message` is usually empty, and
-  `quality` repeats `"ok"` for 14 keys. In JSON that is ~230 B; after
-  compression the repeated values cost a few bytes each, so trimming them is now
-  a correctness/readability question rather than a bandwidth one. If it happens
-  it belongs in one additive step with the panel side, because each field change
-  changes what the panel reads.
+- **Cheap field trimming — measured 2026-12-18, and the earlier "a few bytes"
+  estimate was wrong.** `counter_epoch` is 64 hex chars repeated every report,
+  `sampled_at` carries nanoseconds, `message` is usually empty, and `quality`
+  repeats `"ok"` for 14 keys. Deleting each field from a real report and
+  re-compressing measures what it saves on the wire: `quality` **−84 B
+  (−13 %)**, `boot_id_hash` −50 B, `counter_epoch` −51 B, the nanosecond
+  `sampled_at` −29 B, all four **−215 B of 633 B (−34 %)**. The map compresses
+  better than its 230 B of JSON suggests, but the two 64-hex strings barely
+  compress at all and together cost about what the map does. The mounts array is
+  the opposite case: 246 B of JSON, 90 B on the wire, because mount entries
+  repeat. So this *is* a bandwidth item, worth ≈3 MiB/day per node at the fleet's
+  ≈15 400 reports/day. It is still a contract change on both sides, so it belongs
+  in one additive step with an Agent release — sending `boot_id_hash` and
+  `counter_epoch` on change (and at connect) is the cheapest half.
+  Measurement: [`AGENT-FOOTPRINT.md`](./AGENT-FOOTPRINT.md#2026-12-18-measurement-the-round-after-g1g4).
 
 ## Non-goals
 

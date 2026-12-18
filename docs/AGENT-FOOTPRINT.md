@@ -338,3 +338,100 @@ never modified.
 The four measurement clients (`footprint-base` … `footprint-g3`) are still
 registered on the panel and are stopped; their results are in
 `/home/ubuntu/footprint-results/` on OC424.
+
+## 2026-12-18 measurement (the round after G1–G4)
+
+Method: one amd64 host (AMD EPYC 9575F, container, Go 1.26.9), the package's own
+benchmarks (`monitoring`, `monitoring/unit`), 2 000 iterations each, medians.
+This is a development host, not a fleet node: 18 `/proc/net/dev` lines and four
+mount entries. Absolute microseconds will not match OC424's arm64 figures; the
+shares and the allocation counts are what carry over.
+
+### Where the remaining report cost is
+
+`BenchmarkGenerateReport`: **214 µs / 56.6 KB / 325 allocs** per report, against
+686 µs / 69 KB / 369 allocs measured on OC424 after G1–G3. The absolute time is
+lower here because the CPU is; the alloc count is the same order, and it now has
+a shape:
+
+| Call inside the report | time | allocated | allocs |
+|---|---:|---:|---:|
+| `ReadProcMeminfo` (`bufio.Scanner` + `strings.Fields` over 55 lines) | 16.2 µs | 12 128 B | **125** |
+| `collectNetworkSample` (gopsutil `net.IOCounters`) | 26.4 µs | 13 576 B | 48 |
+| `ConnectionsCount` (sockstat path, via `parseSockstatFile`) | 18.7 µs | 9 496 B | 32 |
+| `Disk` (gopsutil `Statfs` per mount) | 7.1 µs | 1 296 B | 24 |
+| **subtotal** | **68.4 µs (32 %)** | **36.5 KB (64 %)** | **229 (70 %)** |
+
+The floor below that is a single open-and-read of the same files into a pooled
+buffer, with no parsing at all: **8.0 µs / 3 allocs** for `/proc/meminfo` and
+**16.9 µs / 3 allocs** for `/proc/net/dev`. So the parsers, not the kernel, own
+most of what is left: meminfo costs twice its read, and the network sample costs
+1.6× its read.
+
+Note what this says about G1–G3: they removed the *repeated* work (static
+identity, mount table, per-process strings) and left the *per-report* text
+parsing, which is where 70 % of the allocations now are. `quality` (a
+`map[string]string`) and `boot_id_hash` are also rebuilt every report.
+
+### What the payload trims are actually worth
+
+One report: **1 179 B** of JSON → **633 B** after `flate.BestCompression`
+(0.54). Field sizes before compression: `disk` 246 B, `quality` 230 B, `ram`
+130 B, `network` 108 B, `boot_id_hash` 66 B, `counter_epoch` 66 B, `load`
+41 B, `swap` 37 B, `sampled_at` 32 B, everything else ≤ 18 B.
+
+Deleting a field and re-compressing measures what it would save **on the wire**:
+
+| Removed | deflate | Δ vs 633 B |
+|---|---:|---:|
+| nothing | 633 B | — |
+| `quality` | 550 B | **−84 B (−13 %)** |
+| `boot_id_hash` | 584 B | −50 B (−8 %) |
+| `counter_epoch` | 583 B | −51 B (−8 %) |
+| `sampled_at` (nanoseconds) | 605 B | −29 B (−5 %) |
+| all four | **419 B** | **−215 B (−34 %)** |
+| `disk.mounts` | 544 B | −90 B (−14 %) |
+
+The repeated `"ok"` map compresses better than its 230 B of JSON suggests, but
+the two 64-hex strings do not compress at all, and together they cost about what
+the map does. The mounts array is the reverse case: 246 B of JSON, 90 B on the
+wire, because mount entries repeat. At the fleet's ≈15 400 reports/day, 633 B is
+**≈9.3 MiB/day** and 419 B would be **≈6.2 MiB/day** per node.
+
+### The binary is already as small as this toolchain gets
+
+`build.sh` builds the Agent without `-s -w`: **12.85 MB**. With `-s -w`:
+**8.87 MB**, which is what the release workflow already passes — so the 9.4 MB
+fleet binary *is* the stripped size and there is no size win left here. Where
+the stripped binary's 8.87 MB goes: `.text` 3.92 MB, `.gopclntab` 3.13 MB
+(Go 1.26 keeps it for stack traces), `.rodata` 1.18 MB, the rest headers.
+
+### Resident memory is not heap
+
+After 200 reports in the test binary: **RSS 17.2 MiB**, but `HeapAlloc`
+**2.17 MiB**, `HeapInuse` 2.68 MiB, `HeapSys` 11.59 MiB, stacks 416 KiB, 2
+goroutines, 3 GC cycles. Live data is an eighth of the RSS; the rest is GC
+headroom (`GOGC=100` lets the heap double before collecting), arena pages the
+runtime has already touched, and the binary's own text and rodata.
+
+That bounds the remaining RSS work: G4's `small` profile measured −3 MiB for
+54× the collections, and there is no second −3 MiB behind it without shrinking
+the live set, which is 2.2 MiB in total. **Resident memory is at its floor.**
+
+### What follows from this
+
+1. **The /proc text parsers are the next real win** (G11): replace the
+   `bufio.Scanner` + `strings.Fields` reads of `/proc/meminfo`,
+   `/proc/net/sockstat` and `/proc/net/dev` (the last one through gopsutil)
+   with one pooled-buffer read and byte-level field scanning. The floors above
+   say the report should go from 214 µs / 325 allocs to roughly **150 µs /
+   120 allocs**.
+2. **The payload trims are worth 34 %, not "a few bytes"** — see
+   `docs/PROBE-PAYLOAD-DESIGN.md`, corrected with these numbers. They need a
+   panel-side step, so they belong with an Agent release.
+3. **No binary-size work.** Already stripped.
+4. **No further RSS work.** At the floor.
+
+Bounds: one host, one architecture, a test binary rather than the Agent process,
+`flate.BestCompression` rather than the negotiated permessage-deflate framing,
+and no arm64 repeat of any of it.
