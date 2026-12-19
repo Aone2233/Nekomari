@@ -9,57 +9,49 @@ import (
 
 // 测试GeoIP数据库的初始化和更新功能
 func TestMmdb(t *testing.T) {
-	geoip.CurrentProvider, _ = geoip.NewMaxMindGeoIPService()
-	testIpAddr(t)
+	service, err := geoip.NewMaxMindGeoIPService()
+	testIpAddr(t, service, err)
 }
+
 func TestIpApi(t *testing.T) {
-	geoip.CurrentProvider, _ = geoip.NewIPAPIService()
-	testIpAddr(t)
+	service, err := geoip.NewIPAPIService()
+	testIpAddr(t, service, err)
 }
 
 func TestGeojs(t *testing.T) {
-	geoip.CurrentProvider, _ = geoip.NewGeoJSService()
-	testIpAddr(t)
+	service, err := geoip.NewGeoJSService()
+	testIpAddr(t, service, err)
 }
 
 func TestIpInfo(t *testing.T) {
-	geoip.CurrentProvider, _ = geoip.NewIPInfoService()
-	testIpAddr(t)
+	service, err := geoip.NewIPInfoService()
+	testIpAddr(t, service, err)
 }
-func testIpAddr(t *testing.T) {
-	// IPv4
-	ipaddr := "8.8.8.8"
-	ip := net.ParseIP(ipaddr)
-	record, err := geoip.GetGeoInfo(ip)
-	if err != nil {
-		t.Errorf("Failed to get GeoIP info for IP %s: %v", ipaddr, err)
-	}
 
-	if record != nil {
-		if record.ISOCode == "" && record.Name == "" {
-			t.Errorf("Country information is missing for IP %s", ipaddr)
+func testIpAddr(t *testing.T, service geoip.GeoIPService, initErr error) {
+	t.Helper()
+	if initErr != nil {
+		t.Fatalf("initialize GeoIP provider: %v", initErr)
+	}
+	t.Cleanup(func() {
+		if err := service.Close(); err != nil {
+			t.Error(err)
 		}
-	} else {
-		t.Errorf("GeoIP record is nil for IP %s", ipaddr)
-	}
-
-	t.Logf("IPv4:[%s]%s - %s", ipaddr, record.ISOCode, record.Name)
-
-	// IPv6
-	ipaddr = "2001:4860:4860::8888"
-	ip = net.ParseIP(ipaddr)
-	record, err = geoip.GetGeoInfo(ip)
-	if err != nil {
-		t.Errorf("Failed to get GeoIP info for IPv6 %s: %v", ipaddr, err)
-	}
-	if record != nil {
-		if record.ISOCode == "" && record.Name == "" {
-			t.Errorf("Country information is missing for IPv6 %s", ipaddr)
+	})
+	// Exercise each provider directly. A cached lookup from another provider
+	// must not make this integration test pass.
+	for _, addr := range []string{"8.8.8.8", "2001:4860:4860::8888"} {
+		record, err := service.GetGeoInfo(net.ParseIP(addr))
+		if err != nil {
+			t.Errorf("%s lookup for %s: %v", service.Name(), addr, err)
+			continue
 		}
-	} else {
-		t.Errorf("GeoIP record is nil for IPv6 %s", ipaddr)
+		if record == nil || (record.ISOCode == "" && record.Name == "") {
+			t.Errorf("%s missing country for %s", service.Name(), addr)
+			continue
+		}
+		t.Logf("%s [%s] %s - %s", service.Name(), addr, record.ISOCode, record.Name)
 	}
-	t.Logf("IPv6:[%s]%s - %s", ipaddr, record.ISOCode, record.Name)
 }
 
 func TestUnicodeEmoji(t *testing.T) {
