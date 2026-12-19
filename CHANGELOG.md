@@ -8,6 +8,12 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.23] — 2026-12-19 (panel release)
+
+No Agent change. The panel gains one behaviour: a rollout call that persists anything is
+audited, so a pin that comes back after being cleared names its caller. The two repository
+fixes under it are in `deploy/` and in a test, and neither changes the binary.
+
 ### The wire-size test measures its own frame instead of whatever is counted
 
 `TestReportFrameShrinksOnTheWireWhenNegotiated` failed the Windows job three times with a
