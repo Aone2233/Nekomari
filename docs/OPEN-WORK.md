@@ -14,9 +14,9 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Agent rollout to v1.8.22 (2026-12-18/19): all 21 nodes done**, each with
-`deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the node could
-not reach the release assets — the record, the five shapes that needed a different route
+**Agent rollout to v1.8.22 (2026-12-18/19): all 21 nodes done — 20 still registered**,
+each with `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the
+node could not reach the release assets — the record, the five shapes that needed a different route
 and the per-node acceptance are in
 [DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). Every node verified
 the same five things (checksum, the new binary executing, a kept `*.pre-v1.8.22-*` backup,
@@ -94,9 +94,12 @@ because its vendor NAT accepts Beijing sources alone.
 restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. It had to
 go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a panel
 still storing 64 would have read every upgraded node as having rebooted once — the
-restart counter across the switch is what shows it did not. **All 21 registered nodes are
-now on v1.8.22** (see the Agent rollout entry below); the last of them, `MAC Server`,
-needed root on the Mac it runs on. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
+restart counter across the switch is what shows it did not. **All 21 registered nodes were
+on v1.8.22** (see the Agent rollout entry below); the last of them, `MAC Server`, needed
+root on the Mac it runs on. **20 are registered today**: `Mkcloud IPLC` was upgraded and
+then deleted from the panel at `01:38:07`, and its Agent now answers `401` — whether that
+removal was intended is an open question, with the record in
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
 lines, and the retired standalone URLs were confirmed 301 on the running instance. The

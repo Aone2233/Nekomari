@@ -36,8 +36,16 @@ new section present, and `200` for `/`, `/introduction/`,
 
 ## v1.8.22 Agent rollout (2026-12-18, UTC)
 
-**All 21 registered nodes run v1.8.22**, after the panel cutover below and never before
-it. The last one, `MAC Server | 微服务器`, is **MAC-WAN itself** and needed root on that
+**All 21 registered nodes ran v1.8.22**, after the panel cutover below and never before
+it — and **20 are registered now**: `Mkcloud IPLC | 沪日专线` (uuid `1d1e99aa…`,
+`2.26.156.127`) was upgraded at `01:29:44` and then **deleted from the panel at
+`01:38:07`** by an admin action, two minutes after a `query database SQL on main` line from
+the same session. Its Agent is still running and now gets `401` on every report, which is
+what a deleted node with a live Agent looks like; the row was **not** re-inserted from the
+12-18 backup, because the timing reads as a deliberate removal and restoring a client row
+from an old snapshot is not a rollback. Confirm whether that deletion was intended; if it
+was not, re-register the node in the panel and update its token, rather than reviving an
+old row. Its 20,570 `task_results` rows are untouched and now have no client. The last one, `MAC Server | 微服务器`, is **MAC-WAN itself** and needed root on that
 host (see below).
 
 The path was `deploy/fleet/upgrade-agent.sh v1.8.22` per node, over SSH from the panel
