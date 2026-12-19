@@ -102,9 +102,11 @@ burst of attempts from one source, with the panel reporting the node normally th
 so an inbound refusal on this host is not evidence that it is down, and the panel is the
 place to ask.
 
-One loose end, seen three times: after a pin was cleared, `BandwagonHost MegaBox Pro`
-showed `target_version=v1.8.22` again (third occurrence read at `00:56:02` UTC on the
-19th). What is ruled out:
+One loose end, seen four times: after a pin was cleared, `BandwagonHost MegaBox Pro`
+showed `target_version=v1.8.22` again — `15:46:02`, `00:56:02` and `01:26:02` UTC on
+successive re-reads, each cleared again (the fourth read returned to empty after the
+`01:26` clear and is expected to come back). The spacing between the last two is thirty
+minutes, and nothing in the panel's scheduler runs at that period. What is ruled out:
 
 - the Agent persists no target on that node (no state file, and
   `agent/server/basicInfo.go` sends only `update.CurrentVersion`);
@@ -125,7 +127,12 @@ persisted anything, with `target=clear` for a clear and an `at_target=N` count b
 `dispatched`/`saved` (`TestRollAgentUpdateAuditsAClear`,
 `TestRollAgentUpdateAuditsAPinAlreadyAtTheTarget`,
 `TestRollAgentUpdateDryRunStaysOutOfTheAuditLog`). The pin itself was cleared once more and
-the fleet's targets are empty; the next recurrence will name its caller.
+the fleet's targets are empty — but **the fix is not in the running panel**: OC424 runs the
+published v1.8.22 image, so the next recurrence will still arrive without a line naming
+its caller. It takes a panel release carrying this change (`CHANGELOG.md`,
+`[Unreleased]`) before that question can be answered, and until then the pin is
+cosmetic — it names the version the node already runs — but it would hold this node at
+v1.8.22 when the next release ships, so re-clear it after each rollout.
 
 While here: `deploy/fleet/fleet-upgrade.sh` took a version it never forwarded, so the
 per-node script fell back to `releases/latest` (v1.8.2) — fixed and recorded in
