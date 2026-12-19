@@ -19,6 +19,12 @@ Nekomari's own.
   earlier configuration cannot change the ledger after a restart or stop.
 - Linux process counting reads the record length directly, avoiding a full
   directory-entry pointer at the end of the scan buffer.
+- The dashboard's 24-hour preview labels inbound rates as downloads and
+  outbound rates as uploads. A missing bucket leaves a gap in the line.
+- Flag, guide and OS images use the configured Vite base. The theme and plugin
+  markets share a comparator, with strict parsing for plugin requirements.
+- Six translated help messages now render only supported formatting and the
+  existing Radix color reference. The about page lists DOMPurify.
 
 ## [1.8.23] — 2026-12-19 (panel release)
 

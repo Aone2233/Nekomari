@@ -111,6 +111,7 @@ export default function AboutPage() {
       "github.com/rhysd/go-github-selfupdate",
       "gopkg.in/toast.v1",
     ],
+    "MPL-2.0 OR Apache-2.0": ["dompurify"],
     "ISC License": ["github.com/oschwald/maxminddb-golang", "lucide-react"],
     "CC-BY-4.0 License": [
       "License: https://creativecommons.org/licenses/by/4.0/",

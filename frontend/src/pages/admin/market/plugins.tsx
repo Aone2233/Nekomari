@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isKomariCompatible, isVersionNewer } from "@/lib/version";
 import {
   Badge,
   Box,
@@ -76,85 +77,6 @@ const emptySource = (): Omit<MarketSource, "id"> => ({
   url: "",
   enabled: true,
 });
-
-function isVersionNewer(candidate: string, installed: string) {
-  const parse = (value: string) => {
-    const match = value
-      .trim()
-      .replace(/^v/i, "")
-      .match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
-    return match
-      ? [Number(match[1]), Number(match[2] || 0), Number(match[3] || 0)]
-      : null;
-  };
-  const next = parse(candidate);
-  const current = parse(installed);
-  if (!next || !current) return candidate !== installed;
-  for (let index = 0; index < next.length; index += 1) {
-    if (next[index] !== current[index]) return next[index] > current[index];
-  }
-  return false;
-}
-
-function isKomariCompatible(constraint: string | undefined, current: string) {
-  const parse = (value: string): [number, number, number] | null => {
-    const parts = value.trim().replace(/^v/, "").split(".");
-    if (
-      parts.length > 3 ||
-      parts.some((part) => part === "" || !/^\d+$/.test(part))
-    ) {
-      return null;
-    }
-    return [0, 1, 2].map((index) => Number(parts[index] || 0)) as [
-      number,
-      number,
-      number,
-    ];
-  };
-  const currentVersion = parse(current);
-  const requirement = (constraint || "").trim();
-  // 没有约束时无需比较，放行。
-  if (!requirement) return true;
-  // 有约束、但服务端版本不可解析时拒绝，而不是放行。
-  //
-  // 这里曾经是 `if (!requirement || !currentVersion) return true`：与
-  // internal/plugin/version.go 的 `return nil` 一起，让版本号带后缀时两端一致地
-  // 放行 —— 也就是整道门静默失效，插件装得上、加载时才炸。现在两端都拒绝，
-  // 方向一致，与 FORK.md 的描述相同。
-  if (!currentVersion) return false;
-
-  let operator = "";
-  let version = requirement;
-  for (const candidate of [">=", "<=", ">", "<", "="]) {
-    if (version.startsWith(candidate)) {
-      operator = candidate;
-      version = version.slice(candidate.length).trim();
-      break;
-    }
-  }
-  const requiredVersion = parse(version);
-  if (!requiredVersion) return false;
-
-  let comparison = 0;
-  for (let index = 0; index < 3; index += 1) {
-    if (currentVersion[index] !== requiredVersion[index]) {
-      comparison = currentVersion[index] > requiredVersion[index] ? 1 : -1;
-      break;
-    }
-  }
-  switch (operator) {
-    case ">=":
-      return comparison >= 0;
-    case ">":
-      return comparison > 0;
-    case "<=":
-      return comparison <= 0;
-    case "<":
-      return comparison < 0;
-    default:
-      return comparison === 0;
-  }
-}
 
 // 插件是否声明了可编辑配置项（忽略 title 分组项）。
 const hasConfiguration = (plugin: PluginInfo | undefined) =>

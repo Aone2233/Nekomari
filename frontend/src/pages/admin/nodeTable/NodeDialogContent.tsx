@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LocaleHint } from "@/components/LocaleHint";
 import { formatTime } from "@/components/status/slaFormat";
 import {
   Button,
@@ -377,9 +378,7 @@ export function EditContent({ node, onSaved }: FormProps) {
                 {t("common.tagsDescription")}
               </label>
               <Tips>
-                <span
-                  dangerouslySetInnerHTML={{ __html: t("common.tagsTips") }}
-                />
+                <LocaleHint text={t("common.tagsTips")} />
               </Tips>
             </label>
             <TextField.Root defaultValue={node.tags} ref={tagsRef} />
@@ -569,7 +568,8 @@ export function BillingContent({ node, onSaved }: FormProps) {
             />
 
             <label className="font-bold flex items-center gap-1">
-              {t("admin.nodeTable.billingCycle")} <Tips><span dangerouslySetInnerHTML={{ __html: t("admin.nodeTable.billingCycleTips") }}></span></Tips>
+              {t("admin.nodeTable.billingCycle")}
+              <Tips><LocaleHint text={t("admin.nodeTable.billingCycleTips")} /></Tips>
             </label>
             <SelectOrInput
             options={[

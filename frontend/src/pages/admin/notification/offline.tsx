@@ -14,6 +14,7 @@ import { OfflineNotificationProvider } from "@/contexts/NotificationProvider";
 import React from "react";
 import { Pencil, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { LocaleHint } from "@/components/LocaleHint";
 import { formatTime } from "@/components/status/slaFormat";
 import {
   Badge,
@@ -260,9 +261,7 @@ const InnerLayout = () => {
         </Dialog.Root>
       </Flex>
       <label className="km-notification-offline-preview text-sm text-muted-foreground">
-        <span
-          dangerouslySetInnerHTML={{ __html: t("notification.offline.tips") }}
-        />
+        <LocaleHint text={t("notification.offline.tips")} />
       </label>
     </div>
   );
