@@ -6,6 +6,37 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+### A rollout write is audited even when it dispatches nothing
+
+`admin:rollAgentUpdate` wrote to the panel's `logs` table only when a target was set
+**and** something was dispatched or saved. The two writes that leave a node pinned in the
+record — a **clear**, and a **pin on a node that already runs that version** — left no
+line at all, so a pin that reappeared after being cleared could not be traced to a caller:
+the write was real and the record of it was empty. Every call that persisted state now
+logs, with `target=clear` for a clear and an `at_target=N` count beside `dispatched`
+and `saved`. A dry run writes nothing and still logs nothing.
+
+### The fleet batch upgrade refuses to guess a version
+
+`deploy/fleet/fleet-upgrade.sh` accepted a version argument and never forwarded it. The
+per-node script arrives over stdin (`sudo -n sh -s`), so a positional argument only
+reaches the far side after `--`; without one the node resolves `releases/latest`
+itself — v1.8.2 here, because this project holds GitHub Latest behind the fleet — so
+running the batch as documented would have moved every node backwards. The version is now
+required, checked as plain `X.Y.Z`, and forwarded as `sh -s -- "$TARGET"`; a missing
+argument or a bare `latest` exits 1 with a usage line.
+
+Writing the offline contract test for that turned up a second one in the same loop:
+`OUT=$(ssh ...)` followed by `STATUS=$?` runs under `set -e`, and an assignment from a
+failing command substitution carries that failure as its own status, so the batch
+**ended at the first node that failed** — every node after it was never attempted and
+the summary never printed, which is the opposite of the "not fatal, and deliberately
+so" rule written in the same function. The capture is now `STATUS=0` plus
+`|| STATUS=$?`. Both are pinned by `deploy/fleet-upgrade.test.sh`, which runs the
+batch against a fake `ssh` and asserts the argument the far side actually receives.
+
 ## [1.8.22] — 2026-12-18 (Agent release)
 
 A report-path release. No value the panel reads changes: the bytes on the wire

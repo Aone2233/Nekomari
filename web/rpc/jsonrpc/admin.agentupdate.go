@@ -152,7 +152,7 @@ func adminRollAgentUpdate(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 	}
 
 	outcomes := make([]agentUpdateOutcome, 0, len(all))
-	sent, saved := 0, 0
+	sent, saved, atTarget, persisted := 0, 0, 0, 0
 	for _, client := range all {
 		if len(selected) > 0 && !selected[client.UUID] {
 			continue
@@ -175,6 +175,7 @@ func adminRollAgentUpdate(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 				outcomes = append(outcomes, row)
 				continue
 			}
+			persisted++
 		}
 
 		// The target is compared with the same normalisation the agent uses, so the panel and the node cannot
@@ -183,6 +184,7 @@ func adminRollAgentUpdate(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 			row.Status = updateAtTarget
 			row.Detail = client.Version
 			outcomes = append(outcomes, row)
+			atTarget++
 			continue
 		}
 		if params.DryRun {
@@ -242,14 +244,25 @@ func adminRollAgentUpdate(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 		}
 	}
 
-	if !params.DryRun && target != "" && (sent > 0 || saved > 0) {
+	// Every call that wrote the record is audited, not only the ones that moved a node. A clear and a pin
+	// on a node that already runs the target both change what the panel will re-send on the next connect,
+	// and both used to leave nothing behind: the only rolls that reached this log were the ones that
+	// dispatched or saved a node. That gap is why a fleet that kept coming back pinned could not be traced
+	// to a caller — the write was real, the record of it was empty. A dry run writes nothing and stays out.
+	if !params.DryRun && persisted > 0 {
 		// Logged with the counts and the version, not the node list: the fleet is ten nodes here, but a rule
 		// that only works for ten is not a rule. Which nodes succeeded is answerable from their reported
 		// versions a moment later, and that is the more trustworthy record. Saved nodes are counted
-		// separately because a rollout waiting for an offline node is an intentional state, not a delivery.
+		// separately because a rollout waiting for an offline node is an intentional state, not a delivery;
+		// at-target nodes are counted separately because "pinned to what it already runs" is a write that
+		// dispatches nothing, and reading it as a delivery would overstate the rollout.
+		displayTarget := target
+		if displayTarget == "" {
+			displayTarget = "clear"
+		}
 		actor, ip := auditActor(ctx)
 		auditlog.Log(ip, actor,
-			"roll agent update: target="+target+" dispatched="+itoa(sent)+" saved="+itoa(saved), "warn")
+			"roll agent update: target="+displayTarget+" dispatched="+itoa(sent)+" saved="+itoa(saved)+" at_target="+itoa(atTarget), "warn")
 	}
 
 	return map[string]any{

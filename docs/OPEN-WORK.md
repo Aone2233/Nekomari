@@ -14,7 +14,7 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**Agent rollout to v1.8.22 (2026-12-18): 20 of 21 nodes done**, each with
+**Agent rollout to v1.8.22 (2026-12-18/19): all 21 nodes done**, each with
 `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the node could
 not reach the release assets — the record, the five shapes that needed a different route
 and the per-node acceptance are in
@@ -25,32 +25,53 @@ the unit active, `cap_net_raw` intact), and across twenty Agent restarts **no
 `Windows-WAN` left its v1.8.7 hold the same day, upgraded in place as a `SYSTEM`
 scheduled task without invoking that account's `Restricted` PowerShell.
 
-**One node is left and it is not a decision, it is a missing privilege:**
-`MAC Server | 微服务器` is MAC-WAN itself (`59.66.23.138:52022` is a DNAT to
-`192.168.100.168`), its Agent is a **system** unit with `User=root` and a root-owned
-binary under `/home/macos`, and `sudo` there needs a password nobody has placed on that
-host. `admin:rollAgentUpdate` is not an alternative either: it is a sensitive admin RPC
-with no credential on either host, and a database pin is **not** a substitute anyway — the
-panel re-sends a persisted target only when the node's WebSocket (re)connects
-(`resendPersistedAgentUpdateTargetOperation`), and a healthy Agent socket never reconnects
-on its own, so the pin would look like a rollout that silently did not happen. `AONE` runs
-with `--disable-auto-update`, so a dispatch would not have reached it either.
+The last node was `MAC Server | 微服务器`, which is MAC-WAN itself
+(`59.66.23.138:52022` is a DNAT to `192.168.100.168`) and whose Agent is a **system**
+unit with `User=root` and a root-owned binary under `/home/macos`. The operator supplied
+that host's `macos` sudo password; it was piped to `sudo -S` on stdin, never written to
+disk, this repository or a log, and the upgrade ran the same per-node script with the same
+five proofs (`checksum ok`, the new binary executing, a kept
+`*.pre-v1.8.22-20261219-090132` backup, `service: active`, `ICMP: available via raw
+socket`), after which the node reported v1.8.22 at `01:01:33` UTC with
+`icmp_capability=raw`.
+
+Two rules this round produced, louder than the nodes they came from: a database pin is
+**not** a substitute for an access path — the panel re-sends a persisted target only when
+the node's WebSocket (re)connects (`resendPersistedAgentUpdateTargetOperation`), and a
+healthy Agent socket never reconnects on its own, so the pin looks like a rollout that
+silently did not happen; and `AONE` runs with `--disable-auto-update`, so a dispatch
+would not have reached it either.
 
 Two operational notes from this round, both about the *paths* rather than the nodes:
 the workstation's ssh config still reaches MAC-WAN through `ProxyJump OC424`, and that is
-now the one route that fails (OC424 cannot reach the campus address at all), while a direct
-connection from this host works intermittently; and `GLBB` is only reachable with
-`-o ProxyJump=QWRT` because its vendor NAT accepts Beijing sources alone.
+the one route that fails (OC424 cannot reach the campus address at all, not even ICMP),
+while a direct connection from this host works — intermittently, and the campus DNAT
+refused port 52022 for about fifteen minutes after a burst of attempts from one source
+while the panel kept reporting the node throughout, so an inbound failure there is not
+evidence that the host is down; and `GLBB` is only reachable with `-o ProxyJump=QWRT`
+because its vendor NAT accepts Beijing sources alone.
 
-**Two defects found while doing this, both worth fixing before the next rollout:**
+**One defect found while doing this, now fixed; one still open:**
 
-- `deploy/fleet/fleet-upgrade.sh` pipes `upgrade-agent.sh` into the node over stdin
-  (`sudo -n sh -s`), so it **cannot pass a version**, and the per-node script then resolves
-  its target from `releases/latest` — which is still **v1.8.2** because this project keeps
-  GitHub Latest behind the fleet. Run as the comment documents it, the batch script would
-  have every node download whatever Latest points at, i.e. downgrade the fleet from
-  v1.8.21 to v1.8.2. It needs either a required version argument that it forwards, or a
-  refusal when the resolved tag is older than the running one.
+- `deploy/fleet/fleet-upgrade.sh` piped `upgrade-agent.sh` into the node over stdin
+  (`sudo -n sh -s`), so it **could not pass a version**, and the per-node script then
+  resolved its target from `releases/latest` — still **v1.8.2**, because this project keeps
+  GitHub Latest behind the fleet. Run as the comment documented it, the batch would have
+  had every node download whatever Latest points at, i.e. move the fleet from v1.8.22 to
+  v1.8.2. **Fixed**: the version is required, checked against `^v[0-9]+\.[0-9]+\.[0-9]+$`
+  and forwarded as `sh -s -- "$TARGET"` (the only place a positional argument can come from
+  when the script text itself arrives on stdin), and a missing argument or a bare `latest`
+  exits 1 with a usage line instead of resolving Latest. Verified by running it: no
+  argument, `latest` and `v1.8.22-rc1` each exit 1 with their message, `sh -n` is clean.
+  The fleet in the entry above was moved with the **per-node** script, one host at a time,
+  so no node was ever downgraded by this.
+  Writing the offline contract test for it (`deploy/fleet-upgrade.test.sh`, now a CI step
+  in `deploy scripts`) found a second defect in the same loop: `OUT=$(ssh ...)` followed
+  by `STATUS=$?` under `set -e` meant an assignment carrying a failing status **ended the
+  batch at the first node that failed**, with the nodes after it never attempted and no
+  summary printed — the opposite of the "not fatal, and deliberately so" rule in the same
+  function. Fixed as `STATUS=0` plus `|| STATUS=$?`; the test asserts both the forwarded
+  argument and that a failing node is named while the run exits non-zero.
 - `agent`'s release-tracking default is the same hazard in miniature: a node with an empty
   target follows Latest, so the same 9-version gap applies to any agent that restarts
   without a pin. That is why the fleet has been pinned per rollout; it is not a property
@@ -62,9 +83,9 @@ connection from this host works intermittently; and `GLBB` is only reachable wit
 restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. It had to
 go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a panel
 still storing 64 would have read every upgraded node as having rebooted once — the
-restart counter across the switch is what shows it did not. **18 of the 21 registered
-nodes then followed it to v1.8.22 the same day** (see the Agent rollout entry below); the
-twenty-first needs root on the Mac it runs on. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
+restart counter across the switch is what shows it did not. **All 21 registered nodes are
+now on v1.8.22** (see the Agent rollout entry below); the last of them, `MAC Server`,
+needed root on the Mac it runs on. The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
 lines, and the retired standalone URLs were confirmed 301 on the running instance. The

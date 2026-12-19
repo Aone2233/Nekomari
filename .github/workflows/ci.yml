@@ -286,6 +286,11 @@ jobs:
         # Idempotence via --version/SHA, init restart (systemd/OpenRC), capability
         # restore, and rollback-binary pruning are all offline contracts.
         run: bash deploy/upgrade-agent.test.sh
+      - name: Test the fleet batch upgrade
+        # Two silent failures with a fake ssh: the version never reached the far
+        # side (it fell back to releases/latest), and under `set -e` one failing
+        # node ended the batch instead of being reported and skipped.
+        run: bash deploy/fleet-upgrade.test.sh
       - name: Test the panel health probe
         run: bash deploy/panel-probe.test.sh
       - name: Test the authenticated panel smoke (offline harness)

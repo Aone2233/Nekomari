@@ -504,3 +504,99 @@ func TestAgentVersionsExposesAPendingClear(t *testing.T) {
 		t.Fatalf("settled row exposes pending_clear: %s", settledRow)
 	}
 }
+
+// rollAuditMessages returns every rollout audit line, oldest first.
+func rollAuditMessages(t *testing.T) []string {
+	t.Helper()
+	var entries []models.Log
+	if err := dbcore.GetDBInstance().Where("message LIKE ?", "roll agent update:%").Order("id ASC").Find(&entries).Error; err != nil {
+		t.Fatalf("read roll audit: %v", err)
+	}
+	messages := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		messages = append(messages, entry.Message)
+	}
+	return messages
+}
+
+// A clear is a rollout call like any other. It was the silent one: an operator who
+// found the fleet tracking releases again had no line saying who cleared it, and a
+// clear is the write that decides what every reconnect will be told from now on.
+func TestRollAgentUpdateAuditsAClear(t *testing.T) {
+	const uuid = "client-roll-audit-clear"
+	createRolloutClient(t, uuid, "0.1.40")
+	if err := clients.SetTargetVersion(uuid, "v0.1.40"); err != nil {
+		t.Fatalf("seed pin: %v", err)
+	}
+	agentrt.MarkV2Client(uuid)
+	t.Cleanup(func() {
+		agentrt.DeleteConnectedClients(uuid)
+		agentrt.TakeV2Events(uuid, nil, 0)
+	})
+	before := len(rollAuditMessages(t))
+
+	if _, jerr := adminRollAgentUpdate(context.Background(), rpc.NewRequest(1, "admin:rollAgentUpdate", map[string]any{
+		"uuids":  []string{uuid},
+		"target": "",
+	})); jerr != nil {
+		t.Fatalf("clear: %v", jerr)
+	}
+
+	messages := rollAuditMessages(t)
+	if len(messages) != before+1 {
+		t.Fatalf("audit lines after a clear = %d, want %d", len(messages), before+1)
+	}
+	line := messages[len(messages)-1]
+	for _, want := range []string{"target=clear", "dispatched=1", "saved=0", "at_target=0"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("clear audit %q does not contain %q", line, want)
+		}
+	}
+}
+
+// Pinning a node that already runs the target dispatches nothing, yet it writes the
+// record: the next reconnect is re-sent a target the node would otherwise have
+// outgrown. That write used to leave no line at all, so a pin that reappeared after
+// being cleared looked like it had come from nowhere.
+func TestRollAgentUpdateAuditsAPinAlreadyAtTheTarget(t *testing.T) {
+	const uuid = "client-roll-audit-at-target"
+	createRolloutClient(t, uuid, "0.1.41")
+	before := len(rollAuditMessages(t))
+
+	if _, jerr := adminRollAgentUpdate(context.Background(), rpc.NewRequest(1, "admin:rollAgentUpdate", map[string]any{
+		"uuids":  []string{uuid},
+		"target": "v0.1.41",
+	})); jerr != nil {
+		t.Fatalf("at-target pin: %v", jerr)
+	}
+
+	messages := rollAuditMessages(t)
+	if len(messages) != before+1 {
+		t.Fatalf("audit lines after an at-target pin = %d, want %d", len(messages), before+1)
+	}
+	line := messages[len(messages)-1]
+	for _, want := range []string{"target=v0.1.41", "dispatched=0", "saved=0", "at_target=1"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("at-target audit %q does not contain %q", line, want)
+		}
+	}
+}
+
+// A dry run writes nothing, so it must not claim a rollout in the log either.
+func TestRollAgentUpdateDryRunStaysOutOfTheAuditLog(t *testing.T) {
+	const uuid = "client-roll-audit-dry-run"
+	createRolloutClient(t, uuid, "")
+	before := len(rollAuditMessages(t))
+
+	if _, jerr := adminRollAgentUpdate(context.Background(), rpc.NewRequest(1, "admin:rollAgentUpdate", map[string]any{
+		"uuids":   []string{uuid},
+		"target":  "v0.1.41",
+		"dry_run": true,
+	})); jerr != nil {
+		t.Fatalf("dry run: %v", jerr)
+	}
+
+	if after := len(rollAuditMessages(t)); after != before {
+		t.Fatalf("dry run added %d audit lines", after-before)
+	}
+}

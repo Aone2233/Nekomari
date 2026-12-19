@@ -36,9 +36,9 @@ new section present, and `200` for `/`, `/introduction/`,
 
 ## v1.8.22 Agent rollout (2026-12-18, UTC)
 
-**20 of the 21 registered nodes now run v1.8.22**, after the panel cutover below and
-never before it. The one hold is `MAC Server | 微服务器`, which is **MAC-WAN itself**
-(see below) and needs root on that host.
+**All 21 registered nodes run v1.8.22**, after the panel cutover below and never before
+it. The last one, `MAC Server | 微服务器`, is **MAC-WAN itself** and needed root on that
+host (see below).
 
 The path was `deploy/fleet/upgrade-agent.sh v1.8.22` per node, over SSH from the panel
 host where it has an alias and from the workstation through `MAC-WAN` otherwise. Each run
@@ -70,34 +70,72 @@ Two more things worth keeping:
   `R68S` were staged with the arm64 asset (`8a163e8b…`) into `/usr/bin/komari-agent` and
   the running process was confirmed to map the new file.
 
-Acceptance, read from the panel rather than from the upgrade scripts: 20 clients report
-v1.8.22; **all 21** have a fresh `cpu.usage` rollup (worst 51 s) and a full hour of
+Acceptance, read from the panel rather than from the upgrade scripts: 21 clients report
+v1.8.22; **all 21** have a fresh `cpu.usage` rollup (worst 62 s) and a full hour of
 rollups each, so no node's series has a hole; `traffic.interval.valid` holds 210 valid rollups in
 the last ten minutes, i.e. the fingerprint change invalidated no traffic bucket; there are
 **0 ERROR lines**; and `system.restarts` still holds exactly **one** rollup with a value
-(`SB01`, 1.0, historical) — across eighteen agent restarts and a panel restart, nothing
+(`SB01`, 1.0, historical) — across twenty-one agent restarts and a panel restart, nothing
 was read as a node reboot. All `target_version` values are empty afterwards.
 
 **`MAC Server` is MAC-WAN, not a second machine.** `59.66.23.138:52022` is a DNAT to
 `192.168.100.168` — the Mac's wired address — and the Agent there is
 `/home/macos/nekomari-agent/komari-agent-linux-amd64` under a **system** unit whose
-`User=root`, so replacing the binary and restarting it both need root, and `sudo` on that
-host asks for a password we do not hold. It also serves a reminder about stale notes: the
-workstation's ssh config still jumps to it through `ProxyJump OC424`, which is now the one
-path that does **not** work (OC424 no longer reaches the campus address at all, not even
-ICMP), while a direct connection from this host does — intermittently, with
-`Connection timed out during banner exchange` in between.
+`User=root`, so replacing the binary and restarting it both need root.
 
-One loose end, seen twice: after a pin was cleared, `BandwagonHost MegaBox Pro` showed
-`target_version=v1.8.22` again (the second time stamped `15:46:02`). Ruled out: the Agent
-persists no target on that node (no state file, and `agent/server/basicInfo.go` sends only
-`update.CurrentVersion`), the report and basic-info paths write through a column map and
-cannot touch that column, and the only writer in this repository is
-`admin:rollAgentUpdate`. The panel's own `logs` table holds `warn` rows reading
-`query database SQL on main` at 15:42:47 and 15:51:05 — a message that appears **nowhere**
-in this repository's source, which points at an installed plugin rather than at the panel.
-Both times it was cleared and the fleet's targets are empty; recorded rather than explained
-away.
+It was finished with the operator's `macos` sudo password, piped to `sudo -S` on stdin:
+never written to a file, a log or this repository, and the only command it unlocked was
+`sh /tmp/nv-upgrade-agent.sh v1.8.22`, which is byte-identical to
+`deploy/fleet/upgrade-agent.sh` (same `6c99863f…` SHA-256 on both sides, checked before
+it ran). Output: `checksum ok`, `the new binary executes`, backup
+`komari-agent-linux-amd64.pre-v1.8.22-20261219-090132`, `service: active`,
+`ICMP: available via raw socket`; `--version` reads v1.8.22, the unit came back at
+`09:01:32 +08`, and the panel had it at v1.8.22 with `icmp_capability=raw` sixty seconds
+later. `/proc/<pid>/exe` is not readable as `macos` — the reason the per-node script wants
+root — so the binary's own `--version` and the panel's report are the evidence here.
+
+Two things about the path, both worth keeping: the workstation's ssh config still jumps to
+this host through `ProxyJump OC424`, which is now the one route that does **not** work
+(OC424 cannot reach the campus address at all, not even ICMP) while a direct connection
+from this host does; and that DNAT refused port 52022 for roughly fifteen minutes after a
+burst of attempts from one source, with the panel reporting the node normally throughout —
+so an inbound refusal on this host is not evidence that it is down, and the panel is the
+place to ask.
+
+One loose end, seen three times: after a pin was cleared, `BandwagonHost MegaBox Pro`
+showed `target_version=v1.8.22` again (third occurrence read at `00:56:02` UTC on the
+19th). What is ruled out:
+
+- the Agent persists no target on that node (no state file, and
+  `agent/server/basicInfo.go` sends only `update.CurrentVersion`);
+- the report and basic-info paths write through a column map and cannot touch that column;
+- no admin RPC reached the panel when the third write happened — every `POST /api/rpc2` in
+  that window answers in under 1.3 ms, and a roll over 21 nodes is not a sub-millisecond
+  call;
+- the earlier lead was wrong: `query database SQL on main` **is** in this repository
+  (`web/rpc/jsonrpc/admin.dbquery.go:113`, `auditlog.Log(..., "warn")`), and those rows
+  stop at `15:51:05` — they are this session's own admin database queries, not a plugin.
+
+What it did expose is a real gap, now fixed: `adminRollAgentUpdate` logged only when
+`target != ""` **and** something was dispatched or saved, so the two writes that leave a
+node pinned in the record — a **clear** and a **pin on a node already at that version** —
+produced no audit line at all. The reappearing pin was therefore a write with no record of
+who made it, which is the part that made it unexplainable. It now audits every call that
+persisted anything, with `target=clear` for a clear and an `at_target=N` count beside
+`dispatched`/`saved` (`TestRollAgentUpdateAuditsAClear`,
+`TestRollAgentUpdateAuditsAPinAlreadyAtTheTarget`,
+`TestRollAgentUpdateDryRunStaysOutOfTheAuditLog`). The pin itself was cleared once more and
+the fleet's targets are empty; the next recurrence will name its caller.
+
+While here: `deploy/fleet/fleet-upgrade.sh` took a version it never forwarded, so the
+per-node script fell back to `releases/latest` (v1.8.2) — fixed and recorded in
+[OPEN-WORK](./OPEN-WORK.md). The fleet above was moved with the **per-node** script, one
+host at a time, so nothing was downgraded. Writing its offline test
+(`deploy/fleet-upgrade.test.sh`, six contracts against a fake `ssh`) found a second
+defect worth more than the first: under `set -e`, `OUT=$(ssh ...)` plus `STATUS=$?`
+aborted the batch on the **first** node that failed, leaving the rest untouched and no
+summary printed, while the function's own comment promised the opposite. Both are fixed
+and the test runs in CI's `deploy scripts` job.
 
 Rollback on any node is its <code>*.pre-v1.8.22-*</code> file plus a restart of its unit
 (`systemctl`, `rc-service`, `/etc/init.d/komari-agent` or `Start-ScheduledTask`).

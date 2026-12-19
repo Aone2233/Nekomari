@@ -3,7 +3,7 @@
 #
 # Run **from the panel host**, whose `~/.ssh/config` holds the node aliases. Roadmap H6.
 #
-#     ./deploy/fleet/fleet-upgrade.sh [version]
+#     ./deploy/fleet/fleet-upgrade.sh <version>
 #
 # ## Why one node at a time, with a pause
 #
@@ -25,6 +25,16 @@
 # nodes it changed are listed so the panel's own report can be compared against them. The panel is the
 # authority on which version a node reports, and `admin:agentVersions` answers that — see the note at the
 # end of this file.
+#
+# ## Why the version is required
+#
+# This script hands the per-node script to each node over stdin (`sudo -n sh -s`), and stdin is the script
+# itself — so an argument only reaches the far side if it is passed explicitly after `--`. The earlier
+# version took `[version]`, never forwarded it, and the per-node script therefore fell back to
+# `releases/latest`. This project keeps GitHub Latest behind the fleet on purpose (it is v1.8.2 there while
+# the fleet runs v1.8.22), so running the batch as documented would have fetched v1.8.2 and moved twenty
+# nodes backwards. It only ever looked correct because the one time it was used, Latest happened to be the
+# version the operator meant. The version is now required and forwarded, and a bare `latest` is refused.
 set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -33,6 +43,19 @@ TARGET="${1:-}"
 PAUSE="${FLEET_PAUSE:-20}"
 
 [ -f "$INVENTORY" ] || { echo "no inventory at $INVENTORY" >&2; exit 1; }
+
+# A version has to be named. "Newest" is not an answer here: the panel's own releases stay Pre-release and
+# GitHub Latest is deliberately held back, so "newest" is not what the fleet is running and not what the
+# operator means. Plain X.Y.Z with the `v` a tag carries — the one shape the release tags and the plugin
+# version gate both accept.
+if [ -z "$TARGET" ]; then
+  echo "usage: $0 <version>     # e.g. $0 v1.8.22" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$TARGET" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "version \"$TARGET\" is not vX.Y.Z" >&2
+  exit 1
+fi
 
 UPGRADED=""
 SKIPPED=""
@@ -74,7 +97,7 @@ while read -r host shape _rest <&3; do
   # worse than a refusal that says why.
   if [ "$(id -u)" = "0" ]; then
     echo "run this as the user whose ssh keys reach the nodes, not as root:" >&2
-    echo "    ./fleet-upgrade.sh [version]        # it uses sudo on each node itself" >&2
+    echo "    ./fleet-upgrade.sh <version>        # it uses sudo on each node itself" >&2
     exit 1
   fi
 
@@ -91,8 +114,16 @@ while read -r host shape _rest <&3; do
   # `</dev/null` on the ssh call for the same reason the loop reads from fd 3: an ssh client consumes the
   # stdin it inherits, and without this it swallowed the rest of the inventory list after the first host. The
   # symptom was a batch run that reported "upgraded: AKKO06" and stopped — a one-node fleet, silently.
-  OUT=$($SSH "$host" 'sudo -n sh -s' < "$HERE/upgrade-agent.sh" 2>&1)
-  STATUS=$?
+  # The version rides the argument list, not the script text: `sh -s` reads the script from stdin, so
+  # `-- "$TARGET"` is the only place a positional argument can come from. Without it the far side resolves
+  # `releases/latest` on its own, which is the downgrade this script refuses at the top.
+  # `STATUS=0` first, then `|| STATUS=$?`: this script runs under `set -e`, and an assignment whose
+  # command substitution fails carries that failure as its own status, so the previous `OUT=$(...)`
+  # followed by `STATUS=$?` ended the whole batch at the first node that failed. Every node after it was
+  # never attempted and the summary never printed — the exact opposite of the "not fatal, and deliberately
+  # so" rule below, and silent, because the abort looks like a script that only had one node to do.
+  STATUS=0
+  OUT=$($SSH "$host" "sudo -n sh -s -- '$TARGET'" < "$HERE/upgrade-agent.sh" 2>&1) || STATUS=$?
   echo "$OUT" | sed 's/^/  /'
 
   if [ "$STATUS" -eq 0 ]; then
