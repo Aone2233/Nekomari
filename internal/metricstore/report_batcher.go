@@ -605,16 +605,13 @@ func writeReportBatch(ctx context.Context, reports []v2.Report) ([]v2.Report, er
 		// 探针现在分别上报两组字段，这里按各自的语义处理：
 		//   * `net.total.*` —— 内核累计，单调，是唯一适合做差的对象（见下面对的基线推进）
 		//   * `traffic.*`   —— 周期累计，直接存，读取方取最后值即可；求和或求差都是误用
-		points = append(points, reportMetricPoints(report)...)
-		points = append(points, reportIntervalPoints(report, values)...)
+		points = appendReportMetricPoints(points, report)
+		points = appendIntervalPoints(points, report, values)
 		// A large, durable uptime regression means the OS rebooted. Count it
 		// once per detected event and rebase so the post-reboot climb does not
 		// re-trigger. Skipped/out-of-order samples never reach this point.
-		restartDetected := false
+		restartDetected := values.bootChanged(report.BootIDHash)
 		hadBootEvidence := values.bootIDHash != ""
-		if report.BootIDHash != "" && values.bootIDHash != "" && report.BootIDHash != values.bootIDHash {
-			restartDetected = true
-		}
 		if report.BootIDHash != "" {
 			values.bootIDHash = report.BootIDHash
 		}

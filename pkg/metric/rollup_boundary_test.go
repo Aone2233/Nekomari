@@ -12,13 +12,10 @@ import (
 //
 // Two samples share one 1m rollup bucket [00:00:00, 00:01:00): 00:00:10=100 and
 // 00:00:50=10. A query window of [00:00:40, 00:01:30] only overlaps part of that
-// bucket. Because a rollup bucket is an indivisible summary, the old "any
-// overlap" rule folded the whole bucket in and counted 00:00:10 (value 100),
-// which lies OUTSIDE the window. Full containment excludes the straddling
-// bucket entirely, so the out-of-window sample can no longer leak in.
+// bucket. AggregateRollup includes both samples (sum 110). SeriesBatch callers
+// can opt into AlignedStart to skip a bucket that straddles the start.
 //
-// TestAggregateRollupExcludesPartialBucket 验证 rollup 查询不再通过部分重叠的桶
-// 把窗口外的样本带进来。
+// 默认查询保留起点所在的整分钟。需要排除跨起点的桶时，用 SeriesBatch 的 AlignedStart。
 func TestAggregateRollupIncludesPartialMinute(t *testing.T) {
 	ctx := context.Background()
 	policy := RollupPolicy{Tiers: []RollupTier{{Interval: time.Minute, Retention: 24 * time.Hour}}}

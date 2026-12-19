@@ -396,7 +396,8 @@ func ceilMillis(t time.Time) int64 {
 	return ms
 }
 
-// Exclude the indivisible backing bucket that crosses the requested start.
+// Default queries include the backing bucket containing the start. AlignedStart
+// skips a crossing bucket, including when the start is only 1 ns past its edge.
 func rollupStartMillis(at time.Time, resolution int64, alignedStart bool) int64 {
 	start := at.UnixMilli()
 	if alignedStart {

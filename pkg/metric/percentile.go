@@ -43,10 +43,12 @@ func parsePercentile(agg Aggregation) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	if pct <= 0 || pct >= 100 {
+	// ParseFloat also accepts NaN, which passes both ordinary rejection comparisons.
+	if !(pct > 0 && pct < 100) {
 		return 0, false
 	}
-	return pct / 100, true
+	fraction := pct / 100
+	return fraction, fraction > 0 // A subnormal percentage may round to zero.
 }
 
 // isPercentile reports whether agg is any percentile aggregation.
