@@ -72,10 +72,10 @@ because its vendor NAT accepts Beijing sources alone.
   summary printed — the opposite of the "not fatal, and deliberately so" rule in the same
   function. Fixed as `STATUS=0` plus `|| STATUS=$?`; the test asserts both the forwarded
   argument and that a failing node is named while the run exits non-zero.
-- `agent`'s release-tracking default is the same hazard in miniature: a node with an empty
-  target follows Latest, so the same 9-version gap applies to any agent that restarts
-  without a pin. That is why the fleet has been pinned per rollout; it is not a property
-  the code enforces.
+- Stable Agent release tracking already selects only newer eligible assets, regardless
+  of the Latest label. Startup now respects `AGENT_TARGET_VERSION` as well. A panel-only
+  target lives in memory and remains unknown on restart until the panel resends it.
+  Use the environment setting when the pin must apply before the first connection.
 - **Open, and now instrumented:** a pin on `BandwagonHost MegaBox Pro` reappeared within
   one to two minutes of each clear four times, and the v1.8.22 panel kept no record of the
   caller. The audit line that names it ships in v1.8.23, which is deployed and carries `ip`

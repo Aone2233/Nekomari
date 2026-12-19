@@ -8,6 +8,18 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- Traffic intervals now reject changes of boot ID and negative counters before
+  subtraction. Report ingestion appends directly to the batch and the percentile
+  parser rejects non-finite or underflowed inputs. Bucket alignment is unchanged.
+- Agent startup skips automatic release tracking when a target is already known.
+  Explicit rollback is still supported. An optional `v` prefix on the installed
+  version or target no longer causes a redundant install.
+- Concurrent Agent traffic readers no longer initialize shared maps under a
+  read lock. Concurrent starts share one sampler, and pending ticks from an
+  earlier configuration cannot change the ledger after a restart or stop.
+- Linux process counting reads the record length directly, avoiding a full
+  directory-entry pointer at the end of the scan buffer.
+
 ## [1.8.23] — 2026-12-19 (panel release)
 
 No Agent change. The panel gains one behaviour: a rollout call that persists anything is
