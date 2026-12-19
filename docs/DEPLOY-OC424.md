@@ -41,12 +41,15 @@ it — and **20 are registered now**: `Mkcloud IPLC | 沪日专线` (uuid `1d1e9
 `2.26.156.127`) was upgraded at `01:29:44` and then **deleted from the panel at
 `01:38:07`** by an admin action, two minutes after a `query database SQL on main` line from
 the same session. Its Agent is still running and now gets `401` on every report, which is
-what a deleted node with a live Agent looks like; the row was **not** re-inserted from the
-12-18 backup, because the timing reads as a deliberate removal and restoring a client row
-from an old snapshot is not a rollback. Confirm whether that deletion was intended; if it
-was not, re-register the node in the panel and update its token, rather than reviving an
-old row. Its 20,570 `task_results` rows are untouched and now have no client. The last one, `MAC Server | 微服务器`, is **MAC-WAN itself** and needed root on that
-host (see below).
+what a deleted node with a live Agent looks like. **The operator confirmed the removal was
+intended**, so the row was not re-inserted from the 12-18 backup: restoring a client row
+from an old snapshot is not a rollback, and reviving a node that was deliberately removed
+would have been the wrong repair. Its 20,570 `task_results` rows are untouched and now have
+no client. The only loose end is on that host — its Agent service still runs and its reports
+are refused `401` every few seconds, so stop or uninstall the service there when convenient.
+
+The last one, `MAC Server | 微服务器`, is **MAC-WAN itself** and needed root on that host
+(see below).
 
 The path was `deploy/fleet/upgrade-agent.sh v1.8.22` per node, over SSH from the panel
 host where it has an alias and from the workstation through `MAC-WAN` otherwise. Each run
@@ -171,6 +174,56 @@ and the test runs in CI's `deploy scripts` job.
 
 Rollback on any node is its <code>*.pre-v1.8.22-*</code> file plus a restart of its unit
 (`systemctl`, `rc-service`, `/etc/init.d/komari-agent` or `Start-ScheduledTask`).
+
+## v1.8.23 panel cutover (2026-12-19, UTC)
+
+A panel-only release with one behaviour change: `admin:rollAgentUpdate` now audits every call
+that persisted anything. It was cut over to prove that on the live instance, because a pin
+on `BandwagonHost MegaBox Pro` kept reappearing after each clear and the v1.8.22 panel had no
+record of the caller (see the loose end in the rollout section above).
+
+Fresh archive first: `komari.db.pre-v1.8.23-20261219T031531Z.bak`, `.backup` under
+`mode=ro`, `quick_check` ok, 202,059,776 B — the same size as the live file — 20
+registrations (the operator removed `Mkcloud IPLC` at `01:38:07` and confirmed it was
+intended), 13 probe tasks and one `admin` account. Only the Compose `image:` line changed,
+pinned to
+`ghcr.io/aone2233/nekomari:v1.8.23@sha256:dd85eb2e83abc8140f3abbf96a3cd8d32d40f7df9ea5b457d79cec3356a9b9c5`,
+with `docker-compose.yml.pre-v1.8.23` kept beside it. The container started at
+`03:15:51`, was healthy with **0 restarts**, and reported `v1.8.23 (hash: d686d3e)`.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed**, 0 ERROR lines in the five minutes after
+the switch, and all three pass lines that matter: `/api/version` at the expected tag,
+`/api/public` with a success envelope, and `quick_check` ok on a read-only connection.
+
+One check failed on the first run and it was mine, not the release's: I passed
+`EXPECTED_HASH=ebbabb0`, which is the **annotated tag's object id**, not the commit the tag
+points at (`d686d3ee`). The panel reports the commit, so the honest expectation is
+`d686d3e`; re-run with it, 9/9. Worth remembering before anyone reads that failure as a
+mismatched build: `git for-each-ref refs/tags/<tag> --format='%(objectname)'` gives the tag
+object, and `git rev-list -n1 <tag>` gives what the binary was built from.
+
+**What the release had to change before it could be tagged.** The Agent publication gate is
+a version allowlist inside `.github/workflows/release.yml` (the staging case, the
+prerelease expression, the staged-asset set, the publication case, the manual-asset case,
+and the body text) and `.github/workflows/docker.yml` (the image prefix case and the two
+moving-alias denylists). A new tag fails that gate with `manual-only Agent publication
+requires explicit review for this tag`, which is the gate working, not a defect. `v1.8.23`
+was added to all of them. Two contract scripts pin the same list as data and failed loudly
+until they moved too: `deploy/docker-workflow-check.py`'s `OPT_IN_TAGS` (now to
+`v1.8.23`) and the staged set in `deploy/manual-agent-release-contract.py`, whose "the tag
+after the newest is refused" case moved to `v1.8.24` as its own comment instructs. Running
+those two locally is what caught it before the tag existed.
+
+**The pin, after the release:** cleared at `03:17:08` and it had **not** returned by
+`03:24:55` — eight minutes, against the one-to-two it took four times before this cutover —
+and no `roll agent update` line had been written in that window. The
+panel restarted at `03:15:51`, so an in-memory state that re-wrote the row is the obvious
+candidate and the restart would have cleared it; nothing in this repository's server code
+does that, which is why the next recurrence — now that `admin:rollAgentUpdate` audits every
+persisted write, with `ip` and `actor` — is worth more than another round of guessing. The
+watcher is still on the host (`/home/ubuntu/pin-watch.sh`, log
+`/home/ubuntu/pin-watch.log`); stop it with `pkill -f 'pin[-]watch[.]sh'` when the
+question is closed.
 
 ## v1.8.22 panel cutover (2026-12-18, UTC)
 

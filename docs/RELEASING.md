@@ -2,6 +2,19 @@
 
 ## Cut a release
 
+**v1.8.23 rollout audit (2026-12-19, 03:12 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.23)
+from `d686d3ee`, all nine release jobs green and the image publication green in 2 m 13 s.
+Panel-only: `git diff v1.8.22 v1.8.23 -- agent/` is empty, so the five Agent assets are a
+rebuild of the same source. The assets carry the standard `komari-agent-<os>-<arch>` names
+and the release is marked prerelease, so GitHub Latest stays v1.8.2 and neither `latest`
+nor `1.8` moved — the index is `sha256:dd85eb2e…` for the tag against `119f7aab…` for both
+aliases, which is the check, not an assumption. **Deployed to OC424 the same day**:
+[cutover](./DEPLOY-OC424.md#v1823-panel-cutover-2026-12-19-utc) passed 9/9 with zero
+restarts and zero ERROR lines. That release needed two extra edits before its tag would
+pass the gate — the version allowlists in both workflows and the two contract scripts that
+pin them — which is recorded with that cutover, because the failure is otherwise
+indistinguishable from a broken release.
+
 **v1.8.22 report trim (2026-12-18, 11:00 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.22)
 from `1c0e6a51`, all nine release jobs green and the image publication green.
 The assets carry the standard `komari-agent-<os>-<arch>` names, so the tag passed

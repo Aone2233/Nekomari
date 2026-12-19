@@ -76,9 +76,11 @@ because its vendor NAT accepts Beijing sources alone.
   target follows Latest, so the same 9-version gap applies to any agent that restarts
   without a pin. That is why the fleet has been pinned per rollout; it is not a property
   the code enforces.
-- **Open:** a pin on `BandwagonHost MegaBox Pro` reappears within one to two minutes of each
-  clear, and the running panel keeps no record of the caller — the audit line that would
-  name it ships in `[Unreleased]`, not in v1.8.22. Measured rather than inferred:
+- **Open, and now instrumented:** a pin on `BandwagonHost MegaBox Pro` reappeared within
+  one to two minutes of each clear four times, and the v1.8.22 panel kept no record of the
+  caller. The audit line that names it ships in v1.8.23, which is deployed and carries `ip`
+  and `actor`; the contact was cleared at `03:17:08` after that cutover and had not come
+  back by `03:24:55`, so the next write is the one to read. Measured rather than inferred:
   `SetAgentUpdateState` is the only writer of a non-empty target, the pin returned at
   `02:10:03` after a `02:08:5x` clear, and in that second the panel logged exactly one
   `POST /api/rpc2`, from `5.231.26.107` (this host), in 861 µs. What is ruled out — the
@@ -88,7 +90,14 @@ because its vendor NAT accepts Beijing sources alone.
   pin names the running version, but it has to be re-cleared after each rollout or that
   node stays behind at the next release.
 
-**Production panel (2026-12-18):** OC424 runs the pinned v1.8.22 panel (`1c0e6a5`,
+**Production panel (2026-12-19):** OC424 runs the pinned v1.8.23 panel (`d686d3e`,
+`sha256:dd85eb2e…`); the
+[cutover](./DEPLOY-OC424.md#v1823-panel-cutover-2026-12-19-utc) passed 9/9 with zero
+restarts and zero ERROR lines, and it is panel-only — the Agent diff against v1.8.22 is
+empty. It exists because the v1.8.22 panel wrote no audit line for a rollout call that
+cleared or re-pinned a node. **20 nodes are registered**: the operator removed
+`Mkcloud IPLC` at `01:38:07` and confirmed that was intended, after it had been upgraded.
+The prior entry, kept for its evidence: v1.8.22 panel (`1c0e6a5`,
 `sha256:fda95e84…`); the
 [cutover](./DEPLOY-OC424.md#v1822-panel-cutover-2026-12-18-utc) passed 9/9 with zero
 restarts, zero ERROR lines and all 21 registered nodes reporting minutes later. It had to
@@ -96,9 +105,9 @@ go first: v1.8.22 shortens both report fingerprints to 16 hex characters, and a 
 still storing 64 would have read every upgraded node as having rebooted once — the
 restart counter across the switch is what shows it did not. **All 21 registered nodes were
 on v1.8.22** (see the Agent rollout entry below); the last of them, `MAC Server`, needed
-root on the Mac it runs on. **20 are registered today**: `Mkcloud IPLC` was upgraded and
-then deleted from the panel at `01:38:07`, and its Agent now answers `401` — whether that
-removal was intended is an open question, with the record in
+root on the Mac it runs on. `Mkcloud IPLC` was upgraded and then deleted from the panel at
+`01:38:07`; the operator confirmed the removal was intended, and its Agent answers `401`
+until that host's service is stopped — the record is in
 [DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). The prior entry, kept for its evidence: v1.8.20 panel (`df1ce6e`,
 image digest `sha256:19193e57…`, image 61.9 MiB against 66.7 MiB); the
 [cutover](./DEPLOY-OC424.md#v1820-panel-cutover-2026-12-10-utc) passed 9/9 with zero ERROR
