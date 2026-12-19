@@ -25,6 +25,10 @@ Nekomari's own.
   markets share a comparator, with strict parsing for plugin requirements.
 - Six translated help messages now render only supported formatting and the
   existing Radix color reference. The about page lists DOMPurify.
+- Theme imports and updates use separate download files and extract into
+  private staging directories before switching versions. Failed extraction
+  preserves the installed copy. Regular files use mode 0644 and directories
+  0755, subject to the process umask. Updates must match the requested theme.
 
 ## [1.8.23] — 2026-12-19 (panel release)
 

@@ -90,6 +90,8 @@ func DeleteTheme(c *gin.Context) {
 	themeDir := filepath.Join("./data/theme", req.Short)
 
 	// 检查主题是否存在
+	themeMutationMu.Lock()
+	defer themeMutationMu.Unlock()
 	if _, err := os.Stat(themeDir); os.IsNotExist(err) {
 		api.RespondError(c, http.StatusNotFound, "主题不存在")
 		return
@@ -140,6 +142,10 @@ func SetTheme(c *gin.Context) {
 
 // extractAndValidateTheme 解压并验证主题
 func extractAndValidateTheme(zipPath string) (models.Theme, error) {
+	return installThemeArchive(zipPath, "")
+}
+
+func installThemeArchive(zipPath, expectedShort string) (models.Theme, error) {
 	var themeInfo models.Theme
 
 	// 打开ZIP文件
@@ -189,60 +195,12 @@ func extractAndValidateTheme(zipPath string) (models.Theme, error) {
 		return themeInfo, err
 	}
 
-	// 创建主题目录
-	themeDir := filepath.Join("./data/theme", themeInfo.Short)
-
-	// 如果目录已存在，先删除
-	if _, err := os.Stat(themeDir); err == nil {
-		if err := os.RemoveAll(themeDir); err != nil {
-			return themeInfo, fmt.Errorf("删除原有主题失败: %v", err)
-		}
+	if expectedShort != "" && themeInfo.Short != expectedShort {
+		return themeInfo, fmt.Errorf("主题包名称与更新目标不符")
 	}
-
-	if err := os.MkdirAll(themeDir, 0755); err != nil {
-		return themeInfo, fmt.Errorf("创建主题目录失败: %v", err)
+	if err := installThemeFiles(themeInfo.Short, r.File); err != nil {
+		return themeInfo, err
 	}
-
-	// 解压文件到主题目录
-	for _, f := range r.File {
-		path := filepath.Join(themeDir, f.Name)
-
-		// 安全检查，防止路径遍历攻击
-		if !strings.HasPrefix(path, filepath.Clean(themeDir)+string(os.PathSeparator)) {
-			continue
-		}
-
-		if f.FileInfo().IsDir() {
-			os.MkdirAll(path, f.FileInfo().Mode())
-			continue
-		}
-
-		// 创建目录
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return themeInfo, fmt.Errorf("创建目录失败: %v", err)
-		}
-
-		// 解压文件
-		rc, err := f.Open()
-		if err != nil {
-			return themeInfo, fmt.Errorf("打开压缩文件失败: %v", err)
-		}
-
-		outFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.FileInfo().Mode())
-		if err != nil {
-			rc.Close()
-			return themeInfo, fmt.Errorf("创建文件失败: %v", err)
-		}
-
-		_, err = io.Copy(outFile, rc)
-		outFile.Close()
-		rc.Close()
-
-		if err != nil {
-			return themeInfo, fmt.Errorf("解压文件失败: %v", err)
-		}
-	}
-
 	return themeInfo, nil
 }
 
@@ -560,15 +518,15 @@ func UpdateTheme(c *gin.Context) {
 	// 4. 用户提供的GitHub仓库信息，获取最新release下载
 
 	// 临时文件名
-	tempFile := filepath.Join(os.TempDir(), "downloaded_theme.zip")
-	if err := os.WriteFile(tempFile, themeData, 0644); err != nil {
+	tempFile, err := saveThemeArchive(themeData)
+	if err != nil {
 		api.RespondError(c, http.StatusInternalServerError, "保存文件失败: "+err.Error())
 		return
 	}
 	defer os.Remove(tempFile)
 
 	// 解压ZIP文件并验证
-	updatedThemeInfo, err := extractAndValidateTheme(tempFile)
+	updatedThemeInfo, err := installThemeArchive(tempFile, req.Short)
 	if err != nil {
 		api.RespondError(c, http.StatusBadRequest, err.Error())
 		return
@@ -682,8 +640,8 @@ func ImportTheme(c *gin.Context) {
 	}
 
 	// 保存到临时文件
-	tempFile := filepath.Join(os.TempDir(), "import_theme.zip")
-	if err := os.WriteFile(tempFile, themeData, 0644); err != nil {
+	tempFile, err := saveThemeArchive(themeData)
+	if err != nil {
 		api.RespondError(c, http.StatusInternalServerError, "保存文件失败: "+err.Error())
 		return
 	}

@@ -2711,7 +2711,6 @@ to use `/admin/users`.
 | `README_zh-cn.md` has drifted 110 lines behind `README.md` | `README_zh-cn.md` | Measured 2026-12-10: 173 lines and 20 local links against 283 lines and 92 links, with the same eleven section headings — so it is a stale copy, not a shorter edition. Its last edit predates the last `README.md` edit. A short page that points at the English index would stop the drift instead of chasing it |
 | `docs/V1.8.1-CURRENT-STATUS.md` is named "current" and is six versions old | `docs/V1.8.1-CURRENT-STATUS.md`, `README.md:253` | The file itself says OPEN-WORK is the live list, but the name and its README link say otherwise. Renaming it to an acceptance record (and updating the four references) needs a moment when nothing else is moving; see the [OPEN-WORK rule](./OPEN-WORK.md) about superseded states presented as current |
 | The mutation-envelope check is re-implemented at ~24 call sites | `frontend/src/lib/`, `frontend/src/pages/admin/` | Only the node table uses the shared helper; the loosest call site does not check `response.ok` at all |
-| The theme extractor honours the archive's own file modes while the plugin extractor does not | `web/api/admin/theme.go` vs `internal/plugin/install.go` | Two hardening standards for the same untrusted input |
 | `/api/clients` re-identifies the principal on every WebSocket message | `web/api/ws.go` | A session lookup per frame, behind the same lock the session cache used to hold |
 
 ## Withdrawn — checked, and not defects
