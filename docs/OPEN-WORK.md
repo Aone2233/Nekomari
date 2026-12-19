@@ -76,6 +76,17 @@ because its vendor NAT accepts Beijing sources alone.
   target follows Latest, so the same 9-version gap applies to any agent that restarts
   without a pin. That is why the fleet has been pinned per rollout; it is not a property
   the code enforces.
+- **Open:** a pin on `BandwagonHost MegaBox Pro` reappears within one to two minutes of each
+  clear, and the running panel keeps no record of the caller — the audit line that would
+  name it ships in `[Unreleased]`, not in v1.8.22. Measured rather than inferred:
+  `SetAgentUpdateState` is the only writer of a non-empty target, the pin returned at
+  `02:10:03` after a `02:08:5x` clear, and in that second the panel logged exactly one
+  `POST /api/rpc2`, from `5.231.26.107` (this host), in 861 µs. What is ruled out — the
+  Agent, the report and resend paths, a process on this host — plus the watcher left in
+  place to record the next write, is in
+  [DEPLOY-OC424](./DEPLOY-OC424.md#v1822-agent-rollout-2026-12-18-utc). Cosmetic while the
+  pin names the running version, but it has to be re-cleared after each rollout or that
+  node stays behind at the next release.
 
 **Production panel (2026-12-18):** OC424 runs the pinned v1.8.22 panel (`1c0e6a5`,
 `sha256:fda95e84…`); the

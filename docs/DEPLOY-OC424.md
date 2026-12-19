@@ -102,37 +102,54 @@ burst of attempts from one source, with the panel reporting the node normally th
 so an inbound refusal on this host is not evidence that it is down, and the panel is the
 place to ask.
 
-One loose end, seen four times: after a pin was cleared, `BandwagonHost MegaBox Pro`
-showed `target_version=v1.8.22` again — `15:46:02`, `00:56:02` and `01:26:02` UTC on
-successive re-reads, each cleared again (the fourth read returned to empty after the
-`01:26` clear and is expected to come back). The spacing between the last two is thirty
-minutes, and nothing in the panel's scheduler runs at that period. What is ruled out:
+One loose end, still unattributed after a third round of chasing: `BandwagonHost MegaBox
+Pro` keeps coming back with `target_version=v1.8.22` after each clear. What is measured
+now, rather than inferred:
+
+- **The writer is `SetAgentUpdateState` and nothing else.** It is the only code that sets a
+  non-empty target besides the admin RPC itself (`database/clients/client.go:302`, reached
+  from `web/rpc/jsonrpc/admin.agentupdate.go:172`), and it writes through a column map, so
+  `updated_at` does not move with it — the row's `02:06:02` is the last *other* write, not
+  the pin.
+- **It returns within one to two minutes, not on a thirty-minute grid.** Cleared at
+  `02:08:5x`: still empty at `02:09:58`, `v1.8.22` again at `02:10:03`. A watcher left on
+  the host records every change (`/home/ubuntu/pin-watch.sh`, five-second reads of the two
+  rollout columns, log at `/home/ubuntu/pin-watch.log`), which is what replaced my earlier
+  sampling by hand.
+- **At the flip second the panel logged exactly one `POST /api/rpc2` — `5.231.26.107`,
+  861 µs** — and one `GET /api/nodes`, while every other request in that window is an Agent
+  report under 1.3 ms (one 3.1 ms outlier, from this host's own Agent). `5.231.26.107` is
+  BERO, i.e. this host.
+- **Two of my own readings were wrong and are corrected here.** The "thirty minutes apart"
+  was two looks thirty minutes apart, not a period. And one clear wrote the two characters
+  `''` instead of an empty string (`char(39,39)` is not `''` in SQLite), which is itself a
+  target; the value is now a real empty string with the pending-clear marker set.
+
+What is ruled out:
 
 - the Agent persists no target on that node (no state file, and
   `agent/server/basicInfo.go` sends only `update.CurrentVersion`);
-- the report and basic-info paths write through a column map and cannot touch that column;
-- no admin RPC reached the panel when the third write happened — every `POST /api/rpc2` in
-  that window answers in under 1.3 ms, and a roll over 21 nodes is not a sub-millisecond
-  call;
+- the report and basic-info paths write through a column map and cannot touch that column,
+  and the reconnect resend only *reads* it — `resendPersistedAgentUpdateTargetOperation`
+  sends the stored target and, for a pending clear, writes back only that flag;
+- a process on this host: twelve seconds of `ss -tnp` sampling for `:443` shows only
+  `komari-agent-li` and `magpie-bun`, so the five-second `/api/nodes` + `/api/rpc2` poller
+  either rides one of those connections or is a client whose egress is this host;
 - the earlier lead was wrong: `query database SQL on main` **is** in this repository
   (`web/rpc/jsonrpc/admin.dbquery.go:113`, `auditlog.Log(..., "warn")`), and those rows
   stop at `15:51:05` — they are this session's own admin database queries, not a plugin.
 
-What it did expose is a real gap, now fixed: `adminRollAgentUpdate` logged only when
+The gap that made it unexplainable is real and fixed: `adminRollAgentUpdate` logged only when
 `target != ""` **and** something was dispatched or saved, so the two writes that leave a
 node pinned in the record — a **clear** and a **pin on a node already at that version** —
-produced no audit line at all. The reappearing pin was therefore a write with no record of
-who made it, which is the part that made it unexplainable. It now audits every call that
-persisted anything, with `target=clear` for a clear and an `at_target=N` count beside
-`dispatched`/`saved` (`TestRollAgentUpdateAuditsAClear`,
-`TestRollAgentUpdateAuditsAPinAlreadyAtTheTarget`,
-`TestRollAgentUpdateDryRunStaysOutOfTheAuditLog`). The pin itself was cleared once more and
-the fleet's targets are empty — but **the fix is not in the running panel**: OC424 runs the
-published v1.8.22 image, so the next recurrence will still arrive without a line naming
-its caller. It takes a panel release carrying this change (`CHANGELOG.md`,
-`[Unreleased]`) before that question can be answered, and until then the pin is
-cosmetic — it names the version the node already runs — but it would hold this node at
-v1.8.22 when the next release ships, so re-clear it after each rollout.
+produced no audit line at all. It now audits every call that persisted anything, with
+`target=clear` for a clear and an `at_target=N` count beside `dispatched`/`saved`
+(`TestRollAgentUpdateAuditsAClear`, `TestRollAgentUpdateAuditsAPinAlreadyAtTheTarget`,
+`TestRollAgentUpdateDryRunStaysOutOfTheAuditLog`). **That fix is not in the running
+panel** — OC424 runs the published v1.8.22 image — so the caller cannot be named from the
+live instance yet: it takes a release carrying `CHANGELOG.md` `[Unreleased]`. Until then
+the pin is cosmetic, because it names the version the node already runs, but it would hold
+this node at v1.8.22 when the next release ships, so re-clear it after each rollout.
 
 While here: `deploy/fleet/fleet-upgrade.sh` took a version it never forwarded, so the
 per-node script fell back to `releases/latest` (v1.8.2) — fixed and recorded in
