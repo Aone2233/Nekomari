@@ -8,6 +8,20 @@ Nekomari's own.
 
 ## [Unreleased]
 
+### The wire-size test measures its own frame instead of whatever is counted
+
+`TestReportFrameShrinksOnTheWireWhenNegotiated` failed the Windows job three times with a
+number that could not be right in either direction: 7,039 B twice and 4,086 B once, for the
+same 6,906 B report, passing on re-run each time. The counting connection adds to its total
+*after* `net.Conn.Write` returns, and the test took its baseline by reading that total once
+`Dial` returned, so the 101 response could land after the baseline — 7,039 is exactly
+`129 + 6,910`, and the write log shows the frame itself leaving as `4086 + 2824`, which is
+where 4,086 came from. The window now belongs to the writer: the handler zeroes the counter
+immediately before writing the frame and signals immediately after it, and holds the
+connection open so the close frame stays outside. The unnegotiated assertion is now exact
+(`payload + 4`, the two-byte extended length) rather than a `+64` range, and a failure
+prints every write size. Test-only; nothing in the panel or the Agent changed.
+
 ### A rollout write is audited even when it dispatches nothing
 
 `admin:rollAgentUpdate` wrote to the panel's `logs` table only when a target was set

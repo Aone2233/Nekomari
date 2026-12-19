@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -23,10 +24,44 @@ import (
 // makes exactly that call so the option under test is the shipped one.
 
 // countingListener counts bytes the server writes after the connection is
-// hijacked for WebSocket, which is where frames leave the process.
+// hijacked for WebSocket, which is where frames leave the process. It keeps the
+// size of every write as well as the total: the Windows CI job has counted
+// 7,039 B and 4,086 B for the same 6,906 B report, so a failure has to say
+// which writes it saw rather than only how many bytes they added up to.
 type countingListener struct {
 	net.Listener
 	written *atomic.Int64
+	sizes   *writeSizes
+}
+
+type writeSizes struct {
+	mu   sync.Mutex
+	list []int64
+}
+
+func (s *writeSizes) add(n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.list) < 64 {
+		s.list = append(s.list, n)
+	}
+}
+
+func (s *writeSizes) snapshot() []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]int64(nil), s.list...)
+}
+
+// reset starts a new window. It is called from the handler goroutine, after the
+// upgrade and before the frame under test, so the HTTP 101 response cannot land
+// inside the window: the counter is incremented after net.Conn.Write returns,
+// and the client can read the response before that increment is visible, which
+// is what made the baseline race the handshake.
+func (s *writeSizes) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.list = s.list[:0]
 }
 
 func (l *countingListener) Accept() (net.Conn, error) {
@@ -34,23 +69,28 @@ func (l *countingListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &countingConn{Conn: conn, written: l.written}, nil
+	return &countingConn{Conn: conn, written: l.written, sizes: l.sizes}, nil
 }
 
 type countingConn struct {
 	net.Conn
 	written *atomic.Int64
+	sizes   *writeSizes
 }
 
 func (c *countingConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	c.written.Add(int64(n))
+	c.sizes.add(int64(n))
 	return n, err
 }
 
 // compressionRoute serves one WebSocket. It writes the fixture frame only after
-// the client says "go", so handshake bytes are not part of the frame delta.
-func compressionRoute(enable bool, payload []byte) gin.HandlerFunc {
+// the client says "go", zeroing the counter immediately before that write and
+// closing wrote immediately after it, so the client's measurement covers exactly
+// the frame: no handshake bytes, no close frame, and no read of the counter that
+// can happen before the writer's own count is visible.
+func compressionRoute(enable bool, payload []byte, written *atomic.Int64, sizes *writeSizes, wrote chan struct{}) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var (
 			conn *connection.SafeConn
@@ -69,24 +109,32 @@ func compressionRoute(enable bool, payload []byte) gin.HandlerFunc {
 		if _, _, err := conn.ReadMessage(); err != nil {
 			return
 		}
+		written.Store(0)
+		sizes.reset()
 		_ = conn.WriteMessage(websocket.TextMessage, payload)
+		close(wrote)
+		// Hold the connection open until the client goes away, so the close frame
+		// this handler's deferred Close writes cannot land in the window either.
+		_, _, _ = conn.ReadMessage()
 	}
 }
 
-func startCompressionPanel(t *testing.T, enable bool, payload []byte) (wsURL, origin string, written *atomic.Int64) {
+func startCompressionPanel(t *testing.T, enable bool, payload []byte) (wsURL, origin string, written *atomic.Int64, sizes *writeSizes, wrote <-chan struct{}) {
 	t.Helper()
 	// The fixture holds no token, so the upgrade's origin check has to pass on
 	// that path; the env switch short-circuits it before the config store is read.
 	t.Setenv("KOMARI_WS_DISABLE_ORIGIN", "true")
 	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	router.GET("/api/clients/v2/rpc", compressionRoute(enable, payload))
-	server := httptest.NewUnstartedServer(router)
 	counter := &atomic.Int64{}
-	server.Listener = &countingListener{Listener: server.Listener, written: counter}
+	sizeLog := &writeSizes{}
+	signal := make(chan struct{})
+	router := gin.New()
+	router.GET("/api/clients/v2/rpc", compressionRoute(enable, payload, counter, sizeLog, signal))
+	server := httptest.NewUnstartedServer(router)
+	server.Listener = &countingListener{Listener: server.Listener, written: counter, sizes: sizeLog}
 	server.Start()
 	t.Cleanup(server.Close)
-	return "ws" + strings.TrimPrefix(server.URL, "http") + "/api/clients/v2/rpc", server.URL, counter
+	return "ws" + strings.TrimPrefix(server.URL, "http") + "/api/clients/v2/rpc", server.URL, counter, sizeLog, signal
 }
 
 // g5Report is one agent.report frame at the size measured for a 64-mount host
@@ -158,7 +206,7 @@ func TestPanelNegotiatesPerMessageDeflateOnlyWhenEnabled(t *testing.T) {
 		{name: "default upgrader", enable: false, wantExt: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			wsURL, origin, _ := startCompressionPanel(t, tc.enable, payload)
+			wsURL, origin, _, _, _ := startCompressionPanel(t, tc.enable, payload)
 			conn, resp := dialPanell(t, wsURL, origin)
 			if resp.StatusCode != http.StatusSwitchingProtocols {
 				t.Fatalf("status = %d, want 101", resp.StatusCode)
@@ -195,28 +243,40 @@ func TestReportFrameShrinksOnTheWireWhenNegotiated(t *testing.T) {
 		{name: "not negotiated", enable: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			wsURL, origin, written := startCompressionPanel(t, tc.enable, payload)
+			wsURL, origin, written, sizes, wrote := startCompressionPanel(t, tc.enable, payload)
 			conn, _ := dialPanell(t, wsURL, origin)
-			// The handshake is complete once Dial returns, so this baseline
-			// leaves only the frame the server writes after "go".
-			baseline := written.Load()
 			if err := conn.WriteMessage(websocket.TextMessage, []byte("go")); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, err := conn.ReadMessage(); err != nil {
 				t.Fatal(err)
 			}
-			delta := written.Load() - baseline
-			t.Logf("report %d B, frame bytes on the wire %d (%.1f%%)", len(payload), delta, 100*float64(delta)/float64(len(payload)))
+			// The handler zeroes the counter, writes the frame and only then closes
+			// wrote, so this wait is what makes the delta the frame alone instead of
+			// "whatever had been counted when the client happened to look".
+			<-wrote
+			delta := written.Load()
+			t.Logf("report %d B, frame bytes on the wire %d (%.1f%%), writes %v",
+				len(payload), delta, 100*float64(delta)/float64(len(payload)), sizes.snapshot())
 			if tc.enable {
 				if limit := int64(len(payload)) * 7 / 10; delta >= limit {
-					t.Fatalf("negotiated frame wrote %d B for a %d B report, want < %d B (70%%)", delta, len(payload), limit)
+					t.Fatalf("negotiated frame wrote %d B for a %d B report, want < %d B (70%%) (writes %v)", delta, len(payload), limit, sizes.snapshot())
 				}
 				if delta <= 0 {
-					t.Fatalf("negotiated frame counted %d B, want a positive frame size", delta)
+					t.Fatalf("negotiated frame counted %d B, want a positive frame size (writes %v)", delta, sizes.snapshot())
 				}
-			} else if delta < int64(len(payload)) || delta > int64(len(payload))+64 {
-				t.Fatalf("unnegotiated frame wrote %d B for a %d B report, want payload plus framing", delta, len(payload))
+			} else {
+				// A server frame is unmasked and a 6,906 B payload needs the
+				// two-byte extended length, so the wire size is exactly the payload
+				// plus a four-byte header. Pinned exactly on purpose: a range that
+				// tolerates a control frame or a miscount is what let the Windows
+				// job read 7,039 B and 4,086 B for this same report without either
+				// number meaning anything.
+				want := int64(len(payload)) + 4
+				if delta != want {
+					t.Fatalf("unnegotiated frame wrote %d B for a %d B report, want exactly %d B (payload plus a four-byte header); writes %v",
+						delta, len(payload), want, sizes.snapshot())
+				}
 			}
 		})
 	}

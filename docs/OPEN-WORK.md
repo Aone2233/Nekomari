@@ -399,22 +399,27 @@ not deployed. #182 fixed both dependencies; the release commit passed
 [exact CI](https://github.com/Aone2233/Nekomari/actions/runs/45307225895)
 and the later cutover is recorded above.
 
-**CI follow-up (2026-12-18, recurred 2026-12-19):** the Windows `build & test` job failed the
-unnegotiated branch of `TestReportFrameShrinksOnTheWireWhenNegotiated` twice now, and
-the byte count is the useful part because the two failures disagree in direction. The
-first run counted **7,039 B for a 6,906 B report** — 123 B over, which a close frame or a
-late write from the handler's deferred `conn.Close()` can account for. The second
-(`9808051e`, run 50423623141) counted **4,086 B for the same 6,906 B report**: 2,820 B
-*under*, which no extra write can explain. Both runs passed on re-run with no code change,
-and the same test is deterministic on Linux — 30 repeats, each case always exactly the same
-two numbers, `935 B (13.5%)` negotiated and `6,910 B (100.1%)` not — so the Windows number
-comes from the counter rather than from compression being negotiated: a frame that was
-really compressed would read `935`, not `4,086`. That points at the counting wrapper
-missing bytes across the hijacked connection on that platform, not at the compression path
-and not at anything the test asserts. **The assertion was not widened**, and three numbers
-now need explaining before anyone does widen it: 7,039, 4,086, and why the count is not
-either the payload or the compressed frame. If it recurs, record the number first — an
-undershoot rules out the close-frame account on its own.
+**CI follow-up (2026-12-18, resolved 2026-12-19):** the Windows `build & test` job failed the
+unnegotiated branch of `TestReportFrameShrinksOnTheWireWhenNegotiated` three times — 7,039 B
+on 2026-12-18, 4,086 B on run 50423623141, 7,039 B again on run 50426231129 (`5dca8687`) —
+each passing on re-run with no code change, while Linux was deterministic across 40 repeats: `935 B (13.5%)` negotiated, `6,910 B (100.1%)` not. **The measurement was
+wrong, not the panel.** The counting wrapper increments its total *after*
+`net.Conn.Write` returns, and the test took its baseline by reading that total once
+`Dial` returned — so the 101 response's own bytes could land after the baseline: on
+`5dca8687` the count is exactly `129 + 6,910 = 7,039`, and the per-write log now printed on
+Linux shows `[129 4086 2824]`, where 129 is the 101 response and 4,086 + 2,824 is the
+frame. 4,086 is also the first of the frame's two writes, so that reading was taken
+mid-frame — the same race, not a second bug. Nothing about compression, the hijacked
+connection or the platform differed.
+
+Fixed by moving the window to the writer instead of guessing at it: the handler zeroes the
+counter immediately before `WriteMessage` and closes a signal immediately after it, so the
+client measures once the frame's writes are counted, and the handler holds the connection
+open until the client goes away so the close frame stays out of the window. With that, the
+unnegotiated case asserts **exactly `payload + 4`** (a 6,906 B unmasked server frame needs
+the two-byte extended length) instead of a `+64` range — the range is what made a wrong
+number look like framing. Every failure now prints the size of each write, so the next one
+that is not exactly the frame names its own cause.
 
 **CI follow-up (2026-11-15):** Windows run 43714186713 failed the `series`
 case of `TestLostDeleteAcknowledgementStopsPendingDataFromReturning`: its two
