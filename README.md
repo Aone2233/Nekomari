@@ -247,7 +247,6 @@ the repository's markdown points at nothing.
 - [Structural and optimization review — 2026-09-23](./docs/STRUCTURAL-REVIEW-2026-09-23.md)
 - [Default-theme cache diagnostics](./docs/THEME-CACHE-DIAGNOSTICS.md)
 - [Default-theme cache history](./docs/THEME-CACHE-HISTORY.md)
-- [Third-party licences](./docs/THIRD-PARTY-LICENSES.md)
 - [Agent/panel traffic accounting — what was wrong, and what changed](./docs/TRAFFIC-ACCOUNTING.md)
 - [Node uptime history](./docs/UPTIME-HISTORY.md)
 - [v1.8 probe-truth OC424 staging acceptance (2026-11-08)](./docs/V1.8-OC424-STAGING.md)
