@@ -94,12 +94,36 @@ The CPU column is the noisy one: /proc-tick deltas over 240–360 s came out 0.2
 collector. Treat the cost as "under a quarter of one percent either way, single-digit
 seconds per hour", which is the scale the earlier `small` work already established.
 
-What is left is the floor of the Go runtime plus the compression codec: a heap profile of a
-running Agent is 9.2 MiB of live heap, of which **4.0 MiB is `compress/flate`** (the
-permessage-deflate writer and reader for the report socket) and 1.1 MiB is held unlock-probe
-responses. Anything much below ~12 MiB would mean giving up WebSocket compression, which
-costs about 15% more bytes on the wire per report — a trade worth making on a 476 MB node with
-a slow link, and not worth making by default.
+### Where the floor is: 8.6 MB of it is the binary
+
+`smaps_rollup` for a running Agent on the reference host, after a forced settle:
+
+```
+Rss:            19472 kB
+Private_Clean:   8576 kB   <- the executable's own text and rodata pages
+Anonymous:      10888 kB   <- Go heap, runtime metadata, goroutine stacks
+```
+
+A connected Agent at `lean` and an Agent that never connects at all (endpoint pointing at a
+closed port, so no report, no probe, no WebSocket) both sit at **~20 MiB** on that host. So
+"40% of the pre-v1.8.25 baseline" — about 9.9 MiB — is below what the *binary alone* maps, with
+the heap at zero. It is not a tuning target; it would need a different program: fewer
+dependencies, or a language whose runtime is not 10 MB before it does anything.
+
+What is reachable, and what v1.8.25 ships, is the 65–75% band in the table above. The two
+paths further down cost something real:
+
+- **No WebSocket compression** removes the flate writer and reader (4.0 of 9.2 MiB of live
+  heap). Measured, it does not help: 19,064 KiB median without compression against 17,928 KiB
+  with it, because the pooled writer is shared and the reader is transient, while the
+  uncompressed frames cost bigger buffers on both ends.
+- **`GOGC=off` with a `GOMEMLIMIT` ceiling** measured 44–46 MiB, i.e. worse than doing
+  nothing: the heap grows to the limit and Go returns the pages lazily.
+- **Huffman-only deflate** (`flate.HuffmanOnly`) is not a cheaper compression either: 61% of
+  the payload against 13% at BestSpeed on the same report, because JSON's repetition is what
+  LZ finds and Huffman cannot.
+
+
 
 So for planning: **~19 MiB resident now** (70–74% of the pre-v1.8.25 default in the table
 above), ~24 MiB on builds before v1.8.25, and the earlier

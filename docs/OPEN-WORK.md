@@ -158,9 +158,21 @@ the panel's own admin shell are verified, the theme's menu is not.
   (`nekomari-agent.service`) was upgraded from a local build on 2026-12-20; the other
   nineteen need the normal `deploy/fleet/upgrade-agent.sh <fk> v1.8.25` path once the
   release assets exist.
-- **The panel image on OC424 is still v1.8.24**, so it does **not** have the `GOGC=50`
-  default; the 153 MB above is the plugin fix alone (140 MiB after the second restart). A
-  v1.8.25 image would take another ~20 MiB on the same data (measured locally, 152 → 132 MiB).
+- **The panel image on OC424 is still v1.8.24**, and it does not have the `GOGC=50`
+  default in code — the running container gets it from `GOGC: "50"` in
+  `/opt/nekomari/docker-compose.yml` instead (backed up as
+  `docker-compose.yml.bak-pre-gogc-<ts>`). That took the panel 194 MB → **145 MB**, i.e. 14.1%
+  of the original 1,028 MB. **Open:** ship a v1.8.25 image so the setting stops being an
+  environment variable nobody reads, and so a fresh deployment gets it by default.
+- **The fleet is still on v1.8.24**, so its 20 Agents still sit at 16–24 MiB each and the
+  probe total is ~545 MB against ~1,428 MB originally (38%). Moving them to `lean` would put
+  the total near 435 MB (~30%). That needs either a published v1.8.25 (the fleet script
+  downloads release assets and verifies `SHA256SUMS.txt`) or a staged install per node.
+  Probed from OC424 on 2026-12-20, its nine ssh aliases reach **three** distinct hosts —
+  `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
+  and `GLOBE01` is a separate Alpine/openrc box; `riven-gen2` times out and `LCKD` refuses the
+  port. The other nodes are not in that config at all, so a sweep there is worth ~18 MB, not the
+  fleet. Do not repeat the arithmetic error this entry originally carried (it said eleven).
 
 **Agent probe lean (2026-12-11):** the six changes from this audit were merged
 into `main` (`a62a18a1`) as unreleased work on top of the v1.8.20 tag.

@@ -202,6 +202,15 @@ runaway heap can grow, not the steady state (152 MiB → 132 MiB on the same dat
 measurable change in report latency). It is in the Unreleased section of
 [CHANGELOG](../CHANGELOG.md).
 
+**Production after both changes (2026-12-20, 20 nodes reporting):** `memory.current` went
+1,028,251,648 → **145,244,160** bytes (14.1% of the original), `anon` 692 MB → 120 MB. The
+last 49 MB of that came from `GOGC=50` alone, set as an environment variable in
+`/opt/nekomari/docker-compose.yml` — Go reads `GOGC` at startup, so the deployed v1.8.24
+image did not have to be rebuilt; the code change in `internal/server/memory_limit.go` exists
+so a v1.8.25 image does it by itself. CPU stayed at ~1% of one core over a 60 s cgroup
+`cpu.stat` delta, the container stayed healthy, and the 10-minute origin probe logged
+`origin=0.002s public_max=0.134s` afterwards.
+
 **How to catch this earlier next time.** A panel whose `panel.self.rss_bytes` grows while
 `panel.self.heap_alloc_bytes` grows with it, with goroutines flat, is holding objects, not
 leaking goroutines — and `goja` frames in the heap profile name the plugin. Attribute first:
