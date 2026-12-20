@@ -55,7 +55,9 @@ Two of them needed something the fleet script does not do:
   finds nothing to upgrade and reports success having done nothing. The swap is: stop the
   task, wait for the process to exit, copy the running binary aside as
   `.pre-v1.8.24-<ts>`, copy the new one to the same path, start the task, then require
-  `--version` to say `v1.8.24` from that path. Windows-WAN's directory still carries
+  `--version` to say `v1.8.24` from that path. Both were done by hand here, which is why
+  that sequence is now `deploy/upgrade-agent.ps1`: it picks the task's own binary and flags
+  rather than a guessed directory, and starts the task again if the swap throws. Windows-WAN's directory still carries
   v1.8.7's name while the binary inside is replaced in place, which is why a host running
   v1.8.22 lived in a folder called v1.8.7.
 

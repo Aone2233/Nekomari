@@ -513,6 +513,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: go test ./... -count=1 -skip 'TestICMPPing|TestTCPPing|TestHTTPPing'
 
+      - name: Test the Windows agent upgrade script
+        # Offline and hermetic: a fake schtasks, a stub agent and a file:// "release". The
+        # contracts are the ones deploy/upgrade-agent.test.sh pins for the POSIX script --
+        # stop before replace, checksum before the task is touched, the task restarted when
+        # the swap fails -- against the scheduled-task shape the Windows nodes actually use.
+        if: runner.os == 'Windows'
+        run: ./deploy/upgrade-agent.test.ps1
+
       - name: Vet server
         run: go vet ./...
 

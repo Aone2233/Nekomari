@@ -8,6 +8,14 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **Windows nodes have an upgrade script.** `deploy/upgrade-agent.ps1` is the counterpart of
+  the POSIX one, written against the shape those nodes actually have: the Agent runs from a
+  scheduled task, not a service, and the binary *and its flags* are read from that task
+  instead of guessed. Same order and the same refusals -- `--version` for idempotence, the
+  published SHA-256, the new binary executed once **before** the swap, then the task started
+  again if the swap throws. `deploy/upgrade-agent.test.ps1` pins those contracts offline and
+  runs in `build & test (windows-latest)`.
+
 ## [1.8.24] — 2026-12-20 (Agent and panel release)
 
 Both ends change. The Agent stops tracking a newer release when it already knows its target,
