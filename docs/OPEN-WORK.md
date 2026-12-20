@@ -178,12 +178,14 @@ the panel's own admin shell are verified, the theme's menu is not.
   rather than guessed at. it answers ssh as root and has neither `sudo` nor the agent; what it
   reports as a node is therefore unexplained, and that is the open question. The other 17 nodes
   are not in OC424's ssh config at all.
-  **Open:** the remaining fleet, and a re-measurement on the two upgraded nodes with
-  `deploy/agent-footprint.sh` (a single `VmRSS` read after 20 minutes gave 20,664 KiB and
-  15,516 KiB, which cannot be compared with the 24.3 / 15.8 MiB in
-  [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) because those are 180-second medians from a
-  different tool on a different day — quoting one against the other would be the same mistake
-  the lab numbers already taught).
+  **Measured after the upgrade, with the repo's own script**: MegaBox 24.3 → **20.0 MiB**
+  (84%) and HK04 ~15.2 MiB, i.e. **the lab's 70–74% does not transfer to small nodes** —
+  8.6 of the 19.5 MiB on a constrained host is the binary's own pages, so there is little heap
+  left to tighten. `docs/AGENT-FOOTPRINT.md` now says that instead of quoting the lab ratio
+  for the fleet. **Open:** the remaining 17 nodes, and whether `lean` should stay the default
+  for nodes where it buys nothing (it costs ~2-6 s of CPU an hour and returns 0–15% there — a
+  weaker trade than the lab suggested, and the reason this is now an open question rather than
+  a settled one).
 - The earlier arithmetic, kept because it was wrong once: probed from OC424 on 2026-12-20, its
   nine ssh aliases reach **three** distinct hosts —
   `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
