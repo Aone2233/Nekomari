@@ -2,6 +2,7 @@ import Loading from "@/components/loading";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 import { useSettings } from "@/lib/api";
+import { isVersionNewer } from "@/lib/version";
 import { resolveI18nText, type I18nText } from "@/utils/i18nText";
 import {
   Badge,
@@ -80,20 +81,6 @@ const emptySource = (): Omit<MarketSource, "id"> => ({
   url: "",
   enabled: true,
 });
-
-function isVersionNewer(candidate: string, installed: string) {
-  const parse = (value: string) => {
-    const match = value.trim().replace(/^v/i, "").match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
-    return match ? [Number(match[1]), Number(match[2] || 0), Number(match[3] || 0)] : null;
-  };
-  const next = parse(candidate);
-  const current = parse(installed);
-  if (!next || !current) return candidate !== installed;
-  for (let index = 0; index < next.length; index += 1) {
-    if (next[index] !== current[index]) return next[index] > current[index];
-  }
-  return false;
-}
 
 async function request<T>(input: RequestInfo | URL, init?: RequestInit) {
   const response = await fetch(input, init);

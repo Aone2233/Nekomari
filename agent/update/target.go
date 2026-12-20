@@ -23,14 +23,9 @@ import (
 //
 // ## Where the target comes from
 //
-// `AGENT_TARGET_VERSION`, which the panel writes into the node's configuration alongside its other settings.
-// Not a message over the WebSocket, and that is the design decision worth stating: a target held in
-// configuration applies whenever the node next asks — including a node that was offline when the rollout
-// started — and reversing it is a single write. A pushed command only reaches nodes that happen to be
-// connected, and leaves nothing behind to consult after a restart.
-//
-// An empty target keeps the old behaviour exactly: update to the latest. So a deployment that never sets one
-// sees no change, and a node whose target is cleared resumes tracking releases.
+// The panel sends agent.update over the WebSocket. AGENT_TARGET_VERSION
+// supplies the deployment default before the connection and after a clear.
+// With neither target, stable agents only select newer eligible releases.
 
 // SetRequestedVersion records a target the panel has pushed to this node.
 //
@@ -61,8 +56,7 @@ func RequestedVersion() string {
 
 // CheckAndUpdateTo installs a specific released version of this agent.
 //
-// Returns nil when nothing was done, which covers the cases an operator most wants distinguished in a log:
-// the target is already running, the target is not a release, or the asset for this platform is missing.
+// An already installed target is a no-op. A missing release or asset is an error.
 func CheckAndUpdateTo(target string) error {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -74,7 +68,7 @@ func CheckAndUpdateTo(target string) error {
 		log.Println("Agent is running in a container; its version follows the image, so the target is ignored.")
 		return nil
 	}
-	if target == CurrentVersion {
+	if TargetSatisfied(target) {
 		log.Printf("Already running the requested version %s.", target)
 		return nil
 	}

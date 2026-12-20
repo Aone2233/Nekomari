@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-func TestNetworkEpochChangesOnlyAcrossContinuityBoundaries(t *testing.T) {
+func isolateNetworkSpeedSample(t *testing.T) {
+	t.Helper()
 	networkSpeedSample.Lock()
 	upBefore, downBefore := networkSpeedSample.totalUp, networkSpeedSample.totalDown
 	atBefore, scopeBefore := networkSpeedSample.sampledAt, networkSpeedSample.scope
@@ -22,6 +23,10 @@ func TestNetworkEpochChangesOnlyAcrossContinuityBoundaries(t *testing.T) {
 		networkSpeedSample.epoch, networkSpeedSample.rateValid = epochBefore, validBefore
 		networkSpeedSample.generation = generationBefore
 	})
+}
+
+func TestNetworkEpochChangesOnlyAcrossContinuityBoundaries(t *testing.T) {
+	isolateNetworkSpeedSample(t)
 	base := time.Now().UTC()
 	up, down := updateNetworkSpeedSampleWithScope(1000, 2000, base, "eth0")
 	_, first, valid := NetworkSampleMetadata()

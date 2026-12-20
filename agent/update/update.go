@@ -313,6 +313,13 @@ func CheckAndUpdate() error {
 		return fmt.Errorf("update already in progress")
 	}
 	defer updateMu.Unlock()
+	// Startup runs before the panel can resend its target. An environment
+	// pin already rules out tracking newer releases. Leave exact installs
+	// (including rollbacks) to the panel event and the existing timer.
+	if RequestedVersion() != "" {
+		log.Println("Agent version is pinned; skipping release tracking.")
+		return nil
+	}
 	log.Println("Checking update...")
 	return checkAndUpdate()
 }

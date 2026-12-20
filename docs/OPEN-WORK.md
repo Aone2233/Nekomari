@@ -72,10 +72,10 @@ because its vendor NAT accepts Beijing sources alone.
   summary printed — the opposite of the "not fatal, and deliberately so" rule in the same
   function. Fixed as `STATUS=0` plus `|| STATUS=$?`; the test asserts both the forwarded
   argument and that a failing node is named while the run exits non-zero.
-- `agent`'s release-tracking default is the same hazard in miniature: a node with an empty
-  target follows Latest, so the same 9-version gap applies to any agent that restarts
-  without a pin. That is why the fleet has been pinned per rollout; it is not a property
-  the code enforces.
+- Stable Agent release tracking already selects only newer eligible assets, regardless
+  of the Latest label. Startup now respects `AGENT_TARGET_VERSION` as well. A panel-only
+  target lives in memory and remains unknown on restart until the panel resends it.
+  Use the environment setting when the pin must apply before the first connection.
 - **Open, and now instrumented:** a pin on `BandwagonHost MegaBox Pro` reappeared within
   one to two minutes of each clear four times, and the v1.8.22 panel kept no record of the
   caller. The audit line that names it ships in v1.8.23, which is deployed and carries `ip`
@@ -316,8 +316,10 @@ correctly and so does a theme that follows the same rule. A theme that tests
 Two build-tooling defects went with it (`2fd3de6f`): `build.sh` was committed
 mode 644, so the documented `./build.sh` could not run at all, and its unguarded
 `[[ =~ ]]` failed under `sh build.sh`. The archive it regenerates
-(`web/public/defaultTheme/dist.tar.zst`) is still not committed, because the
-rollup chunk split is not reproducible; the script now says so where it writes it.
+(`web/public/defaultTheme/dist.tar.zst`) was left uncommitted at that point, because the
+rollup chunk split is not reproducible; the script now says so where it writes it. The
+v1.8.24 panel refresh does commit a regenerated archive, and `build.sh` still reports a
+diff between the two as expected rather than as a build failure.
 
 
 **Production database (2026-11-30):**
@@ -2655,6 +2657,7 @@ to use `/admin/users`.
 | Empty-country GeoIP results can hide recovery | `utils/geoip/geoip.go`; `docs/GEOIP-EMPTY-COUNTRY.md` | Fixed/deployed in v1.7.10: successful completely empty results expire after one hour, positive/partial results retain 48 hours, and overlapping lookups cannot extend or overwrite a cached result. No incident had been traced to this cosmetic issue |
 | The "persistent data" warning is inverted under a custom docker data-root | `database/dbcore/data_mount.go`; `docs/DATA-MOUNT-WARNING.md` | Fixed/deployed in v1.7.12: anonymous-like paths are not tied to the default root and no mountinfo path is proof of persistence. OVH published-image custom-root cases and OC424 actual bind log pass; runtime configuration still determines persistence |
 | Session tokens and the 2FA secret are stored unencrypted at rest | `docs/AUTH-HARDENING.md` §3 | Proposal only; needs a key-management decision before code |
+| Replacing an installed theme has no directory to serve off Linux | `web/api/admin/theme_install.go`, `web/api/admin/theme_swap_linux.go` | **Closed on Linux 2026-12-20.** The swap is one `RENAME_EXCHANGE`, so a request is served the old or the new copy and never a missing directory; the same reader loop saw the directory missing 86 times across 40 updates before the change and zero after. Windows, and any filesystem that refuses the exchange (`ENOSYS`, `EINVAL`, `EOPNOTSUPP`, `EXDEV`), keep the two-rename path where the window is real. A crash inside the swap leaves the previous copy under `data/theme/.install-*/`, and `sweepThemeStaging` removes it an hour later instead of leaving a whole theme on disk. Not exercised: power loss during the swap, and the Windows path on a real host — CI's Windows job compiles it, nothing runs it |
 
 ## Numbers and correctness
 
@@ -2670,6 +2673,7 @@ to use `/admin/users`.
 | Non-root ICMP and Windows/macOS agent footprint | `agent/` | netstatic, ping precision and the Linux footprint measurement shipped (v1.6.22–v1.6.25). Still open: non-root agents without `CAP_NET_RAW` cannot probe, and Windows/macOS peak memory/disk growth are unmeasured |
 | Legacy ping quantiles are unknown across the migration window | `web/rpc/jsonrpc/public.metric.go` | **Accepted**: the report says so itself |
 | Timestamps render in the viewer's own timezone with no zone label | ~33 remaining `toLocaleString*` sites | The shared helper now exists (`components/status/slaFormat.ts`'s `formatTime`, which takes the language and appends the zone) and the SLA incident list — the surface where a shareable report makes the ambiguity matter — uses it. The rest are the same one-line change, site by site |
+| Report ingestion is measured only at the mapping stage | `internal/metricstore/report_append_test.go` | The v1.8.24 rewrite appends metric points straight into the batch, and `BenchmarkReportBatchMapping` maps 128 synthetic reports in 76–88 µs on a 4-core box against 221–292 µs before, with allocations 641 to 1. That is the conversion stage alone: no database write, no network, no peak load, and no measurement on a live panel, so it is not a claim about ingestion cost in production. The 204 KB per operation the benchmark still reports is its own preallocated `points` buffer, not the mapping |
 
 ## Feature gaps (from the 2026-10-18 review)
 
@@ -2699,7 +2703,6 @@ to use `/admin/users`.
 | No screen-reader pass over the node-detail chart or the dashboard | `frontend/script/chart-a11y.spec.py` is keyboard-only | **Partly closed 2026-12-05.** `frontend/script/accessible-names.spec.py` now audits the dashboard, node list, account and about pages in CI and fails when a visible interactive element has no accessible name — it found three (the node search box named only by its placeholder, and both about-page collapse toggles) which are fixed. Still open, and needs a person: reading order, whether an announcement is the right words, focus order versus visual order, and live-region behaviour. The audit is deliberately not described as a screen-reader pass. |
 | OAuth admission has never been exercised against a real provider | `docs/OAUTH-INTEGRATION.md` | Production OAuth is off; every provider path is tested against a fake |
 | A mixed-family task's chart legibility has not been reviewed on real data | `docs/ROADMAP.md` C2 | Visual; needs a human looking at the dashboard |
-| `MiniMetricChart` ("最近 1 天") has never been rendered with data | `frontend/src/components/MiniMetricChart.tsx` | Shares a code path with charts that have been, which is why it keeps being deferred |
 | The edge path (origin → US-East POPs) and whether `PUBLIC_MAX` is the right alert threshold | `deploy/panel-probe.sh` | POP-specific and time-window-specific; needs a live sample, not a code change |
 
 ## Repository and documentation hygiene
@@ -2712,10 +2715,6 @@ to use `/admin/users`.
 | `README_zh-cn.md` has drifted 110 lines behind `README.md` | `README_zh-cn.md` | Measured 2026-12-10: 173 lines and 20 local links against 283 lines and 92 links, with the same eleven section headings — so it is a stale copy, not a shorter edition. Its last edit predates the last `README.md` edit. A short page that points at the English index would stop the drift instead of chasing it |
 | `docs/V1.8.1-CURRENT-STATUS.md` is named "current" and is six versions old | `docs/V1.8.1-CURRENT-STATUS.md`, `README.md:253` | The file itself says OPEN-WORK is the live list, but the name and its README link say otherwise. Renaming it to an acceptance record (and updating the four references) needs a moment when nothing else is moving; see the [OPEN-WORK rule](./OPEN-WORK.md) about superseded states presented as current |
 | The mutation-envelope check is re-implemented at ~24 call sites | `frontend/src/lib/`, `frontend/src/pages/admin/` | Only the node table uses the shared helper; the loosest call site does not check `response.ok` at all |
-| Locale strings are injected as raw HTML at 8 sites with `escapeValue: false` | `frontend/src/i18n/config.ts` + 8 components | Today's values are benign markup, but `frontend/crowdin.yml` accepts outside contributions and `dompurify` is already a dependency |
-| Absolute asset URLs ignore the configurable `base` | `frontend/src/components/Flag.tsx` + 2 more | A sub-path deployment gets 404 flags and logos |
-| Version comparison is parsed three times, in the panel's market pages | `frontend/src/pages/admin/market/{plugins,themes}.tsx`, `plugins.tsx:100` | Checked 2026-12-10: `isVersionNewer` is copy-pasted in both pages and a third parse sits inside `isKomariCompatible`. The plugin version gate is the one that silently rejects releases, so three parsers is how it drifts; one `frontend/src/lib/version.ts` would collapse them. Not done here because it touches the gate `docs/REJECTED.md` records as high-risk and needs its own test pass |
-| The theme extractor honours the archive's own file modes while the plugin extractor does not | `web/api/admin/theme.go` vs `internal/plugin/install.go` | Two hardening standards for the same untrusted input |
 | `/api/clients` re-identifies the principal on every WebSocket message | `web/api/ws.go` | A session lookup per frame, behind the same lock the session cache used to hold |
 
 ## Withdrawn — checked, and not defects

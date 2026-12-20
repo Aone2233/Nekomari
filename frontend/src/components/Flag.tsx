@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Box } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
+import { publicAsset } from "@/lib/publicAsset";
 
 interface FlagProps {
   flag: string; // 地区代码 (例如 "SG", "US") 或旗帜 emoji (例如 "🇸🇬", "🇺🇳")
@@ -72,7 +73,7 @@ const Flag = React.memo(({ flag, size }: FlagProps) => {
   }
 
   // 构建本地图片路径
-  imgSrc = `/assets/flags/${resolvedFlagFileName}.svg`;
+  imgSrc = publicAsset(`flags/${resolvedFlagFileName}.svg`);
   // 构建 alt 文本和 aria-label
   const { t } = useTranslation();
   altText = t("common.region_flag_alt", { name: resolvedFlagFileName });

@@ -8,6 +8,41 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.24] — 2026-12-20 (Agent and panel release)
+
+Both ends change. The Agent stops tracking a newer release when it already knows its target,
+shares one sampler between concurrent starts, and reads only the record length when counting
+Linux processes. The panel drops a traffic interval instead of bridging a reboot, appends
+report points straight into the batch, labels inbound rates as downloads in the 24-hour
+preview, keeps image URLs correct under a sub-path deployment, renders translated help text
+through a DOM whitelist, and stages theme extraction before replacing an installed version.
+No wire format or schema change: v1.8.24 and v1.8.23 interoperate in both directions.
+
+- Traffic intervals now reject changes of boot ID and negative counters before
+  subtraction. Report ingestion appends directly to the batch and the percentile
+  parser rejects non-finite or underflowed inputs. Bucket alignment is unchanged.
+- Agent startup skips automatic release tracking when a target is already known.
+  Explicit rollback is still supported. An optional `v` prefix on the installed
+  version or target no longer causes a redundant install.
+- Concurrent Agent traffic readers no longer initialize shared maps under a
+  read lock. Concurrent starts share one sampler, and pending ticks from an
+  earlier configuration cannot change the ledger after a restart or stop.
+- Linux process counting reads the record length directly, avoiding a full
+  directory-entry pointer at the end of the scan buffer.
+- The dashboard's 24-hour preview labels inbound rates as downloads and
+  outbound rates as uploads. A missing bucket leaves a gap in the line.
+- Flag, guide and OS images use the configured Vite base, and the admin bundle
+  addresses them through a site base injected at build time: its own base is
+  `/admin/` and it copies no public files, so `BASE_URL` alone sent every flag to
+  `/admin/assets/`, where nothing exists. The theme and plugin markets share a
+  comparator, with strict parsing for plugin requirements.
+- Six translated help messages now render only supported formatting and the
+  existing Radix color reference. The about page lists DOMPurify.
+- Theme imports and updates use separate download files and extract into
+  private staging directories before switching versions. Failed extraction
+  preserves the installed copy. Regular files use mode 0644 and directories
+  0755, subject to the process umask. Updates must match the requested theme.
+
 ## [1.8.23] — 2026-12-19 (panel release)
 
 No Agent change. The panel gains one behaviour: a rollout call that persists anything is

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card, Switch } from "@radix-ui/themes";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { useTranslation } from "react-i18next";
+import { LocaleHint } from "@/components/LocaleHint";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
 import Loading from "@/components/loading";
@@ -403,9 +404,7 @@ const MiniPingChart = ({
             />
             <span className="text-sm font-medium">EWMA</span>
             <Tips mode="auto" side="top">
-              <span
-                dangerouslySetInnerHTML={{ __html: t("chart.cutPeak_tips") }}
-              />
+              <LocaleHint text={t("chart.cutPeak_tips")} />
             </Tips>
           </div>
         </>

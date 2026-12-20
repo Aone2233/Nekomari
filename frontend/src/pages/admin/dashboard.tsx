@@ -1469,7 +1469,7 @@ const formatMetricValue = (metricKey: string, value: number): string => {
   return `${value.toFixed(1)}%`;
 };
 
-const MiniMetricChart = ({
+export const MiniMetricChart = ({
   uuid,
   metricKeys,
   tags,
@@ -1543,20 +1543,28 @@ const MiniMetricChart = ({
   const chartData = useMemo(() => {
     const rows = new Map<number, Record<string, string | number | null>>();
     const keys: string[] = [];
+    let hasData = false;
     for (const series of seriesList) {
       if (!keys.includes(series.metric_key)) keys.push(series.metric_key);
       for (const point of series.points ?? []) {
-        if (point.value == null) continue;
         const ts = new Date(point.time).getTime();
+        if (!Number.isFinite(ts)) continue;
+        // Keep explicit empty buckets. Dropping a whole row connects the
+        // samples on either side of a collection gap with a continuous line.
         const row = rows.get(ts) ?? { time: ts };
-        row[series.metric_key] = point.value;
+        if (point.value != null && Number.isFinite(point.value)) {
+          row[series.metric_key] = point.value;
+          hasData = true;
+        } else {
+          row[series.metric_key] ??= null;
+        }
         rows.set(ts, row);
       }
     }
     return {
-      rows: Array.from(rows.values()).sort(
+      rows: hasData ? Array.from(rows.values()).sort(
         (a, b) => Number(a.time) - Number(b.time),
-      ),
+      ) : [],
       keys,
     };
   }, [seriesList]);
@@ -1566,9 +1574,9 @@ const MiniMetricChart = ({
     for (const [index, key] of chartData.keys.entries()) {
       config[key] = {
         label:
-          key === "net.in.rate"
+          key === "net.out.rate"
             ? t("dashboard.uploadRate", "Upload rate")
-            : key === "net.out.rate"
+            : key === "net.in.rate"
               ? t("dashboard.downloadRate", "Download rate")
               : key === "cpu.usage"
                 ? t("dashboard.avgCpu", "Average CPU")
@@ -1656,6 +1664,7 @@ const MiniMetricChart = ({
                 name={key}
                 stroke={metricSeriesColor(index)}
                 strokeWidth={2}
+                connectNulls={false}
                 dot={false}
                 isAnimationActive={false}
               />

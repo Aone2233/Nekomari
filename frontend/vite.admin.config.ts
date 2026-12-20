@@ -9,8 +9,15 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import * as path from "path";
 
+// Where the site itself is mounted. The flags, OS logos and PWA icon live in
+// `<site-base>assets/` and are built by the main config, not here, so the
+// bundle needs the site base to address them: this build's own base is
+// `/admin/` and `copyPublicDir` is off.
+const siteBase = process.env.VITE_BASE_URL || "/";
+
 export default defineConfig(() => ({
   base: "/admin/",
+  define: { "import.meta.env.VITE_SITE_BASE_URL": JSON.stringify(siteBase) },
   plugins: [react(), tailwindcss()],
   resolve: {
     // Two aliases beyond `@`, copied from the main config because they work around build-tool bugs rather

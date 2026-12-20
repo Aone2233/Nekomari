@@ -269,5 +269,14 @@ class AdminClockBrowserTest(unittest.TestCase):
             page.close()
 
 
+    def test_metric_preview_with_gaps_and_localized_help(self):
+        page = self.browser.new_page()
+        try:
+            page.goto(self.url.replace("admin-clock.browser", "metric-preview.browser"))
+            page.wait_for_selector('body[data-preview="passed"]', timeout=20000)
+        finally:
+            page.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
