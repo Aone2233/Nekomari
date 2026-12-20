@@ -2,6 +2,31 @@
 
 ## Cut a release
 
+**v1.8.25 (2026-12-20, 15:41 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.25)
+from `fa225331`, ten assets with standard `komari-agent-*` filenames plus `SHA256SUMS.txt` and
+the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest did not move, and
+`verify the release deploys` green on **amd64 and arm64** — `deploy-verify.sh` against the
+published artifacts, which is the only step that cannot be run before publishing.
+
+Two things went wrong on the way and are worth knowing before the next release:
+
+- **The tag has to be created on a commit whose ci already passed.** The first run failed at
+  `require green ci on the release commit` with "no ci run found" because `main` and the tag
+  were pushed within seconds of each other; the gate queries by full SHA and the run had not
+  registered yet.
+- **`gh run rerun` re-reads the workflow from the tagged commit**, not from `main`.** The fix
+  for the opt-in gate (below) was invisible to the retried run until the tag itself was moved
+  onto the commit that carried it — which is why v1.8.25 was force-moved from `95caf76e` to
+  `fa225331`. No release had been created under the old position.
+
+The opt-in gate also refused v1.8.25 at first, exactly as designed: the version lists in
+`release.yml` and `docker.yml` are extended by hand, one tag at a time. This release added
+v1.8.25 to all of them and moved the two checks that pin the lists:
+`deploy/manual-agent-release-contract.py` (`range(2, 25)` → `(2, 26)`, and its negative case
+from v1.8.25 to v1.8.26) and `deploy/docker-workflow-check.py` (`OPT_IN_TAGS`
+`range(1, 25)` → `(1, 26)`). The panel image `ghcr.io/aone2233/nekomari:v1.8.25` was built by
+`workflow_run` after the release completed and cut over the same evening.
+
 **v1.8.24 (2026-12-20, 06:33 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.24)
 from `dba90e66`, all eleven release jobs green including `verify the release deploys` on both
 architectures, and the image publication green. Prerelease, ten assets with the standard

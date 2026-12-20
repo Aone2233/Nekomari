@@ -203,7 +203,11 @@ measurable change in report latency). It is in the Unreleased section of
 [CHANGELOG](../CHANGELOG.md).
 
 **Production after both changes (2026-12-20, 20 nodes reporting):** `memory.current` went
-1,028,251,648 → **145,244,160** bytes (14.1% of the original), `anon` 692 MB → 120 MB. The
+1,028,251,648 → **145,244,160** bytes (14.1% of the original), `anon` 692 MB → 120 MB.
+When the v1.8.25 image was cut over later the same day, `memory.current` read 730 MB again —
+587 MB of that was `file`, the page cache from reading the 618 MB metrics.db, which the kernel
+reclaims on demand. **`anon` and the process RSS are the numbers to quote** (129 MB and 136 MiB
+after the cutover); `memory.current` measures how much of the database the kernel is caching. The
 last 49 MB of that came from `GOGC=50` alone, set as an environment variable in
 `/opt/nekomari/docker-compose.yml` — Go reads `GOGC` at startup, so the deployed v1.8.24
 image did not have to be rebuilt; the code change in `internal/server/memory_limit.go` exists

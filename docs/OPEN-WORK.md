@@ -140,9 +140,14 @@ the panel's own admin shell are verified, the theme's menu is not.
   `script.js` is a **local change to an installed plugin, not a repository change** — it is
   on OC424 as `/opt/nekomari/data/plugin/cpu-steal-monitor/script.js` with the previous file
   beside it as `script.js.pre-lean-20261220T123245Z` and the original history kept as
-  `history.json.migrated-<ms>`. **Open:** offer it upstream to the plugin's author (0.2.3
-  is the installed version) or carry it as a documented local patch; a plugin update will
-  overwrite it and needs re-applying. Numbers and the rollback pair are in
+  `history.json.migrated-<ms>`. It is **carried in the repository as a patch now**
+  (`deploy/plugin-patches/cpu-steal-monitor-0.2.3-on-disk-history.patch`, applied by
+  `deploy/patch-cpu-steal-plugin.sh`, which refuses any source whose md5 is not the one the
+  patch was cut from). A pull request was considered and dropped: the author's repository keeps
+  a 275-line source layout while the installed 0.2.3 is a 407-line bundle, so a PR would be a
+  354-line diff against code that does not line up. **Open:** a plugin update still needs
+  `patch-cpu-steal-plugin.sh` re-run — it exits 2 rather than applying a stale patch, which is
+  how the regression stays loud instead of silent. Numbers and the rollback pair are in
   [PERFORMANCE.md](./PERFORMANCE.md).
 - **`/api/plugin/cpu-steal-monitor/v1/summary` over 30 days takes ~2 s** for 16 nodes
   (480 day files parsed in the JS runtime) against ~130 ms for 24 hours. Acceptable for an
@@ -158,17 +163,29 @@ the panel's own admin shell are verified, the theme's menu is not.
   (`nekomari-agent.service`) was upgraded from a local build on 2026-12-20; the other
   nineteen need the normal `deploy/fleet/upgrade-agent.sh <fk> v1.8.25` path once the
   release assets exist.
-- **The panel image on OC424 is still v1.8.24**, and it does not have the `GOGC=50`
-  default in code — the running container gets it from `GOGC: "50"` in
-  `/opt/nekomari/docker-compose.yml` instead (backed up as
-  `docker-compose.yml.bak-pre-gogc-<ts>`). That took the panel 194 MB → **145 MB**, i.e. 14.1%
-  of the original 1,028 MB. **Open:** ship a v1.8.25 image so the setting stops being an
-  environment variable nobody reads, and so a fresh deployment gets it by default.
-- **The fleet is still on v1.8.24**, so its 20 Agents still sit at 16–24 MiB each and the
-  probe total is ~545 MB against ~1,428 MB originally (38%). Moving them to `lean` would put
-  the total near 435 MB (~30%). That needs either a published v1.8.25 (the fleet script
-  downloads release assets and verifies `SHA256SUMS.txt`) or a staged install per node.
-  Probed from OC424 on 2026-12-20, its nine ssh aliases reach **three** distinct hosts —
+- **The panel runs the v1.8.25 image (2026-12-20 23:50 +08).** It was cut over from v1.8.24
+  after the image was published, the temporary `GOGC: "50"` line was removed from
+  `/opt/nekomari/docker-compose.yml` at the same time, and the startup log now names the code
+  path: `Soft memory limit set to 921.6 MiB (90% of the 1.0 GiB detected from cgroup-v2)` and
+  `GC target set to 50 (a ceiling was detected and GOGC is unset)`. Post-cutover: RSS 136 MiB,
+  `anon` 129 MB, 0 ERROR lines, `/api/public` 200. Prior state, kept for its numbers: 194 MB
+  with the environment variable, 145 MB after it.
+- **Two of the three reachable nodes are on v1.8.25 (2026-12-20 15:48 UTC)**: `megabox` and
+  `HK04`, upgraded with `deploy/fleet/upgrade-agent.sh v1.8.25` from the published release
+  (checksum ok, backup kept, `--version` executed before the swap, service active). The
+  third, `GLOBE01`, **runs no agent at all** — no `/opt/nekomari-agent`, no `/etc/init.d` entry,
+  no container, no process, and nowhere under `/` within five levels — so it was left alone
+  rather than guessed at. it answers ssh as root and has neither `sudo` nor the agent; what it
+  reports as a node is therefore unexplained, and that is the open question. The other 17 nodes
+  are not in OC424's ssh config at all.
+  **Open:** the remaining fleet, and a re-measurement on the two upgraded nodes with
+  `deploy/agent-footprint.sh` (a single `VmRSS` read after 20 minutes gave 20,664 KiB and
+  15,516 KiB, which cannot be compared with the 24.3 / 15.8 MiB in
+  [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) because those are 180-second medians from a
+  different tool on a different day — quoting one against the other would be the same mistake
+  the lab numbers already taught).
+- The earlier arithmetic, kept because it was wrong once: probed from OC424 on 2026-12-20, its
+  nine ssh aliases reach **three** distinct hosts —
   `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
   and `GLOBE01` is a separate Alpine/openrc box; `riven-gen2` times out and `LCKD` refuses the
   port. The other nodes are not in that config at all, so a sweep there is worth ~18 MB, not the

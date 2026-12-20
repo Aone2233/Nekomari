@@ -1,0 +1,354 @@
+--- a/script.js	2026-12-20 16:52:09.385011685 +0100
++++ b/script.js	2026-12-20 16:52:09.385011685 +0100
+@@ -140,7 +140,18 @@
+ const COMMAND = "LC_ALL=C awk 'NR==1 && $1==\"cpu\" {total=0;for(i=2;i<=9;i++)total+=$i;printf(\"STEALV1 %.0f %.0f\\n\",total,$9);exit}' /proc/stat";
+ const VERSION = '0.2.3';
+ 
+-let state = { schemaVersion: 1, nodes: {} };
++// History lives on disk, one file per node per UTC day, and is read only for
++// the range a request asks for. It used to be one JSON document parsed into a
++// live JS array of ~24k sample objects per node, which cost 100+ MB of the
++// panel's heap on a 16-node instance for data that is queried a few times a
++// day. The on-disk schema is unchanged sample-for-sample.
++const DAY_MS = 86400000;
++const MAX_SAMPLES_PER_DAY = 1440;
++const MAX_RANGE_DAYS = 200;
++let storeRoot = '';
++let indexPath = '';
++let nodeIndex = {};              // uuid -> { sampleCount, lastSampleAt }
++let dirtyDays = new Map();       // "<uuid>|<YYYY-MM-DD>" -> [sample]
+ let baselines = new Map();
+ let active = false;
+ let stopped = false;
+@@ -148,64 +159,246 @@
+ let bootAt = null;
+ let lastCycleAt = null;
+ let lastSuccessAt = null;
+-let historyDirty = false;
+ let pendingSuccessAt = null;
+ let lastError = null;
+ let nodeHealth = {};
+ 
++function dayStartMs(ms) {
++  return Math.floor(ms / DAY_MS) * DAY_MS;
++}
++
++function dayName(ms) {
++  return new Date(dayStartMs(ms)).toISOString().slice(0, 10);
++}
++
++function nodeDir(uuid) {
++  return path.join(storeRoot, 'nodes', uuid);
++}
++
++function dayFile(uuid, name) {
++  return path.join(nodeDir(uuid), name + '.json');
++}
++
++function readDay(uuid, name) {
++  const file = dayFile(uuid, name);
++  if (!fs.existsSync(file)) return [];
++  try {
++    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
++    return Array.isArray(parsed) ? parsed.filter(L.isSample) : [];
++  } catch (error) {
++    // A single unreadable day is not a reason to hide the rest of the history.
++    console.error('[CPU-STEAL] unreadable day file ' + name + ': ' + String(error));
++    return [];
++  }
++}
++
++function writeDay(uuid, name, samples) {
++  fs.mkdirSync(nodeDir(uuid), { recursive: true });
++  const file = dayFile(uuid, name);
++  const temporary = file + '.tmp';
++  fs.writeFileSync(temporary, JSON.stringify(samples), { encoding: 'utf8', mode: 0o600 });
++  fs.renameSync(temporary, file);
++}
++
++function listDays(uuid) {
++  const directory = nodeDir(uuid);
++  if (!fs.existsSync(directory)) return [];
++  return fs.readdirSync(directory)
++    .filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name))
++    .map(name => name.slice(0, 10))
++    .sort();
++}
++
++// The index schema is versioned because it is not self-describing: version 2 had
++// no per-day counts, and a v2 index read by this code would under-count on the
++// first prune. Anything but the current version is rebuilt once from the files.
++const INDEX_SCHEMA_VERSION = 3;
++
++function persistIndex() {
++  const temporary = indexPath + '.tmp';
++  fs.writeFileSync(temporary, JSON.stringify({ schemaVersion: INDEX_SCHEMA_VERSION, nodes: nodeIndex }),
++    { encoding: 'utf8', mode: 0o600 });
++  fs.renameSync(temporary, indexPath);
++}
++
++function rebuildIndex() {
++  nodeIndex = {};
++  const root = path.join(storeRoot, 'nodes');
++  if (!fs.existsSync(root)) return;
++  for (const uuid of fs.readdirSync(root)) {
++    let count = 0;
++    let last = null;
++    const days = {};
++    for (const name of listDays(uuid)) {
++      const samples = readDay(uuid, name);
++      if (!samples.length) continue;
++      days[name] = samples.length;
++      count += samples.length;
++      for (const sample of samples) if (last === null || sample.time > last) last = sample.time;
++    }
++    if (count) nodeIndex[uuid] = { sampleCount: count, lastSampleAt: last, days };
++  }
++  persistIndex();
++}
++
++// Split the single history.json into day files. One-off: the file is renamed,
++// never deleted, so the original is still there if this ever needs to be undone.
++function migrateLegacy() {
++  if (!fs.existsSync(storagePath)) return false;
++  const loaded = JSON.parse(fs.readFileSync(storagePath, 'utf8'));
++  if (!loaded || loaded.schemaVersion !== 1 || !loaded.nodes ||
++      typeof loaded.nodes !== 'object' || Array.isArray(loaded.nodes)) {
++    throw new Error('Invalid history file; refusing to overwrite existing data');
++  }
++  const byDay = new Map();
++  for (const [uuid, samples] of Object.entries(loaded.nodes)) {
++    if (!Array.isArray(samples)) continue;
++    for (const sample of samples.filter(L.isSample)) {
++      const name = dayName(sample.time);
++      const key = uuid + '|' + name;
++      if (!byDay.has(key)) byDay.set(key, []);
++      byDay.get(key).push(sample);
++    }
++  }
++  for (const [key, samples] of byDay) {
++    const separator = key.lastIndexOf('|');
++    const uuid = key.slice(0, separator);
++    const name = key.slice(separator + 1);
++    samples.sort((a, b) => a.time - b.time);
++    writeDay(uuid, name, samples.slice(-MAX_SAMPLES_PER_DAY));
++  }
++  fs.renameSync(storagePath, storagePath + '.migrated-' + Date.now());
++  return true;
++}
++
+ function initializeStorage() {
+   const directory = typeof __storageDir__ === 'string' && __storageDir__
+     ? __storageDir__ : 'data/plugin-data/cpu-steal-monitor';
+   fs.mkdirSync(directory, { recursive: true });
+   storagePath = path.join(directory, 'history.json');
+-  if (!fs.existsSync(storagePath)) return;
+-  const loaded = JSON.parse(fs.readFileSync(storagePath, 'utf8'));
+-  if (!loaded || loaded.schemaVersion !== 1 || !loaded.nodes || typeof loaded.nodes !== 'object' || Array.isArray(loaded.nodes)) {
+-    throw new Error('Invalid history file; refusing to overwrite existing data');
++  storeRoot = directory;
++  indexPath = path.join(directory, 'index.json');
++  fs.mkdirSync(path.join(storeRoot, 'nodes'), { recursive: true });
++  const migrated = migrateLegacy();
++  if (migrated || !fs.existsSync(indexPath)) {
++    rebuildIndex();
++    return;
+   }
+-  for (const [uuid, samples] of Object.entries(loaded.nodes)) {
+-    if (!Array.isArray(samples)) {
+-      delete loaded.nodes[uuid];
+-      historyDirty = true;
+-      continue;
+-    }
+-    const ordered = samples.filter(L.isSample).sort((a, b) => a.time - b.time);
+-    if (ordered.length !== samples.length || ordered.some((sample, index) => sample !== samples[index])) {
+-      loaded.nodes[uuid] = ordered;
+-      historyDirty = true;
+-    }
++  const loaded = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
++  if (!loaded || loaded.schemaVersion !== INDEX_SCHEMA_VERSION) {
++    rebuildIndex();
++    return;
+   }
+-  state = loaded;
++  nodeIndex = loaded.nodes && typeof loaded.nodes === 'object' ? loaded.nodes : {};
+ }
+ 
+-function persist() {
+-  const temporary = storagePath + '.tmp';
+-  fs.writeFileSync(temporary, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
+-  fs.renameSync(temporary, storagePath);
+-  historyDirty = false;
++function appendSample(uuid, sample, now) {
++  if (!L.isSample(sample)) return false;
++  const cutoff = now - L.RETENTION_MS;
++  if (sample.time < cutoff) return false;
++  const name = dayName(sample.time);
++  const key = uuid + '|' + name;
++  let samples = dirtyDays.get(key);
++  if (!samples) samples = readDay(uuid, name);
++  // Deduplicate repeated task deliveries, without inventing missing samples.
++  if (samples.some(existing => existing.time === sample.time)) return false;
++  samples.push(sample);
++  samples.sort((a, b) => a.time - b.time);
++  if (samples.length > MAX_SAMPLES_PER_DAY) samples = samples.slice(-MAX_SAMPLES_PER_DAY);
++  dirtyDays.set(key, samples);
++  const entry = nodeIndex[uuid] || { sampleCount: 0, lastSampleAt: null, days: {} };
++  if (!entry.days) entry.days = {};
++  entry.days[name] = (entry.days[name] || 0) + 1;
++  entry.sampleCount += 1;
++  entry.lastSampleAt = sample.time;
++  nodeIndex[uuid] = entry;
++  return true;
++}
++
++function flushDays() {
++  for (const [key, samples] of dirtyDays) {
++    const separator = key.lastIndexOf('|');
++    writeDay(key.slice(0, separator), key.slice(separator + 1), samples);
++  }
++  dirtyDays.clear();
++  persistIndex();
+   if (pendingSuccessAt !== null) {
+     lastSuccessAt = pendingSuccessAt;
+     pendingSuccessAt = null;
+   }
+ }
+ 
++function dropNode(uuid) {
++  const names = listDays(uuid);
++  for (const name of names) fs.unlinkSync(dayFile(uuid, name));
++  try {
++    fs.rmdirSync(nodeDir(uuid));
++  } catch (error) {
++    // Not empty (a file appeared while pruning) or already gone; either is fine.
++  }
++  delete nodeIndex[uuid];
++}
++
+ function pruneHistory(nodes, now) {
+   const cutoff = now - L.RETENTION_MS;
+-  for (const [uuid, samples] of Object.entries(state.nodes)) {
+-    // The loaded and appended histories are sorted by sample end.
+-    const firstRetained = nodes.has(uuid) ? samples.findIndex(sample => sample.time >= cutoff) : -1;
+-    if (firstRetained === -1) {
+-      delete state.nodes[uuid];
+-      historyDirty = true;
+-    } else if (firstRetained > 0) {
+-      state.nodes[uuid] = samples.slice(firstRetained);
+-      historyDirty = true;
++  const cutoffName = dayName(cutoff);
++  for (const uuid of Object.keys(nodeIndex)) {
++    if (!nodes.has(uuid)) {
++      dropNode(uuid);
++      continue;
++    }
++    const entry = nodeIndex[uuid];
++    if (!entry.days) {
++      entry.days = {};
++      nodeIndex[uuid] = entry;
++    }
++    // Whole expired days are dropped from the index without reading the file:
++    // the per-day counts are what makes that possible, and re-parsing every
++    // retained day here cost 3% of a core per collection cycle when it was tried
++    // (16 nodes x ~34 files every two minutes).
++    for (const name of listDays(uuid)) {
++      if (name < cutoffName) {
++        entry.sampleCount = Math.max(0, entry.sampleCount - (entry.days[name] || 0));
++        delete entry.days[name];
++        fs.unlinkSync(dayFile(uuid, name));
++        continue;
++      }
++      if (name !== cutoffName) continue;
++      // Only the day the window cuts through has to be read, once per cycle.
++      const samples = readDay(uuid, name);
++      const trimmed = samples.filter(sample => sample.time >= cutoff);
++      if (trimmed.length !== samples.length) {
++        entry.sampleCount = Math.max(0, entry.sampleCount - (samples.length - trimmed.length));
++        writeDay(uuid, name, trimmed);
++        entry.days[name] = trimmed.length;
++      }
++    }
++    if (!entry.sampleCount) {
++      dropNode(uuid);
++      continue;
+     }
++    nodeIndex[uuid] = entry;
+   }
+   for (const uuid of baselines.keys()) if (!nodes.has(uuid)) baselines.delete(uuid);
+   for (const uuid of Object.keys(nodeHealth)) if (!nodes.has(uuid)) delete nodeHealth[uuid];
+ }
+ 
++function loadRange(uuid, from, to) {
++  const samples = [];
++  const firstDay = dayStartMs(from);
++  const lastDay = dayStartMs(to);
++  let guard = 0;
++  // Each day file is written sorted and days are appended in ascending order, so
++  // the concatenation is already ordered: no final sort over the whole window,
++  // which for a 30-day summary was 16 sorts of 21,600 elements per request.
++  for (let day = firstDay; day <= lastDay && guard < MAX_RANGE_DAYS; day += DAY_MS, guard++) {
++    const name = dayName(day);
++    const cached = dirtyDays.get(uuid + '|' + name);
++    for (const sample of (cached || readDay(uuid, name))) samples.push(sample);
++  }
++  return samples;
++}
++
+ function json(res, statusCode, payload) {
+   res.statusCode = statusCode;
+   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+@@ -244,7 +437,8 @@
+     if (allowed === null || !allowed.has(uuid)) return json(res, 403, { error: 'Forbidden' });
+     const range = validRange(q, Date.now(), 1);
+     if (!range) return json(res, 400, { error: 'Invalid time range' });
+-    const samples = (state.nodes[uuid] || []).filter(s => L.isSample(s) && s.time >= range.from && s.from <= range.to);
++    const samples = loadRange(uuid, range.from, range.to)
++      .filter(s => L.isSample(s) && s.time >= range.from && s.from <= range.to);
+     return json(res, 200, { schemaVersion: 1, uuid, intervalSeconds: 120, samples });
+   } catch (error) {
+     console.error('[CPU-STEAL] history API:', String(error));
+@@ -264,7 +458,7 @@
+     if (selected.length > 200) return json(res, 400, { error: 'Too many node UUIDs' });
+     const nodes = selected.filter(uuid => visible.has(uuid)).map(uuid => ({
+       uuid,
+-      ...L.summarize(state.nodes[uuid] || [], range.from, range.to),
++      ...L.summarize(loadRange(uuid, range.from, range.to), range.from, range.to),
+     }));
+     return json(res, 200, {
+       schemaVersion: 1,
+@@ -286,10 +480,10 @@
+     const nodes = L.normalizeNodes(await server.call('common:getNodes'));
+     const nodeStatus = {};
+     for (const uuid of nodes.keys()) {
+-      const points = state.nodes[uuid] || [];
++      const entry = nodeIndex[uuid] || { sampleCount: 0, lastSampleAt: null };
+       nodeStatus[uuid] = {
+-        sampleCount: points.length,
+-        lastSampleAt: points.length ? points[points.length - 1].time : null,
++        sampleCount: entry.sampleCount,
++        lastSampleAt: entry.lastSampleAt,
+         ...(nodeHealth[uuid] || { status: 'awaiting_first_sample' }),
+       };
+     }
+@@ -363,7 +557,7 @@
+       baselines.set(uuid, result.counters);
+       nodeHealth[uuid] = { status: computed ? 'ok' : 'warming_up', lastAttemptAt: now };
+       if (!computed) continue;
+-      if (L.append(state, uuid, computed, now)) {
++      if (appendSample(uuid, computed, now)) {
+         nodeHealth[uuid].lastSuccessAt = now;
+         pendingSuccessAt = now;
+         historyDirty = true;
+@@ -374,9 +568,9 @@
+     lastError = String(error);
+     console.error('[CPU-STEAL] collection failed:', lastError);
+   } finally {
+-    if (!stopped && historyDirty) {
++    if (!stopped && dirtyDays.size) {
+       try {
+-        persist();
++        flushDays();
+       } catch (error) {
+         lastError = String(error);
+         console.error('[CPU-STEAL] history persistence failed:', lastError);
