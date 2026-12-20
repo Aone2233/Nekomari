@@ -9,11 +9,40 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Only directory replacement and deletion need serialization. Slow downloads
 // and decompression can proceed independently.
 var themeMutationMu sync.Mutex
+
+// A staging directory is created immediately before the extraction that fills
+// it, so anything this old cannot belong to a live install: its process died.
+// Nothing else removes it, and it is a full copy of a theme.
+const (
+	themeStagingPrefix = ".install-"
+	themeStagingMaxAge = time.Hour
+)
+
+// sweepThemeStaging drops staging directories left behind by a crash. It runs
+// before an install creates its own, and the age guard is what keeps it from
+// deleting a concurrent extraction that is still filling its directory.
+func sweepThemeStaging(root string, now time.Time) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), themeStagingPrefix) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || now.Sub(info.ModTime()) < themeStagingMaxAge {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(root, entry.Name()))
+	}
+}
 
 func saveThemeArchive(data []byte) (string, error) {
 	file, err := os.CreateTemp("", "nekomari-theme-*.zip")
@@ -36,9 +65,10 @@ func installThemeFiles(short string, files []*zip.File) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
+	sweepThemeStaging(root, time.Now())
 	// Same filesystem as the destination. ListThemes only sees the parent
 	// directory, which has no manifest and cannot be a valid theme short.
-	work, err := os.MkdirTemp(root, ".install-")
+	work, err := os.MkdirTemp(root, themeStagingPrefix)
 	if err != nil {
 		return err
 	}
@@ -72,6 +102,17 @@ func installThemeFiles(short string, files []*zip.File) error {
 	if !info.IsDir() {
 		return errors.New("主题目标不是目录")
 	}
+	// One rename where the filesystem allows it, so a request for a theme file
+	// during an update is served either the old or the new copy rather than a
+	// missing directory.
+	if swapped, err := exchangeThemeDirectories(dest, next); err != nil {
+		return err
+	} else if swapped {
+		// next now holds the previous copy; the deferred cleanup removes it.
+		return nil
+	}
+	// Two renames elsewhere. A reader can see the directory missing in between,
+	// and a crash exactly there leaves the old copy at previous.
 	if err := os.Rename(dest, previous); err != nil {
 		return err
 	}
