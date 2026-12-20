@@ -72,18 +72,27 @@ limit plus a 30% GC target. `guard` was a limit without a target, and the target
 sets a small process's steady state — with Go's default GOGC of 100 the collector keeps a
 dead heap the size of the live one, and the Agent's live heap is about 9 MiB.
 
-Measured on the reference host (Debian 13, 4 vCPU, 11 GiB), three Agents running the same
-live 5-second report loop against one panel at the same time for 300 s, 28 RSS samples each:
+**Acceptance: the Agent must sit at 80% or less of the pre-v1.8.25 default.** It does, in
+every controlled run so far. Measured on the reference host (Debian 13, 4 vCPU, 11 GiB) with
+every arm running the same live 5-second report loop against one panel, in the same window
+and the same process mix, so the arms differ only in their heap settings:
 
-| Setting | median RSS | peak RSS | CPU (from `/proc/<pid>/stat`) |
-|---|---:|---:|---:|
-| `GOGC=100`, 64 MiB ceiling (old default) | 24,788 KiB | 26,900 KiB | 0.24% of a core |
-| `GOGC=50` | 25,400 KiB | 25,464 KiB | 0.26% |
-| `lean` (`GOGC=30`, 32 MiB ceiling) | **18,368 KiB** | 20,456 KiB | 0.41% |
+| Run | `guard`, `GOGC=100` (old default) | `lean` (`GOGC=30`) | ratio | `GOGC=50` | ratio |
+|---|---:|---:|---:|---:|---:|
+| 4 arms × 360 s, 33 samples | 28,196 KiB | 20,500 KiB | **72.7%** | 22,104 KiB | 78.4% |
+| 3 arms × 240 s | 27,460 KiB | 19,344 KiB | **70.4%** | 23,888 KiB | 86.9% |
+| 3 arms × 300 s, 28 samples | 24,788 KiB | 18,368 KiB | **74.1%** | 25,400 KiB | 102.5% |
 
-26% less resident per node for about six seconds of CPU an hour. `GOGC=50` is in the table
-because it is the obvious middle setting and it bought nothing here — which is why `lean`
-takes the target to 30 rather than splitting the difference.
+Two things this table is for. First, the ratio is the only number that survives the noise:
+absolute RSS moves by 15% between runs on the same host and configuration, so a single-run
+figure is a coincidence, not a measurement. Second, `GOGC=50` is the setting someone will
+reach for to spend less CPU, and it lands between 78% and 103% of the old default — i.e. it
+sometimes misses the 80% line. `lean` stays at 30 because it holds 70–74% across all three.
+
+The CPU column is the noisy one: /proc-tick deltas over 240–360 s came out 0.20% (guard),
+0.07% (GOGC=50) and 0.15% (`lean`) of a core, which is the ordering noise produces, not the
+collector. Treat the cost as "under a quarter of one percent either way, single-digit
+seconds per hour", which is the scale the earlier `small` work already established.
 
 What is left is the floor of the Go runtime plus the compression codec: a heap profile of a
 running Agent is 9.2 MiB of live heap, of which **4.0 MiB is `compress/flate`** (the
@@ -92,7 +101,8 @@ responses. Anything much below ~12 MiB would mean giving up WebSocket compressio
 costs about 15% more bytes on the wire per report — a trade worth making on a 476 MB node with
 a slow link, and not worth making by default.
 
-So for planning: **~19 MiB resident now**, ~24 MiB on builds before v1.8.25, and the earlier
+So for planning: **~19 MiB resident now** (70–74% of the pre-v1.8.25 default in the table
+above), ~24 MiB on builds before v1.8.25, and the earlier
 15.8–24.3 MiB spread above still describes the fleet until it is upgraded.
 
 ## The smallest server it will run on

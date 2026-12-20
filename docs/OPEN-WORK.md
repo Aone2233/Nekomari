@@ -150,8 +150,9 @@ the panel's own admin shell are verified, the theme's menu is not.
   window, the fix is a per-day precomputed aggregate, not a bigger cache (a cache large
   enough for the window was measured and removed).
 - **Agent `lean` profile (v1.8.25) is merged but unshipped.** The default is now a 32 MiB
-  ceiling plus a 30% GC target: 24,788 → 18,368 KiB median resident, +0.17 percentage points
-  of a CPU core. **Open:** publish v1.8.25 and move the fleet; the nodes still report v1.8.24
+  ceiling plus a 30% GC target, which holds **70–74% of the pre-v1.8.25 default's median RSS**
+  across three independent same-window runs — inside the ≤80% acceptance — for under 0.2
+  percentage points of a CPU core. **Open:** publish v1.8.25 and move the fleet; the nodes still report v1.8.24
   and their measured 15.8–24.3 MiB, so the fleet table in
   [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) describes the old build until then. This host
   (`nekomari-agent.service`) was upgraded from a local build on 2026-12-20; the other

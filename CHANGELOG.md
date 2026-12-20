@@ -11,14 +11,17 @@ Nekomari's own.
 - **A smaller Agent by default (footprint, no wire change).** `--memory-profile` defaults to
   `lean` now, which is 32 MiB of soft heap limit *plus* a 30% GC target. A soft limit alone
   does not bound steady state: with Go's default GOGC of 100 the collector keeps a dead heap
-  the size of the live one, and an Agent whose live heap is 9 MiB reserved 25 MiB. Measured
-  with three Agents on one host running the same live 5-second report loop for 300 s, 28 RSS
-  samples each: 24,788 KiB median (peak 26,900) at GOGC=100 with the old 64 MiB ceiling,
-  25,400 KiB at GOGC=50 — no gain — and **18,368 KiB (peak 20,456)** on `lean`, at a CPU cost
-  read from `/proc/<pid>/stat` of 0.24% to 0.41% of one core, about 6 seconds an hour. `guard`
-  keeps the old behaviour for anyone who pinned it, `small` and `off` are unchanged, and an
-  explicit `GOGC` in the environment is never overridden. No protocol, task or fleet change:
-  old panel versions interoperate exactly as before.
+  the size of the live one, and an Agent whose live heap is 9 MiB reserved 25-28 MiB. Measured
+  with every arm running the same live 5-second report loop against one panel in the same
+  window — three independent runs, 240-360 s each: `lean` holds **70.4%, 72.7% and 74.1%** of
+  the old default's median RSS (19,344-20,500 KiB against 24,788-28,196 KiB). Absolute RSS
+  moves by 15% between runs on the same host, so the ratio is the number to quote.
+  `GOGC=50`, the obvious compromise, landed between 78% and 103% of the old default and
+  therefore misses the ≤80% target sometimes; that is why the target is 30 and not 50. The CPU
+  cost is under 0.2 percentage points of one core either way — single-digit seconds an hour.
+  `guard` keeps the old behaviour for anyone who pinned it, `small` and `off` are unchanged,
+  and an explicit `GOGC` in the environment is never overridden. No protocol, task or fleet
+  change: old panel versions interoperate exactly as before.
 - **The panel narrows its GC target when it runs under a ceiling.** The soft memory limit from
   `KOMARI_MEMORY_LIMIT`/cgroup was installed at 90% of the ceiling and, on its own, only
   bounded what a runaway heap could reach; at steady state the collector still kept a dead
