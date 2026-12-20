@@ -316,8 +316,10 @@ correctly and so does a theme that follows the same rule. A theme that tests
 Two build-tooling defects went with it (`2fd3de6f`): `build.sh` was committed
 mode 644, so the documented `./build.sh` could not run at all, and its unguarded
 `[[ =~ ]]` failed under `sh build.sh`. The archive it regenerates
-(`web/public/defaultTheme/dist.tar.zst`) is still not committed, because the
-rollup chunk split is not reproducible; the script now says so where it writes it.
+(`web/public/defaultTheme/dist.tar.zst`) was left uncommitted at that point, because the
+rollup chunk split is not reproducible; the script now says so where it writes it. The
+v1.8.24 panel refresh does commit a regenerated archive, and `build.sh` still reports a
+diff between the two as expected rather than as a build failure.
 
 
 **Production database (2026-11-30):**
@@ -2655,6 +2657,7 @@ to use `/admin/users`.
 | Empty-country GeoIP results can hide recovery | `utils/geoip/geoip.go`; `docs/GEOIP-EMPTY-COUNTRY.md` | Fixed/deployed in v1.7.10: successful completely empty results expire after one hour, positive/partial results retain 48 hours, and overlapping lookups cannot extend or overwrite a cached result. No incident had been traced to this cosmetic issue |
 | The "persistent data" warning is inverted under a custom docker data-root | `database/dbcore/data_mount.go`; `docs/DATA-MOUNT-WARNING.md` | Fixed/deployed in v1.7.12: anonymous-like paths are not tied to the default root and no mountinfo path is proof of persistence. OVH published-image custom-root cases and OC424 actual bind log pass; runtime configuration still determines persistence |
 | Session tokens and the 2FA secret are stored unencrypted at rest | `docs/AUTH-HARDENING.md` §3 | Proposal only; needs a key-management decision before code |
+| Replacing an installed theme passes through a moment with no directory to serve | `web/api/admin/theme_install.go` | The v1.8.24 rewrite extracts into `data/theme/.install-*/next` and swaps with two renames: `dest` to `previous`, then `next` to `dest`. A failed second rename restores the old copy instead of leaving a partial theme, and the regression covers that. Still true, and unproven: between the two renames the theme directory does not exist, so a request for a theme file in that window sees ENOENT, and a power loss exactly there leaves the previous copy under `data/theme/.install-*/previous` — recoverable by hand, not by the process. Closing it needs a single atomic switch and a startup sweep for leftover `.install-*` directories; neither is done |
 
 ## Numbers and correctness
 
@@ -2670,6 +2673,7 @@ to use `/admin/users`.
 | Non-root ICMP and Windows/macOS agent footprint | `agent/` | netstatic, ping precision and the Linux footprint measurement shipped (v1.6.22–v1.6.25). Still open: non-root agents without `CAP_NET_RAW` cannot probe, and Windows/macOS peak memory/disk growth are unmeasured |
 | Legacy ping quantiles are unknown across the migration window | `web/rpc/jsonrpc/public.metric.go` | **Accepted**: the report says so itself |
 | Timestamps render in the viewer's own timezone with no zone label | ~33 remaining `toLocaleString*` sites | The shared helper now exists (`components/status/slaFormat.ts`'s `formatTime`, which takes the language and appends the zone) and the SLA incident list — the surface where a shareable report makes the ambiguity matter — uses it. The rest are the same one-line change, site by site |
+| Report ingestion is measured only at the mapping stage | `internal/metricstore/report_append_test.go` | The v1.8.24 rewrite appends metric points straight into the batch, and `BenchmarkReportBatchMapping` maps 128 synthetic reports in 76–88 µs on a 4-core box against 221–292 µs before, with allocations 641 to 1. That is the conversion stage alone: no database write, no network, no peak load, and no measurement on a live panel, so it is not a claim about ingestion cost in production. The 204 KB per operation the benchmark still reports is its own preallocated `points` buffer, not the mapping |
 
 ## Feature gaps (from the 2026-10-18 review)
 
