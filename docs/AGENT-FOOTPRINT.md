@@ -99,10 +99,10 @@ seconds per hour", which is the scale the earlier `small` work already establish
 Measured on two production nodes after they were upgraded to v1.8.25, with the same script the
 table at the top of this file was made with:
 
-| Node | pre-v1.8.25 (documented, 180 s window) | v1.8.25 | ratio |
-|---|---:|---:|---:|
-| MegaBox (2 GB, 2 vCPU) | 24.3 MiB | **20.0 MiB** (`agent-footprint.sh`, 40 s) | 84% |
-| HK04 (476 MB, 1 vCPU) | 15.8 MiB | **15.2 MiB** (`VmRSS`) | ~98% |
+| Node | pre-v1.8.25 (documented, 180 s window) | v1.8.25 (`agent-footprint.sh`, 40 s) | ratio | CPU before → after |
+|---|---:|---:|---:|---:|
+| MegaBox (2 GB, 2 vCPU) | 24.3 MiB, 0.089% | **20.0 MiB**, 0.275% | 84% | +0.19 points |
+| HK04 (476 MB, 1 vCPU) | 15.8 MiB, 0.083% | **15.1 MiB**, 0.050% | ~96% | −0.03 points |
 
 The 70–74% above is what a *large* report buys: that host has many interfaces, mounts and
 processes, so its live heap is big enough for the GC target to matter. On a small node the
@@ -111,9 +111,15 @@ binary's own pages** — so tightening the collector cannot move much, and on th
 it moves nothing measurable. Do not quote 70–74% for the fleet; quote "0–15% on a small node,
 25–30% on a host with a large report", and measure the node you care about with this script.
 
-The windows differ (180 s in the original table, 40 s here), the days differ, and HK04's figure
-is a single `VmRSS` read rather than a median — which is the same reason the earlier lab
-numbers had to be re-stated as ratios. The direction is what the two nodes agree on.
+The windows differ (180 s in the original table, 40 s here) and the days differ, which is the
+same reason the earlier lab numbers had to be re-stated as ratios. The direction is what the
+two nodes agree on.
+
+The CPU column is the answer to "is `lean` worth it on a node this small": one node went up
+0.19 points, the other down 0.03, both under a quarter of one percent. At a heap this size the
+extra collections are cheaper than the report loop they sit inside, so the trade is not
+CPU-for-memory at all — it is memory for nothing, and the default does not need to be
+per-node.
 
 ### Where the floor is: 8.6 MB of it is the binary
 

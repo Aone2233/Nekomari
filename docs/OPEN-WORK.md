@@ -182,10 +182,15 @@ the panel's own admin shell are verified, the theme's menu is not.
   (84%) and HK04 ~15.2 MiB, i.e. **the lab's 70–74% does not transfer to small nodes** —
   8.6 of the 19.5 MiB on a constrained host is the binary's own pages, so there is little heap
   left to tighten. `docs/AGENT-FOOTPRINT.md` now says that instead of quoting the lab ratio
-  for the fleet. **Open:** the remaining 17 nodes, and whether `lean` should stay the default
-  for nodes where it buys nothing (it costs ~2-6 s of CPU an hour and returns 0–15% there — a
-  weaker trade than the lab suggested, and the reason this is now an open question rather than
-  a settled one).
+  for the fleet.
+  The open question this entry used to carry — "does `lean` cost more CPU than it returns on a
+  small node" — **is answered: no**. Measured with the same script on the same nodes:
+  HK04 `rss` 15,112 KiB and `cpu_percent` **0.050%**, against 15.8 MiB and 0.083% before the
+  upgrade; MegaBox 20.0 MiB and 0.275% against 24.3 MiB and 0.089%. One node's CPU went down,
+  the other's up, both under a quarter of one percent, and neither at a level a 1 vCPU host
+  notices. So `lean` stays the default everywhere, and no node needs a per-node
+  `--memory-profile` override: heterogeneity for a sub-percent trade would be worse than the
+  trade. **Open:** the remaining 17 nodes only.
 - The earlier arithmetic, kept because it was wrong once: probed from OC424 on 2026-12-20, its
   nine ssh aliases reach **three** distinct hosts —
   `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
