@@ -36,14 +36,31 @@ resolves to.
 belong to the KRKT registration — it only looked wrong because that node reported a minute
 after its restart.
 
-**Four registrations remain on v1.8.22, all behind one lost path.** `AX6600` and `R68S`
-are OpenWrt boxes inside `192.168.100.0/24`, `AONE` is a Windows machine on the same LAN,
-and `Windows-WAN`'s key exists only on MAC-WAN; every one of them is reached *through*
-MAC-WAN, whose inbound port 52022 stopped answering at 07:26 UTC. The machine is fine —
-its own agent reported `v1.8.24` at 07:25:54 and both OpenWrt boxes kept reporting through
-the relay at 07:21 — so this is the home line or its NAT, not the upgrade. Nothing was left
-half-changed: the two OpenWrt boxes still run their original binary, and the Windows pair
-was never contacted. Their step is staged as well: `install-staged-agent.sh` speaks systemd
+**Four registrations remain on v1.8.22, and the reason is a routing blackhole, not the
+upgrade.** `AX6600` and `R68S` are OpenWrt boxes inside `192.168.100.0/24`, `AONE` is a
+Windows machine on the same LAN, and `Windows-WAN`'s key exists only on MAC-WAN; all four
+are reached *through* the home side, which answers nothing inbound from either server
+right now.
+
+Measured at 07:41–07:45 UTC from **OC424** (and identically from BERO), so this is not one
+host's problem: `ping` reaches neither `59.66.23.138` (MAC-WAN), nor `166.111.33.57`
+(Windows-WAN), nor `202.112.0.36` (CERNET core), all 100% loss, and `traceroute` to
+`59.66.23.138` stops after hop 7 at NTT. The home side is alive and its *outbound* works —
+MAC-WAN's own agent reported `v1.8.24` at 07:35:54 and both OpenWrt boxes kept reporting
+through the relay — so this is an asymmetric inbound blackhole on the CERNET IPv4 path,
+the same shape `FORK.md` records for BERO↔CERNET, which is why MAC-WAN had become the
+jump host in the first place. The first guess here was "the home line or its NAT"; that was
+wrong, and the three pings above are what corrected it.
+
+IPv6 does reach the home edge (`ping6` 213 ms to `2402:f000:4:1008:809:fec4:c118:5a51`),
+but that address answers `RST` on 52022 and drops 22, 80 and 443 at the router's v6
+firewall, so it is not a way in either. OC424 has no tunnel into `192.168.100.0/24`
+(`ip route get` sends it to the default gateway, no wg/tailscale/zerotier), and the panel's
+`api_keys` rows store only `token_digest`, so there is no admin credential to drive
+`admin:exec` through a live agent either.
+
+Nothing was left half-changed: the two OpenWrt boxes still run their original binary, and
+the Windows pair was never contacted. Their step is staged as well: `install-staged-agent.sh` speaks systemd
 only, so the procd equivalent is verify the staged hash, `cp -p` the running binary aside,
 install to `/usr/bin/komari-agent`, then `/etc/init.d/komari-agent restart` — that is what
 will run when the path returns.
