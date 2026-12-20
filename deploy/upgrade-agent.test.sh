@@ -49,6 +49,27 @@ expect() { # name, actual, wanted
   [ "$2" = "$3" ] && ok "$1" || bad "$1" "got [$2], want [$3]"
 }
 
+# The fleet hands this script to `sh -s` on the node, and `sh` is dash on Debian and
+# ash on Alpine. A bash-only construct does not just fail the step that uses it: the
+# shell refuses to parse the function it lives in. That is what happened to backup
+# pruning, which used an array and shopt and therefore never ran on any node -- while
+# this file, run under bash, stayed green. Parse the script with the shell the nodes use.
+SH_BIN="${SH:-sh}"
+if "$SH_BIN" -n "$UPGRADER" 2>"$TMP/sh-n.err"; then
+  ok "the script parses under $SH_BIN, which is what the fleet hands it to"
+else
+  bad "sh syntax" "$(cat "$TMP/sh-n.err")"
+fi
+# Parsing is not enough: `set -o pipefail` is valid syntax and a runtime error under
+# dash and ash, so the script exited before doing anything on the two nodes running
+# those shells. `--help` only reads its own header, which makes it a safe way to
+# execute the top of the script for real.
+if "$SH_BIN" "$UPGRADER" --help >/dev/null 2>"$TMP/sh-run.err"; then
+  ok "the script runs under $SH_BIN without a shell-specific option"
+else
+  bad "sh runtime" "$(cat "$TMP/sh-run.err")"
+fi
+
 # --- fake tools ---------------------------------------------------------------------
 #
 # uname and ps are shimmed because the script branches on them: on Git Bash uname
