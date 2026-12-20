@@ -4,9 +4,11 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-function load(file, base = "/", imports = {}) {
+function load(file, base = "/", imports = {}, siteBase) {
   const path = new URL("../src/" + file, import.meta.url);
-  const source = readFileSync(path, "utf8").replaceAll("import.meta.env.BASE_URL", JSON.stringify(base));
+  const source = readFileSync(path, "utf8")
+    .replaceAll("import.meta.env.VITE_SITE_BASE_URL", siteBase === undefined ? "undefined" : JSON.stringify(siteBase))
+    .replaceAll("import.meta.env.BASE_URL", JSON.stringify(base));
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
@@ -35,6 +37,17 @@ test("a declared plugin constraint requires comparable releases", () => {
     ["V1", "1", false], ["1..2", "1.0.2", false], ["==1", "1", false],
     [">=1", "2.9223372036854775808", false], ["<9223372036854775807", "1", true],
   ]) assert.equal(isKomariCompatible(spec, current), expected, spec + " vs " + current);
+});
+
+test("the admin bundle addresses the site's assets, not its own", () => {
+  // The admin build's own base is /admin/', and it copies no public files; the
+  // flags and OS logos belong to the site base. Panel smoke caught this as a
+  // 404 on /admin/assets/flags/UN.svg after the assets moved onto publicAsset.
+  for (const siteBase of ["/", "/panel/"]) {
+    const lib = load("lib/publicAsset.ts", "/admin/", {}, siteBase);
+    assert.equal(lib.publicAsset("flags/UN.svg"), siteBase + "assets/flags/UN.svg");
+    assert.equal(lib.publicAsset("pwa-icon.webp"), siteBase + "assets/pwa-icon.webp");
+  }
 });
 
 test("public assets follow the Vite base and point at shipped files", () => {

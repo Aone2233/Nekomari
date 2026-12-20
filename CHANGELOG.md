@@ -31,8 +31,11 @@ No wire format or schema change: v1.8.24 and v1.8.23 interoperate in both direct
   directory-entry pointer at the end of the scan buffer.
 - The dashboard's 24-hour preview labels inbound rates as downloads and
   outbound rates as uploads. A missing bucket leaves a gap in the line.
-- Flag, guide and OS images use the configured Vite base. The theme and plugin
-  markets share a comparator, with strict parsing for plugin requirements.
+- Flag, guide and OS images use the configured Vite base, and the admin bundle
+  addresses them through a site base injected at build time: its own base is
+  `/admin/` and it copies no public files, so `BASE_URL` alone sent every flag to
+  `/admin/assets/`, where nothing exists. The theme and plugin markets share a
+  comparator, with strict parsing for plugin requirements.
 - Six translated help messages now render only supported formatting and the
   existing Radix color reference. The about page lists DOMPurify.
 - Theme imports and updates use separate download files and extract into
