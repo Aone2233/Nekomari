@@ -11,7 +11,7 @@ import (
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 )
 
-// reportMetricPoints 把一次上报映射成指标点位。
+// appendReportMetricPoints 把一次上报的指标点直接追加到批次缓冲区。
 //
 // 流量有两个量，语义不同，各自按正确的方式映射：
 //
@@ -22,43 +22,32 @@ import (
 //
 // 新探针未配置 `--month-rotate` 时将周期质量标记为未知，不写入伪零值。
 // 缺少质量标志的旧上报保持兼容，其历史语义不可据此确认为有效周期统计。
-func reportMetricPoints(report v2.Report) []metric.Point {
+func appendReportMetricPoints(points []metric.Point, report v2.Report) []metric.Point {
 	entityID := report.UUID
 	ts := report.UpdatedAt
-	points := []metric.Point{
-		{MetricName: MetricCPU, EntityID: entityID, Timestamp: ts, Value: report.CPU.Usage},
-		{MetricName: MetricRAM, EntityID: entityID, Timestamp: ts, Value: float64(report.Ram.Used)},
-		{MetricName: MetricSwap, EntityID: entityID, Timestamp: ts, Value: float64(report.Swap.Used)},
-		{MetricName: MetricLoad, EntityID: entityID, Timestamp: ts, Value: report.Load.Load1},
-		{MetricName: MetricDisk, EntityID: entityID, Timestamp: ts, Value: float64(report.Disk.Used)},
-		{MetricName: MetricNetIn, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.Down)},
-		{MetricName: MetricNetOut, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.Up)},
-		{MetricName: MetricNetTotalUp, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.TotalUp)},
-		{MetricName: MetricNetTotalDown, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.TotalDown)},
-		{MetricName: MetricTrafficUp, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.CycleUp)},
-		{MetricName: MetricTrafficDown, EntityID: entityID, Timestamp: ts, Value: float64(report.Network.CycleDown)},
-		{MetricName: MetricProcess, EntityID: entityID, Timestamp: ts, Value: float64(report.Process)},
-		{MetricName: MetricConnections, EntityID: entityID, Timestamp: ts, Value: float64(report.Connections.TCP)},
-		{MetricName: MetricConnectionsUDP, EntityID: entityID, Timestamp: ts, Value: float64(report.Connections.UDP)},
-	}
-	qualityKeys := map[string]string{
-		MetricCPU: "cpu", MetricRAM: "ram", MetricSwap: "swap", MetricLoad: "load", MetricDisk: "disk",
-		MetricNetIn: "net_rate", MetricNetOut: "net_rate", MetricNetTotalUp: "network", MetricNetTotalDown: "network",
-		MetricTrafficUp: "traffic_cycle", MetricTrafficDown: "traffic_cycle", MetricProcess: "process",
-		MetricConnections: "connections", MetricConnectionsUDP: "connections",
-	}
-	filtered := points[:0]
-	for _, point := range points {
-		if quality, exists := report.Quality[qualityKeys[point.MetricName]]; exists && quality != "ok" {
-			continue
-		}
-		filtered = append(filtered, point)
-	}
-	points = filtered
 	qualityOK := func(key string) bool {
 		q, exists := report.Quality[key]
 		return !exists || q == "ok"
 	}
+	add := func(name, quality string, value float64) {
+		if qualityOK(quality) {
+			points = append(points, metric.Point{MetricName: name, EntityID: entityID, Timestamp: ts, Value: value})
+		}
+	}
+	add(MetricCPU, "cpu", report.CPU.Usage)
+	add(MetricRAM, "ram", float64(report.Ram.Used))
+	add(MetricSwap, "swap", float64(report.Swap.Used))
+	add(MetricLoad, "load", report.Load.Load1)
+	add(MetricDisk, "disk", float64(report.Disk.Used))
+	add(MetricNetIn, "net_rate", float64(report.Network.Down))
+	add(MetricNetOut, "net_rate", float64(report.Network.Up))
+	add(MetricNetTotalUp, "network", float64(report.Network.TotalUp))
+	add(MetricNetTotalDown, "network", float64(report.Network.TotalDown))
+	add(MetricTrafficUp, "traffic_cycle", float64(report.Network.CycleUp))
+	add(MetricTrafficDown, "traffic_cycle", float64(report.Network.CycleDown))
+	add(MetricProcess, "process", float64(report.Process))
+	add(MetricConnections, "connections", float64(report.Connections.TCP))
+	add(MetricConnectionsUDP, "connections", float64(report.Connections.UDP))
 	if report.CPU.IntervalSeconds > 0 && qualityOK("cpu") {
 		points = append(points, metric.Point{MetricName: MetricCPUInterval, EntityID: entityID, Timestamp: ts, Value: report.CPU.IntervalSeconds})
 	}
@@ -162,7 +151,7 @@ func latestReportValue(ctx context.Context, s *metric.Store, metricName, entityI
 	return point.Value, true, nil
 }
 
-// validReportUptime mirrors the uptime acceptance rule in reportMetricPoints so
+// validReportUptime mirrors the uptime acceptance rule in appendReportMetricPoints so
 // the restart detector never counts a sample the writer itself rejected.
 func validReportUptime(report v2.Report) bool {
 	quality, hasQuality := report.Quality["uptime"]

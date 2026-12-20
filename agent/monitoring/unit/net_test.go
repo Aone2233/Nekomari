@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Aone2233/nekomari/agent/monitoring/netstatic"
 )
 
 // writeFakeProcFile 在伪造的 proc root 下写一个 <root>/net/<name> 文件
@@ -457,89 +459,93 @@ func TestShouldInclude(t *testing.T) {
 	}
 }
 
-func TestNetworkSpeedFallback(t *testing.T) {
-	// 测试回退方法
-	includeNics := map[string]struct{}{}
-	excludeNics := map[string]struct{}{}
-
-	totalUp, totalDown, upSpeed, downSpeed, err := getNetworkSpeedFallback(includeNics, excludeNics)
-	if err != nil {
-		t.Fatalf("getNetworkSpeedFallback failed: %v", err)
+func useNetworkSpeedFixture(t *testing.T) {
+	t.Helper()
+	isolateNetworkSpeedSample(t)
+	month, include, exclude := flags.MonthRotate, flags.IncludeNics, flags.ExcludeNics
+	t.Cleanup(func() { flags.MonthRotate, flags.IncludeNics, flags.ExcludeNics = month, include, exclude })
+	flags.MonthRotate, flags.IncludeNics, flags.ExcludeNics = 0, "", ""
+	if runtime.GOOS != "linux" {
+		return
 	}
 
-	t.Logf("TotalUp: %d, TotalDown: %d, UpSpeed: %d/s, DownSpeed: %d/s",
-		totalUp, totalDown, upSpeed, downSpeed)
+	// A network namespace may only have loopback. Exercise both Linux readers
+	// against the same counters regardless of the host's current interfaces.
+	root := t.TempDir()
+	writeFakeProcFile(t, root, "dev", `Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 1111 1 0 0 0 0 0 0 2222 1 0 0 0 0 0 0
+  eth0: 3333 2 0 0 0 0 0 0 4444 2 0 0 0 0 0 0
+  eth1: 1000 3 0 0 0 0 0 0 2000 3 0 0 0 0 0 0
+`)
+	t.Setenv("HOST_PROC", root)
+	old := procNetDevPath
+	procNetDevPath = filepath.Join(root, "net", "dev")
+	t.Cleanup(func() { procNetDevPath = old })
+}
+
+func TestNetworkSpeedFallback(t *testing.T) {
+	useNetworkSpeedFixture(t)
+	up, down, tx, rx, err := getNetworkSpeedFallback(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tx != 0 || rx != 0 {
+		t.Fatal("first sample invented a rate")
+	}
+	if runtime.GOOS == "linux" && (up != 6444 || down != 4333) {
+		t.Fatalf("unexpected totals %d/%d", up, down)
+	}
 }
 
 func TestNetworkSpeedWithoutMonthRotate(t *testing.T) {
-
-	flags.MonthRotate = 1
-
-	// 设置测试值
-	flags.IncludeNics = ""
-	flags.ExcludeNics = ""
-
-	totalUp, totalDown, _, _, upSpeed, downSpeed, err := NetworkSpeed()
+	useNetworkSpeedFixture(t)
+	up, down, cycleUp, cycleDown, _, _, err := NetworkSpeed()
 	if err != nil {
-		t.Fatalf("NetworkSpeed failed: %v", err)
+		t.Fatal(err)
 	}
-
-	t.Logf("Without MonthRotate - TotalUp: %d, TotalDown: %d, UpSpeed: %d/s, DownSpeed: %d/s",
-		totalUp, totalDown, upSpeed, downSpeed)
+	if cycleUp != 0 || cycleDown != 0 {
+		t.Fatalf("unexpected cycle traffic %d/%d", cycleUp, cycleDown)
+	}
+	if runtime.GOOS == "linux" && (up != 6444 || down != 4333) {
+		t.Fatalf("unexpected totals %d/%d", up, down)
+	}
 }
 
 func TestNetworkSpeedWithMonthRotate(t *testing.T) {
-	// 保存原始值
-	originalMonthRotate := flags.MonthRotate
-	originalIncludeNics := flags.IncludeNics
-	originalExcludeNics := flags.ExcludeNics
-
-	// 恢复原始值
-	defer func() {
-		flags.MonthRotate = originalMonthRotate
-		flags.IncludeNics = originalIncludeNics
-		flags.ExcludeNics = originalExcludeNics
-	}()
-
-	// 设置测试值 - 启用月重置
+	useNetworkSpeedFixture(t)
 	flags.MonthRotate = 1
-	flags.IncludeNics = ""
-	flags.ExcludeNics = ""
-
-	totalUp, totalDown, _, _, upSpeed, downSpeed, err := NetworkSpeed()
-
-	// 如果vnstat不可用，可能会回退到原来的方法，这是正常的
+	old := netstatic.SaveFilePath
+	netstatic.SaveFilePath = filepath.Join(t.TempDir(), "net_static.json")
+	t.Cleanup(func() {
+		if err := netstatic.Stop(); err != nil {
+			t.Error(err)
+		}
+		netstatic.SaveFilePath = old
+	})
+	up, down, cycleUp, cycleDown, _, _, err := NetworkSpeed()
 	if err != nil {
-		t.Fatalf("NetworkSpeed failed: %v", err)
+		t.Fatal(err)
 	}
-
-	t.Logf("With MonthRotate - TotalUp: %d, TotalDown: %d, UpSpeed: %d/s, DownSpeed: %d/s",
-		totalUp, totalDown, upSpeed, downSpeed)
+	if runtime.GOOS == "linux" && (up != 6444 || down != 4333) {
+		t.Fatalf("cycle replaced kernel totals %d/%d", up, down)
+	}
+	if cycleUp != 0 || cycleDown != 0 {
+		t.Fatalf("fresh cycle copied kernel totals %d/%d", cycleUp, cycleDown)
+	}
 }
 
 func TestNetworkSpeedWithNicFilters(t *testing.T) {
-	// 保存原始值
-	originalMonthRotate := flags.MonthRotate
-	originalIncludeNics := flags.IncludeNics
-	originalExcludeNics := flags.ExcludeNics
-
-	// 恢复原始值
-	defer func() {
-		flags.MonthRotate = originalMonthRotate
-		flags.IncludeNics = originalIncludeNics
-		flags.ExcludeNics = originalExcludeNics
-	}()
-
-	// 测试排除回环接口
-	flags.MonthRotate = 0
-	flags.IncludeNics = ""
+	useNetworkSpeedFixture(t)
 	flags.ExcludeNics = "lo,docker0"
-
-	totalUp, totalDown, _, _, upSpeed, downSpeed, err := NetworkSpeed()
-	if err != nil {
-		t.Fatalf("NetworkSpeed with excludeNics failed: %v", err)
+	if runtime.GOOS == "linux" {
+		flags.ExcludeNics += ",eth1"
 	}
-
-	t.Logf("With excludeNics - TotalUp: %d, TotalDown: %d, UpSpeed: %d/s, DownSpeed: %d/s",
-		totalUp, totalDown, upSpeed, downSpeed)
+	up, down, _, _, _, _, err := NetworkSpeed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "linux" && (up != 4444 || down != 3333) {
+		t.Fatalf("wrong filtered totals %d/%d", up, down)
+	}
 }

@@ -573,15 +573,22 @@ func flushCacheLocked(ts uint64) {
 
 // startGoroutinesLocked 启动采集和保存的 goroutines（调用前必须已持有锁）
 func startGoroutinesLocked() {
+	// 配置切换会替换全局 ticker 和 stopCh。每组协程只监听自己这一轮的通道。
+	detect, save, stop := detectTicker.C, saveTicker.C, stopCh
 	// 采集 goroutine
 	go func() {
 		for {
 			select {
-			case <-detectTicker.C:
+			case <-detect:
 				mu.Lock()
+				// tick 可能先于 Stop 到达，但在最后一次落盘之后才拿到锁。
+				if !running || stop != stopCh {
+					mu.Unlock()
+					return
+				}
 				sampleOnceLocked()
 				mu.Unlock()
-			case <-stopCh:
+			case <-stop:
 				return
 			}
 		}
@@ -591,15 +598,19 @@ func startGoroutinesLocked() {
 	go func() {
 		for {
 			select {
-			case t := <-saveTicker.C:
+			case t := <-save:
 				mu.Lock()
+				if !running || stop != stopCh {
+					mu.Unlock()
+					return
+				}
 				flushCacheLocked(uint64(t.Unix()))
 				purgeExpiredLocked()
 				if shouldRewriteFileLocked(uint64(t.Unix())) {
 					persistLocked()
 				}
 				mu.Unlock()
-			case <-stopCh:
+			case <-stop:
 				return
 			}
 		}
@@ -610,7 +621,6 @@ func startGoroutinesLocked() {
 func GetNetStatic() (*NetStatic, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	ensureInitLocked()
 	// 合并 store + cache（cache 不合并为单点，直接以原样返回临时视图）
 	merged := NetStatic{Interfaces: map[string][]TrafficData{}, Config: configOrDefault(config)}
 	for name, arr := range store.Interfaces {
@@ -626,11 +636,11 @@ func GetNetStatic() (*NetStatic, error) {
 
 // StartOrContinue 开始或继续流量统计
 func StartOrContinue() error {
+	mu.Lock()
+	defer mu.Unlock()
 	if running {
 		return nil
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	ensureInitLocked()
 	// 读取历史
 	if err := loadFromFileLocked(); err != nil {
@@ -687,7 +697,6 @@ func Stop() error {
 func GetNetStaticBetween(start, end uint64) (*NetStatic, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	ensureInitLocked()
 	res := NetStatic{Interfaces: map[string][]TrafficData{}, Config: configOrDefault(config)}
 	inRange := func(ts uint64) bool { return (start == 0 || ts >= start) && (end == 0 || ts <= end) }
 	for name, arr := range store.Interfaces {
@@ -735,7 +744,6 @@ func GetNetStaticBetween(start, end uint64) (*NetStatic, error) {
 func GetCycleTraffic() (map[string]CycleTraffic, uint64, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	ensureInitLocked()
 
 	expected := cycleResetDay(config.MonthRotate, time.Now())
 	res := make(map[string]CycleTraffic, len(store.Cycles))
@@ -788,7 +796,6 @@ func GetCycleTraffic() (map[string]CycleTraffic, uint64, error) {
 func GetTotalTraffic() (map[string]TrafficData, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	ensureInitLocked()
 	res := map[string]TrafficData{}
 	add := func(name string, tx, rx uint64) {
 		cur := res[name]
@@ -819,7 +826,6 @@ func GetTotalTraffic() (map[string]TrafficData, error) {
 func GetTotalTrafficBetween(start, end uint64) (map[string]TrafficData, error) {
 	mu.RLock()
 	defer mu.RUnlock()
-	ensureInitLocked()
 	res := map[string]TrafficData{}
 	inRange := func(ts uint64) bool { return (start == 0 || ts >= start) && (end == 0 || ts <= end) }
 	add := func(name string, tx, rx uint64) {

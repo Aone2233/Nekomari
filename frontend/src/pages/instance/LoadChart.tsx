@@ -1,6 +1,7 @@
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { LocaleHint } from "@/components/LocaleHint";
 import {
   formatTimeShort,
   formatTimeWithSeconds,
@@ -1524,11 +1525,9 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
               <div className="flex items-center gap-1">
                 <span>{t("chart.samplingAlgorithm", "Sampling algorithm")}</span>
                 <Tips mode="popup" side="top">
-                  <span
+                  <LocaleHint
                     className="block max-w-72"
-                    dangerouslySetInnerHTML={{
-                      __html: t("chart.samplingAlgorithmTips"),
-                    }}
+                    text={t("chart.samplingAlgorithmTips")}
                   />
                 </Tips>
               </div>
@@ -1547,7 +1546,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
               <Switch checked={ewmaEnabled} onCheckedChange={setEwmaEnabled} />
               <span>EWMA</span>
               <Tips mode="popup" side="top">
-                <span dangerouslySetInnerHTML={{ __html: t("chart.cutPeak_tips") }} />
+                <LocaleHint text={t("chart.cutPeak_tips")} />
               </Tips>
             </label>
           </div>

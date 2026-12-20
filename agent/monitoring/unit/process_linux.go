@@ -5,6 +5,7 @@ package monitoring
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"os"
 	"strconv"
@@ -29,9 +30,12 @@ var (
 		buf := make([]byte, procScanBufferSize)
 		return &buf
 	}}
-	// direntNameOffset is offsetof(Dirent.Name); the field follows d_type and the
-	// struct layout differs per architecture, so it is taken from the real type.
-	direntNameOffset = int(unsafe.Offsetof((*unix.Dirent)(nil).Name))
+)
+
+// Linux returns variable-length records. Only the header has a fixed size.
+const (
+	direntLenOffset  = int(unsafe.Offsetof(unix.Dirent{}.Reclen))
+	direntNameOffset = int(unsafe.Offsetof(unix.Dirent{}.Name))
 )
 
 // ProcessCount returns the number of running processes.
@@ -81,8 +85,13 @@ func countNumericProcEntries(dir string) (int, error) {
 			return count, nil
 		}
 		for offset := 0; offset < n; {
-			recordLen := int((*unix.Dirent)(unsafe.Pointer(&buf[offset])).Reclen)
-			if recordLen <= 0 || offset+recordLen > n {
+			// The last record can be much smaller than sizeof(unix.Dirent).
+			// Read only d_reclen, even at the end of a full scan buffer.
+			if n-offset <= direntNameOffset {
+				return 0, errors.New("procfs: truncated dirent header")
+			}
+			recordLen := int(binary.NativeEndian.Uint16(buf[offset+direntLenOffset : n]))
+			if recordLen <= direntNameOffset || recordLen > n-offset {
 				return 0, errors.New("procfs: truncated dirent record")
 			}
 			name := buf[offset+direntNameOffset : offset+recordLen]

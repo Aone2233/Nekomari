@@ -40,7 +40,7 @@ Both parsers accept **only numeric dotted versions** — the string is split on 
 integer (both strip an optional leading `v`, so `v1.6.10` is fine). A version like `1.5.0-fix1` therefore does
 not parse, and neither end guesses when it cannot compare:
 
-- the panel refuses the plugin (`isKomariCompatible` in `frontend/src/pages/admin/market/plugins.tsx` returns
+- the panel refuses the plugin (`isKomariCompatible` in `frontend/src/lib/version.ts` returns
   false for a constrained plugin whose server version it cannot parse);
 - the server refuses it too (`CheckKomariVersion` in `internal/plugin/version.go` returns an error naming the
   unparseable version).
