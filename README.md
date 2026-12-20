@@ -280,6 +280,20 @@ If you want to support the original author, do it through
 
 ## License
 
-MIT, unchanged. The original copyright notice is preserved verbatim in
-[LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+Two files, because part of this repository is not ours to relicense:
+
+- [LICENSE](./LICENSE) — **MIT, unchanged**: Copyright (c) 2025 Komari Moniter, kept verbatim
+  and reproduced in [NOTICE](./NOTICE). Everything inherited from upstream stays under it.
+- [LICENSE-MITNC-1.0](./LICENSE-MITNC-1.0) — **MIT + NO CLAUDE (MITNC-1.0)**: the same
+  permissive grant with Anthropic, PBC excluded. It covers Nekomari's own additions. It cannot
+  and does not narrow the upstream MIT grant, and where the two disagree about a portion of the
+  work, the other licence governs for that portion.
+
+Two things worth knowing before adopting it: MITNC-1.0 is not OSI-approved — it restricts a
+field of use by party, so GitHub reports the repository as "unknown" — and it binds Anthropic
+rather than the assistant's users; §2(c) leaves an independent licensee using tools of their
+own choosing unrestricted.
+
+Third-party components keep their own licences; see
+[Third-party licences](./docs/THIRD-PARTY-LICENSES.md).
 

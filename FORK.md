@@ -192,12 +192,19 @@ Two replacements cover the useful parts: `ci.yml` and `release.yml`.
 
 The upstream license is **MIT**, which requires preserving the copyright notice and permission notice. Accordingly:
 
-- `LICENSE` is **kept verbatim** (MIT, Copyright (c) 2025 Komari Moniter).
+- `LICENSE` is **kept verbatim** (MIT, Copyright (c) 2025 Komari Moniter). It is the licence
+  of everything inherited from upstream, and it stays that way.
 - `NOTICE` is **kept verbatim** (third-party attributions inherited from upstream).
 - The upstream project is credited prominently in `README.md` and `README_zh-cn.md`.
 - Files that were modified keep their original authorship history in git.
 
-Nekomari's own additions are released under the same MIT license.
+Nekomari's own additions additionally carry MIT + NO CLAUDE (MITNC-1.0), in
+[`LICENSE-MITNC-1.0`](./LICENSE-MITNC-1.0): the same permissive grant with Anthropic, PBC
+excluded. It is a supplement, not a replacement — a fork cannot add terms to code it did not
+author, so the upstream MIT grant in `LICENSE` stands unchanged for upstream code, and the
+supplement is the only place the exclusion lives. The cost of that choice is stated in the file
+itself: it is not OSI open source, GitHub reports the repository as "unknown", and it binds
+Anthropic rather than an assistant's users.
 
 ## Syncing with upstream
 

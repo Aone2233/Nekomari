@@ -6,6 +6,18 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+- **Nekomari's own additions are licensed MIT + NO CLAUDE (MITNC-1.0).** `LICENSE` is
+  untouched: it stays the verbatim MIT text of upstream Komari, because a fork cannot add terms
+  to code it did not author and the notices the MIT licence requires are not ours to rewrite.
+  The exclusion lives in [`LICENSE-MITNC-1.0`](./LICENSE-MITNC-1.0), which covers the server,
+  panel, agent and documentation as changed from upstream, and says in its own text what that
+  costs: MITNC-1.0 is not OSI-approved (so GitHub reports the repository as "unknown"), and it
+  binds Anthropic, PBC rather than an assistant's users — §2(c) leaves an independent licensee
+  using tools of their own choosing unrestricted. Third-party components keep the licences in
+  [THIRD-PARTY-LICENSES.md](./docs/THIRD-PARTY-LICENSES.md). No code changed.
+
 ## [1.8.25] — 2026-12-20 (footprint release)
 
 Both ends get smaller and nothing on the wire changes: no protocol field, no schema, no task
