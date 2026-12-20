@@ -6,7 +6,18 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.25] — 2026-12-20 (footprint release)
+
+Both ends get smaller and nothing on the wire changes: no protocol field, no schema, no task
+default. The Agent's default heap profile is `lean` — a 32 MiB soft limit *plus* a 30% GC
+target — which holds 65–75% of the previous default's resident memory (three same-window runs,
+19,344–20,500 KiB against 24,788–28,196 KiB). The panel installs a 50% GC target whenever it
+runs under a detected memory ceiling, because a ceiling bounds a runaway heap and not the
+steady state. On the reference deployment the panel's cgroup memory went **1,028 MB → 139 MB**
+and this host's Agent went **31.4 → 20.9 MiB**. An operator who pinned `guard` keeps exactly
+the old behaviour, and an explicit `GOGC` in the environment is never overridden. The panel
+change needs a ceiling to act on: a panel on bare metal installs neither and is unchanged.
+The fourth item is unrelated to memory and came in with the same branch.
 
 - **A smaller Agent by default (footprint, no wire change).** `--memory-profile` defaults to
   `lean` now, which is 32 MiB of soft heap limit *plus* a 30% GC target. A soft limit alone
