@@ -289,10 +289,11 @@ Two files, because part of this repository is not ours to relicense:
   and does not narrow the upstream MIT grant, and where the two disagree about a portion of the
   work, the other licence governs for that portion.
 
-Two things worth knowing before adopting it: MITNC-1.0 is not OSI-approved — it restricts a
-field of use by party, so GitHub reports the repository as "unknown" — and it binds Anthropic
-rather than the assistant's users; §2(c) leaves an independent licensee using tools of their
-own choosing unrestricted.
+Two things worth knowing before adopting it. MITNC-1.0 is not OSI-approved — it restricts a
+field of use by party — and GitHub's detector reads `LICENSE`, so the repository badge says
+**MIT** and the exclusion is only in the file above; the licence API was checked rather than
+assumed. And it binds Anthropic rather than the assistant's users: §2(c) leaves an independent
+licensee using tools of their own choosing unrestricted.
 
 Third-party components keep their own licences; see
 [Third-party licences](./docs/THIRD-PARTY-LICENSES.md).

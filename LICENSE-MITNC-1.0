@@ -16,8 +16,10 @@ Nekomari's own additions additionally carry the terms below — the MIT grant wi
 excluded. Two consequences worth stating here rather than discovering later:
 
   * MITNC-1.0 is not an OSI-approved open-source license: it restricts a field of use by
-    party. GitHub's license detection reports "unknown", because the identifier is a
-    LicenseRef rather than an SPDX-listed one.
+    party. GitHub's license detector reads LICENSE, so it reports this repository as MIT and
+    does not see this file — verified with the repository license API, not assumed. A reader
+    who stops at the badge will therefore miss the exclusion, which is why it is also stated
+    in README.md and FORK.md.
   * It binds Anthropic, PBC and systems acting for it. Section 2(c) is explicit that an
     independent licensee using this work with tools of their own choosing is not restricted.
     If the intent is "no assistant may read this repository", this license does not do that,

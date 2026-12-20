@@ -13,7 +13,8 @@ Nekomari's own.
   to code it did not author and the notices the MIT licence requires are not ours to rewrite.
   The exclusion lives in [`LICENSE-MITNC-1.0`](./LICENSE-MITNC-1.0), which covers the server,
   panel, agent and documentation as changed from upstream, and says in its own text what that
-  costs: MITNC-1.0 is not OSI-approved (so GitHub reports the repository as "unknown"), and it
+  costs: MITNC-1.0 is not OSI-approved, and GitHub's badge still says MIT because its detector
+  reads `LICENSE` and not the supplement (checked against the licence API, not assumed); and it
   binds Anthropic, PBC rather than an assistant's users — §2(c) leaves an independent licensee
   using tools of their own choosing unrestricted. Third-party components keep the licences in
   [THIRD-PARTY-LICENSES.md](./docs/THIRD-PARTY-LICENSES.md). No code changed.

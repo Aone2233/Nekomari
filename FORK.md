@@ -203,8 +203,8 @@ Nekomari's own additions additionally carry MIT + NO CLAUDE (MITNC-1.0), in
 excluded. It is a supplement, not a replacement — a fork cannot add terms to code it did not
 author, so the upstream MIT grant in `LICENSE` stands unchanged for upstream code, and the
 supplement is the only place the exclusion lives. The cost of that choice is stated in the file
-itself: it is not OSI open source, GitHub reports the repository as "unknown", and it binds
-Anthropic rather than an assistant's users.
+itself: it is not OSI open source, GitHub's badge says MIT because its detector reads
+`LICENSE` and not the supplement, and it binds Anthropic rather than an assistant's users.
 
 ## Syncing with upstream
 
