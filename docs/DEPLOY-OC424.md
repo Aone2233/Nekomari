@@ -3,6 +3,49 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.24 panel cutover and partial Agent rollout (2026-12-20, UTC)
+
+The panel went first. Fresh archive: `komari.db.pre-v1.8.24-20261220T064104Z.bak`,
+206,233,600 B, taken through the SQLite backup API with `PRAGMA quick_check` ok on a
+read-only connection, 20 registrations. Only the Compose `image:` line changed, pinned to
+`ghcr.io/aone2233/nekomari:v1.8.24@sha256:9290301615d2a01128469849301b361530ac87c7f66205658469a9d1982953d2`,
+with `docker-compose.yml.pre-v1.8.24` beside it. The container was healthy with **0
+restarts** and reports `v1.8.24 (hash: dba90e6)`.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, including 0 ERROR lines in the
+five-minute window. It printed one WARN: `data/backup` holds 643.7 MB across two upgrade
+archives, above the 512 MB advisory. Nothing was pruned during the cutover.
+
+**The Agent rollout reached 4 of 20 nodes, and that is the honest number.** `megabox`,
+`HK04`, `BERO` and `OC424` — this host, a custom unit reached with `BIN=` and
+`RESTART_CMD=` — report `v1.8.24`; each was verified by checksum, by running the new
+binary before replacing the old one, by the service state afterwards, and by the inode that
+`/proc/<pid>/exe` points at. The other 16 registrations have no reachable route from the
+panel host: `~/.ssh/config` there names only megabox/US08/BWG08, HK04/HYTRON04,
+riven-gen2, LCKD/lckd-kddi, GLOBE01/globe01, GLOBE02/globe02 and BERO/bero. Of those,
+`riven-gen2`, `LCKD` and `GLOBE02` do not answer, and `GLOBE01` is an empty machine —
+no units, no containers, empty `/home` and `/root` — rather than the `bocchi` host its
+comment describes. The remaining nodes (AONE, AX6600, MAC Server, R68S, Windows-WAN, ATT
+Austin, EXLE, GLBB, GreenCloud, HKHKT, KRKT, Lightlayer SJ1, Po0, RFC, SB01, TW Hinet) need
+a route this host does not have: four sit behind the `59.66.23.138` home NAT,
+`Windows-WAN` has no POSIX upgrade path, and the rest never had an alias here. None was
+touched, so none claims otherwise.
+
+**Two `deploy/upgrade-agent.sh` defects surfaced on the first node, not in CI.** Both are
+shell-portability failures that a bash-run test cannot see:
+
+- backup pruning used `local backups=()` and `shopt -s nullglob`, which dash and ash
+  reject at parse time, so the function never defined and **every node had been keeping
+  every old binary** — `HK04` still held `pre-v1.6.22`, `pre-v1821` and
+  `pre-v1.8.22`. Rewritten with positional parameters and an explicit `-f` test.
+- `set -euo pipefail` is a runtime error under dash and ash (`Illegal option -o
+  pipefail`), so on those shells the script exited before doing anything at all. It now
+  enables `pipefail` only where the shell has it.
+
+Both are covered now by `sh -n` and a real `sh --help` execution in
+`deploy/upgrade-agent.test.sh`. The suite ran under bash, where both constructs work,
+which is exactly why neither was noticed before a node ran them.
+
 ## Documentation site rebuild (2026-12-17, UTC)
 
 The published site had been serving the **2026-09-28** build: `nekomari-docs`

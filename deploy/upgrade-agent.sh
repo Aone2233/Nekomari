@@ -32,7 +32,13 @@
 #   NEKOMARI_INIT_DIR   OpenRC 的 init 脚本目录，默认 /etc/init.d
 #
 # 退出码：0 已升级或本来就在目标版本（旧脚本一直如此），1 失败。
-set -euo pipefail
+set -eu
+# POSIX sh has no `set -o pipefail`: dash and ash reject the option outright, and this
+# script is handed to `sh -s` on every node, where `sh` is dash on Debian and ash on
+# Alpine. Turning it on only where it exists keeps a pipeline's tail from masking a
+# failure on the shells that have it; everywhere else the pipelines below already carry
+# `|| true` or an explicit status check.
+if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 
 REPO="${REPO:-Aone2233/Nekomari}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-1}"
@@ -384,7 +390,6 @@ fi
 # .pre-<version>-<ts>。失败只警告，不影响这次升级已经成功这件事。
 prune_backups() { # <the backup this run just made>
   local keep path extra count=0
-  local backups=()
   keep="$KEEP_BACKUPS"
   case "$keep" in ''|*[!0-9]*) warn "KEEP_BACKUPS 不是数字，按 1 处理"; keep=1 ;; esac
   [ "$keep" -ge 1 ] || keep=1
@@ -397,10 +402,16 @@ prune_backups() { # <the backup this run just made>
   log "保留备份：$(basename "$path")"
   count=1
 
-  shopt -s nullglob
-  backups=( "$BIN".bak-* "$BIN".pre-v* )
-  shopt -u nullglob
-  [ "${#backups[@]}" -gt 0 ] || return 0
+  # POSIX sh has neither arrays nor nullglob, and `sh` is what the fleet hands this
+  # script to: on dash and ash `local backups=()` is a parse error, so this whole
+  # step never ran and every node kept its old binary for ever. Positional
+  # parameters and an explicit -f test do the same job here.
+  set --
+  for extra in "$BIN".bak-* "$BIN".pre-v*; do
+    [ -f "$extra" ] || continue
+    set -- "$@" "$extra"
+  done
+  [ "$#" -gt 0 ] || return 0
   # Everything else, newest first, up to the limit.
   while IFS= read -r extra; do
     [ -n "$extra" ] || continue
@@ -412,7 +423,7 @@ prune_backups() { # <the backup this run just made>
     fi
     rm -f "$extra" && log "删除旧备份：$(basename "$extra")"
   done <<PRUNE_EOF
-$(ls -1t "${backups[@]}" 2>/dev/null || true)
+$(ls -1t "$@" 2>/dev/null || true)
 PRUNE_EOF
 }
 prune_backups "$BACKUP_NAME" || warn "清理旧备份时出错，旧备份仍在磁盘上"
