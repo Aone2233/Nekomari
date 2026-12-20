@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // createFakeProcDir writes n numeric entries plus the non-numeric ones a real
@@ -59,9 +60,22 @@ func TestProcessCountMatchesReferenceOnRealProc(t *testing.T) {
 	old := flags.HostProc
 	flags.HostProc = ""
 	t.Cleanup(func() { flags.HostProc = old })
-	if got, want := ProcessCount(), countNumericProcEntriesReadDir("/proc"); got != want {
-		t.Fatalf("ProcessCount = %d, reference = %d", got, want)
+	// /proc is live. A process that starts or exits between the two scans makes
+	// them differ by one without either being wrong, which is what a CI runner
+	// did: 174 against 175 on the same host, minutes after the same test passed
+	// on another. A real disagreement between the syscall path and the walker
+	// does not heal, so a bounded retry separates the two without accepting a
+	// wrong count.
+	var samples []string
+	for attempt := 0; attempt < 20; attempt++ {
+		got, want := ProcessCount(), countNumericProcEntriesReadDir("/proc")
+		if got == want {
+			return
+		}
+		samples = append(samples, fmt.Sprintf("%d/%d", got, want))
+		time.Sleep(time.Millisecond)
 	}
+	t.Fatalf("ProcessCount never matched the reference walker in 20 attempts: %v", samples)
 }
 
 func BenchmarkProcessCount5000(b *testing.B) {
