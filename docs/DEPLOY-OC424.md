@@ -16,20 +16,37 @@ restarts** and reports `v1.8.24 (hash: dba90e6)`.
 five-minute window. It printed one WARN: `data/backup` holds 643.7 MB across two upgrade
 archives, above the 512 MB advisory. Nothing was pruned during the cutover.
 
-**The Agent rollout reached 4 of 20 nodes, and that is the honest number.** `megabox`,
-`HK04`, `BERO` and `OC424` — this host, a custom unit reached with `BIN=` and
-`RESTART_CMD=` — report `v1.8.24`; each was verified by checksum, by running the new
-binary before replacing the old one, by the service state afterwards, and by the inode that
-`/proc/<pid>/exe` points at. The other 16 registrations have no reachable route from the
-panel host: `~/.ssh/config` there names only megabox/US08/BWG08, HK04/HYTRON04,
-riven-gen2, LCKD/lckd-kddi, GLOBE01/globe01, GLOBE02/globe02 and BERO/bero. Of those,
-`riven-gen2`, `LCKD` and `GLOBE02` do not answer, and `GLOBE01` is an empty machine —
-no units, no containers, empty `/home` and `/root` — rather than the `bocchi` host its
-comment describes. The remaining nodes (AONE, AX6600, MAC Server, R68S, Windows-WAN, ATT
-Austin, EXLE, GLBB, GreenCloud, HKHKT, KRKT, Lightlayer SJ1, Po0, RFC, SB01, TW Hinet) need
-a route this host does not have: four sit behind the `59.66.23.138` home NAT,
-`Windows-WAN` has no POSIX upgrade path, and the rest never had an alias here. None was
-touched, so none claims otherwise.
+**The Agent rollout reached 16 of 20 nodes.** The panel host cannot reach most of the
+fleet — its `~/.ssh/config` names only megabox/US08/BWG08, HK04/HYTRON04, riven-gen2,
+LCKD/lckd-kddi, GLOBE01/globe01, GLOBE02/globe02 and BERO/bero — so the batch went through
+`MAC-WAN`, the usual jump host, which holds the aliases for everything else. Each of the
+sixteen was verified four ways: the published SHA-256, the new binary executed before the
+old one was replaced, the service state afterwards, and the inode `/proc/<pid>/exe`
+resolves to.
+
+| Route | Nodes | What that route needed |
+|---|---|---|
+| panel host, direct | megabox, HK04, BERO | plain `deploy/upgrade-agent.sh` |
+| panel host, custom unit | OC424 | `BIN=` and `RESTART_CMD=` (arm64, its own unit name) |
+| MAC-WAN, root over ssh | ATT Austin, EXLE, GLBB, GreenCloud-9950X, HKHKT, KRKT, Lightlayer SJ1, RFC, SB01, TW Hinet | nothing special: the script's systemd and OpenRC (Alpine) branches both apply |
+| MAC-WAN, its own sudo | MAC Server | password through `sudo -S`, script read from a file so stdin stayed free |
+| MAC-WAN, staged binary | Po0 | GitHub is unreachable from that node: fetched and verified on MAC-WAN, copied over, installed with `deploy/install-staged-agent.sh` |
+
+`RFC` was reached by IP (`177.0.130.183`) because it has no alias. The `krkt` alias does
+belong to the KRKT registration — it only looked wrong because that node reported a minute
+after its restart.
+
+**Four registrations remain on v1.8.22, all behind one lost path.** `AX6600` and `R68S`
+are OpenWrt boxes inside `192.168.100.0/24`, `AONE` is a Windows machine on the same LAN,
+and `Windows-WAN`'s key exists only on MAC-WAN; every one of them is reached *through*
+MAC-WAN, whose inbound port 52022 stopped answering at 07:26 UTC. The machine is fine —
+its own agent reported `v1.8.24` at 07:25:54 and both OpenWrt boxes kept reporting through
+the relay at 07:21 — so this is the home line or its NAT, not the upgrade. Nothing was left
+half-changed: the two OpenWrt boxes still run their original binary, and the Windows pair
+was never contacted. Their step is staged as well: `install-staged-agent.sh` speaks systemd
+only, so the procd equivalent is verify the staged hash, `cp -p` the running binary aside,
+install to `/usr/bin/komari-agent`, then `/etc/init.d/komari-agent restart` — that is what
+will run when the path returns.
 
 **Two `deploy/upgrade-agent.sh` defects surfaced on the first node, not in CI.** Both are
 shell-portability failures that a bash-run test cannot see:
