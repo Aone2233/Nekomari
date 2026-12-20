@@ -9,10 +9,12 @@ architectures, and the image publication green. Prerelease, ten assets with the 
 resolve to `sha256:aba1e09d…` while this release's own index is `sha256:92903016…` — that
 comparison is the check, not an assumption. The panel was cut over the same day; see
 [DEPLOY-OC424](./DEPLOY-OC424.md#v1824-panel-cutover-and-partial-agent-rollout-2026-12-20-utc).
-The Agent rollout reached 16 of 20 through the `MAC-WAN` jump host; the last four sit behind
-that host's inbound port, which stopped answering mid-rollout, and none of them was left
-half-changed. `DEPLOY-OC424` records the routes and the two `deploy/upgrade-agent.sh`
-shell-portability defects the rollout exposed, which the same pull request fixes.
+The Agent rollout reached **all 20** through the `MAC-WAN` jump host. The last four waited
+about two and a half hours for the CERNET IPv4 path to the home side to come back after an
+upstream blackhole; none of them was left half-changed while it was out. `DEPLOY-OC424`
+records the routes, the two Windows agents that run from a scheduled task rather than a
+service, and the two `deploy/upgrade-agent.sh` shell-portability defects the rollout
+exposed, which the same pull request fixes.
 
 **v1.8.23 rollout audit (2026-12-19, 03:12 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.23)
 from `d686d3ee`, all nine release jobs green and the image publication green in 2 m 13 s.
