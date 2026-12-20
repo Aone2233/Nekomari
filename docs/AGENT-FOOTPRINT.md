@@ -65,12 +65,42 @@ Read off the units and the agent's own flags:
 this fleet was set to 5 s. Raising it multiplies the traffic figure down almost
 linearly, and costs chart resolution.
 
+## The `lean` default (v1.8.25), and what the floor is
+
+v1.8.25 changes the default `--memory-profile` from `guard` to `lean`: a 32 MiB soft heap
+limit plus a 30% GC target. `guard` was a limit without a target, and the target is what
+sets a small process's steady state — with Go's default GOGC of 100 the collector keeps a
+dead heap the size of the live one, and the Agent's live heap is about 9 MiB.
+
+Measured on the reference host (Debian 13, 4 vCPU, 11 GiB), three Agents running the same
+live 5-second report loop against one panel at the same time for 300 s, 28 RSS samples each:
+
+| Setting | median RSS | peak RSS | CPU (from `/proc/<pid>/stat`) |
+|---|---:|---:|---:|
+| `GOGC=100`, 64 MiB ceiling (old default) | 24,788 KiB | 26,900 KiB | 0.24% of a core |
+| `GOGC=50` | 25,400 KiB | 25,464 KiB | 0.26% |
+| `lean` (`GOGC=30`, 32 MiB ceiling) | **18,368 KiB** | 20,456 KiB | 0.41% |
+
+26% less resident per node for about six seconds of CPU an hour. `GOGC=50` is in the table
+because it is the obvious middle setting and it bought nothing here — which is why `lean`
+takes the target to 30 rather than splitting the difference.
+
+What is left is the floor of the Go runtime plus the compression codec: a heap profile of a
+running Agent is 9.2 MiB of live heap, of which **4.0 MiB is `compress/flate`** (the
+permessage-deflate writer and reader for the report socket) and 1.1 MiB is held unlock-probe
+responses. Anything much below ~12 MiB would mean giving up WebSocket compression, which
+costs about 15% more bytes on the wire per report — a trade worth making on a 476 MB node with
+a slow link, and not worth making by default.
+
+So for planning: **~19 MiB resident now**, ~24 MiB on builds before v1.8.25, and the earlier
+15.8–24.3 MiB spread above still describes the fleet until it is upgraded.
+
 ## The smallest server it will run on
 
 | Resource | Measured need | Recommendation |
 |---|---|---|
 | CPU | < 0.2 % of one core | any 1 vCPU, any architecture (amd64/arm64) |
-| RAM | 16–25 MiB resident | **64 MiB floor**, 128 MiB comfortable — the OS needs the rest |
+| RAM | 16–25 MiB resident on builds before v1.8.25, ~19 MiB after | **64 MiB floor**, 128 MiB comfortable — the OS needs the rest |
 | Disk | 9.4 MB binary + 27–431 KB ledger + one rollback copy (~9 MB) | **~40 MB**, so 100 MB free is plenty² |
 | Network | 4–7 MB/day up, ~0.5 MB/day down | any link; no burst behaviour observed |
 | Privileges | none for TCP/HTTP tasks | see below for ICMP |

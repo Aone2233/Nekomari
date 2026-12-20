@@ -8,6 +8,26 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **A smaller Agent by default (footprint, no wire change).** `--memory-profile` defaults to
+  `lean` now, which is 32 MiB of soft heap limit *plus* a 30% GC target. A soft limit alone
+  does not bound steady state: with Go's default GOGC of 100 the collector keeps a dead heap
+  the size of the live one, and an Agent whose live heap is 9 MiB reserved 25 MiB. Measured
+  with three Agents on one host running the same live 5-second report loop for 300 s, 28 RSS
+  samples each: 24,788 KiB median (peak 26,900) at GOGC=100 with the old 64 MiB ceiling,
+  25,400 KiB at GOGC=50 — no gain — and **18,368 KiB (peak 20,456)** on `lean`, at a CPU cost
+  read from `/proc/<pid>/stat` of 0.24% to 0.41% of one core, about 6 seconds an hour. `guard`
+  keeps the old behaviour for anyone who pinned it, `small` and `off` are unchanged, and an
+  explicit `GOGC` in the environment is never overridden. No protocol, task or fleet change:
+  old panel versions interoperate exactly as before.
+- **The panel narrows its GC target when it runs under a ceiling.** The soft memory limit from
+  `KOMARI_MEMORY_LIMIT`/cgroup was installed at 90% of the ceiling and, on its own, only
+  bounded what a runaway heap could reach; at steady state the collector still kept a dead
+  half-heap, which is why the reference instance sat at 690 MiB reserved inside a 1 GiB
+  container. A detected ceiling now also installs `GOGC=50` (measured 152 MiB → 132 MiB
+  resident on the same data), and an explicit `GOGC` is left alone, exactly as `GOMEMLIMIT`
+  already was. A panel on bare metal with no ceiling installs neither and is unchanged. The
+  larger reason that instance was at 690 MiB was a plugin holding its history in JS objects;
+  see [docs/PERFORMANCE.md](./docs/PERFORMANCE.md).
 - **Windows nodes have an upgrade script.** `deploy/upgrade-agent.ps1` is the counterpart of
   the POSIX one, written against the shape those nodes actually have: the Agent runs from a
   scheduled task, not a service, and the binary *and its flags* are read from that task

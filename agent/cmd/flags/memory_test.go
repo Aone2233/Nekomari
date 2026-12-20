@@ -9,7 +9,8 @@ func TestMemoryCeilingBytes(t *testing.T) {
 		wantMiB  int64
 		wantRule string
 	}{
-		{"", 0, 64, "guard"},
+		{"", 0, 32, "lean"},
+		{"lean", 0, 32, "lean"},
 		{"guard", 0, 64, "guard"},
 		{"small", 0, 8, "small"},
 		{"off", 0, 0, "off"},
@@ -26,6 +27,17 @@ func TestMemoryCeilingBytes(t *testing.T) {
 		}
 		if rule != c.wantRule {
 			t.Fatalf("profile %q explicit %d: got rule %q, want %q", c.profile, c.explicit, rule, c.wantRule)
+		}
+	}
+}
+
+// TestMemoryGCPercent pins which profiles narrow the GC target: only lean does,
+// and an unset profile has to follow lean because that is the shipped default.
+func TestMemoryGCPercent(t *testing.T) {
+	cases := map[string]int{"": leanGCPercent, "lean": leanGCPercent, "guard": 0, "small": 0, "off": 0}
+	for profile, want := range cases {
+		if got := MemoryGCPercent(profile); got != want {
+			t.Fatalf("profile %q: got %d, want %d", profile, got, want)
 		}
 	}
 }

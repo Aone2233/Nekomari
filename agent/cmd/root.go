@@ -359,7 +359,7 @@ func init() {
 	RootCmd.PersistentFlags().BoolVar(&flags.MemoryReportRawUsed, "memory-exclude-bcf", false, "Use \"raminfo.Used = v.Total - v.Free - v.Buffers - v.Cached\" calculation for memory usage")
 	RootCmd.PersistentFlags().StringVar(&flags.CustomDNS, "custom-dns", "", "Custom DNS server to use (e.g. 8.8.8.8, 114.114.114.114). By default, the program uses the system DNS resolver.")
 	RootCmd.PersistentFlags().IntVar(&flags.DNSCacheTTL, "dns-cache-ttl", 0, "Cache probe DNS answers for this many seconds (0 disables; opt-in)")
-	RootCmd.PersistentFlags().StringVar(&flags.MemoryProfile, "memory-profile", "guard", "Go runtime soft heap limit profile: guard (default, 64 MiB cap that only bites on runaway growth), small (opt-in, 8 MiB, trades CPU for resident memory), off")
+	RootCmd.PersistentFlags().StringVar(&flags.MemoryProfile, "memory-profile", "lean", "Heap profile: lean (default, 32 MiB soft limit and a 30% GC target, about 9 MiB less resident for ~3 s/hour of CPU), guard (64 MiB cap, Go's default GC target), small (8 MiB, opt-in, trades CPU for resident memory), off")
 	RootCmd.PersistentFlags().IntVar(&flags.MemoryCeilingMiB, "memory-ceiling-mib", 0, "Explicit soft heap limit in MiB; overrides --memory-profile (0 uses the profile default)")
 	RootCmd.PersistentFlags().BoolVar(&flags.EnableGPU, "gpu", false, "Enable detailed GPU monitoring (usage, memory, multi-GPU support)")
 	RootCmd.PersistentFlags().BoolVar(&flags.ShowWarning, "show-warning", false, "Show security warning on Windows, run once as a subprocess")
