@@ -8,6 +8,16 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.24] — 2026-12-20 (Agent and panel release)
+
+Both ends change. The Agent stops tracking a newer release when it already knows its target,
+shares one sampler between concurrent starts, and reads only the record length when counting
+Linux processes. The panel drops a traffic interval instead of bridging a reboot, appends
+report points straight into the batch, labels inbound rates as downloads in the 24-hour
+preview, keeps image URLs correct under a sub-path deployment, renders translated help text
+through a DOM whitelist, and stages theme extraction before replacing an installed version.
+No wire format or schema change: v1.8.24 and v1.8.23 interoperate in both directions.
+
 - Traffic intervals now reject changes of boot ID and negative counters before
   subtraction. Report ingestion appends directly to the batch and the percentile
   parser rejects non-finite or underflowed inputs. Bucket alignment is unchanged.
