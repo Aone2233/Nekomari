@@ -247,7 +247,7 @@ func TestConfigureMemoryLimitSkipsTheRuntimeWhenDisabled(t *testing.T) {
 	}
 	t.Cleanup(func() { setMemoryLimit = previous })
 
-	decision := configureMemoryLimit("off", "", fakeCgroupFiles(nil))
+	decision := configureMemoryLimit("off", "", "", fakeCgroupFiles(nil))
 	if decision.HeapLimitBytes != 0 {
 		t.Fatalf("HeapLimitBytes = %d, want 0", decision.HeapLimitBytes)
 	}
@@ -267,7 +267,7 @@ func TestConfigureMemoryLimitInstallsNinetyPercent(t *testing.T) {
 	}
 	t.Cleanup(func() { setMemoryLimit = previous })
 
-	decision := configureMemoryLimit("512MiB", "", fakeCgroupFiles(nil))
+	decision := configureMemoryLimit("512MiB", "", "", fakeCgroupFiles(nil))
 	if len(installed) != 1 {
 		t.Fatalf("debug.SetMemoryLimit called %d times, want 1", len(installed))
 	}
@@ -303,6 +303,71 @@ func TestApplyMemoryLimitReadsTheEnvironment(t *testing.T) {
 	}
 	if len(installed) != 1 || installed[0] != want {
 		t.Fatalf("debug.SetMemoryLimit called with %v, want [%d]", installed, want)
+	}
+}
+
+// TestConfigureMemoryLimitInstallsTheGCPercentWithTheLimit pins the second half
+// of the memory policy: a detected ceiling also narrows the GC target, because a
+// ceiling alone lets the collector keep a dead half-heap resident at steady
+// state. Measured on the reference instance: 152 MiB -> 132 MiB resident.
+func TestConfigureMemoryLimitInstallsTheGCPercentWithTheLimit(t *testing.T) {
+	previousLimit := setMemoryLimit
+	setMemoryLimit = func(limit int64) int64 { return math.MaxInt64 }
+	t.Cleanup(func() { setMemoryLimit = previousLimit })
+
+	var percents []int
+	previousPercent := setGCPercent
+	setGCPercent = func(percent int) int {
+		percents = append(percents, percent)
+		return 100
+	}
+	t.Cleanup(func() { setGCPercent = previousPercent })
+
+	configureMemoryLimit("512MiB", "", "", fakeCgroupFiles(nil))
+	if len(percents) != 1 || percents[0] != memoryLimitGCPercent {
+		t.Fatalf("debug.SetGCPercent called with %v, want [%d]", percents, memoryLimitGCPercent)
+	}
+}
+
+// TestConfigureMemoryLimitRespectsAnExplicitGOGC: an operator who set GOGC made a
+// decision, and overriding it would silently discard it -- the same rule the
+// resolver already applies to GOMEMLIMIT.
+func TestConfigureMemoryLimitRespectsAnExplicitGOGC(t *testing.T) {
+	previousLimit := setMemoryLimit
+	setMemoryLimit = func(limit int64) int64 { return math.MaxInt64 }
+	t.Cleanup(func() { setMemoryLimit = previousLimit })
+
+	called := false
+	previousPercent := setGCPercent
+	setGCPercent = func(percent int) int {
+		called = true
+		return 100
+	}
+	t.Cleanup(func() { setGCPercent = previousPercent })
+
+	configureMemoryLimit("512MiB", "", "80", fakeCgroupFiles(nil))
+	if called {
+		t.Fatal("debug.SetGCPercent was called even though GOGC is set")
+	}
+}
+
+// TestConfigureMemoryLimitLeavesTheGCTargetWithoutACeiling: no ceiling means no
+// pressure to trade CPU for memory, so the bare-metal path must not change.
+func TestConfigureMemoryLimitLeavesTheGCTargetWithoutACeiling(t *testing.T) {
+	called := false
+	previousPercent := setGCPercent
+	setGCPercent = func(percent int) int {
+		called = true
+		return 100
+	}
+	t.Cleanup(func() { setGCPercent = previousPercent })
+
+	decision := configureMemoryLimit("", "", "", fakeCgroupFiles(map[string]string{cgroupV2MemoryMaxPath: "max"}))
+	if decision.HeapLimitBytes != 0 {
+		t.Fatalf("HeapLimitBytes = %d, want 0", decision.HeapLimitBytes)
+	}
+	if called {
+		t.Fatal("debug.SetGCPercent was called without a detected ceiling")
 	}
 }
 

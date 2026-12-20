@@ -142,6 +142,80 @@ invisible to `/api/public` until `docker compose restart nekomari`. The eliminat
 (not dbcache, not managedconfig, not the wrong database file) and the `zzProbe` trick
 that located it are in `deploy/set-theme-background-local.py`.
 
+## Where the panel's memory went (2026-12-20)
+
+The reference instance reached its 1 GiB cgroup limit: `memory.current` 1,028,251,648
+bytes, of which **692 MB was anonymous** (the kernel was already reclaiming — `pgscan`
+32,704 pages in the preceding window). The panel's own `panel.self.*` series recorded
+660–700 MiB resident and 240–450 MiB of `HeapAlloc` for 20 nodes, 2,214 series and
+1.5 M rollup rows, which is not a shape those numbers explain.
+
+The heap profile did. Fetched from the running instance through the admin endpoint
+(`/api/admin/pprof/heap`, administrator session, nothing installed):
+
+```
+96.52MB 39.5%  goja.(*baseObject)._put
+33.00MB 13.5%  goja.newBaseObjectObj
+16.00MB  6.6%  goja.(*Runtime).newBaseObject
+13.50MB  5.5%  goja.(*baseObject).init
+ 6.54MB  2.7%  goja.(*arrayObject).expand
+13.52MB  5.5%  metric.(*TDigest).clone
+ 5.88MB  2.4%  metricstore.StartReportBatcher
+```
+
+**~170 of the 244 MiB live heap was goja** — the JavaScript runtime the plugin host
+uses. One plugin, `cpu-steal-monitor` 0.2.3, parsed its `history.json` (19 MB: 90 days
+of two-minute samples for 16 nodes, 294,215 samples) into a live JS array of objects at
+load and kept it for the process lifetime. Measured by disabling it: **RSS 574 MiB →
+142 MiB, heap 226 MiB → 47 MiB**.
+
+That plugin keeps its history on disk per node per UTC day now (the same 19 MB, the same
+samples, the same `/history` and `/summary` payloads), and parses only the day files a
+request asks for. The migration is one-off and reversible: `history.json` is renamed
+`history.json.migrated-<ms>`, never deleted, and the previous `script.js` is kept as
+`script.js.pre-lean-<ts>`.
+
+| Measurement (same data, same panel build, 20 live agents) | before | after |
+|---|---:|---:|
+| Panel RSS, local reproduction | 548 MiB | 152 MiB |
+| Panel heap in use, local reproduction | 231 MiB | 47 MiB |
+| Panel RSS, production (`memory.current`) | 1,028 MB | 153 MB |
+| Panel `anon` in the cgroup | 692 MB | 145 MB |
+| Panel page cache (`file`) | 322 MB | 6 MB |
+| `/history` 1 h payload | 2,254 B | byte-identical |
+| `/history` 24 h payload | 51,690 B | byte-identical |
+| `/history` 30 d payload | 1,549,380 B | byte-identical |
+| `/summary` latency, 1 h / 24 h | 40 / 130 ms | 34 / 130 ms |
+| `/summary` latency, 30 d | not measured before the change | ~2,000 ms |
+
+The one cost is that last row: a 30-day summary over 16 nodes parses 480 day files, which
+takes about 2 s in the JS runtime instead of reading an in-memory array. Dropping the final
+sort of the concatenated window (each day file is already sorted, and days are appended in
+order) took it from 2.5 s to 2.0 s; a parsimony cache of parsed days was measured and
+removed, because a 30-day window needs 480 entries, so a cache small enough to be safe
+thrashed and bought nothing. It is an administrator page view, the theme's default windows
+are 1 h and 24 h, and 2 s once per page is what the 100 MiB was buying.
+
+One panel-side change rides with it in the image (`internal/server/memory_limit.go`): a
+detected ceiling now also installs `GOGC=50`, because a soft limit alone bounds how far a
+runaway heap can grow, not the steady state (152 MiB → 132 MiB on the same data, no
+measurable change in report latency). It is in the Unreleased section of
+[CHANGELOG](../CHANGELOG.md).
+
+**Production after both changes (2026-12-20, 20 nodes reporting):** `memory.current` went
+1,028,251,648 → **145,244,160** bytes (14.1% of the original), `anon` 692 MB → 120 MB. The
+last 49 MB of that came from `GOGC=50` alone, set as an environment variable in
+`/opt/nekomari/docker-compose.yml` — Go reads `GOGC` at startup, so the deployed v1.8.24
+image did not have to be rebuilt; the code change in `internal/server/memory_limit.go` exists
+so a v1.8.25 image does it by itself. CPU stayed at ~1% of one core over a 60 s cgroup
+`cpu.stat` delta, the container stayed healthy, and the 10-minute origin probe logged
+`origin=0.002s public_max=0.134s` afterwards.
+
+**How to catch this earlier next time.** A panel whose `panel.self.rss_bytes` grows while
+`panel.self.heap_alloc_bytes` grows with it, with goroutines flat, is holding objects, not
+leaking goroutines — and `goja` frames in the heap profile name the plugin. Attribute first:
+disabling one plugin at a time is a restart each and settles it in minutes.
+
 ## Housekeeping
 
 `data/backup` accumulates one 60–100 MB `upgrade-*.zip` per version change — 17 files and

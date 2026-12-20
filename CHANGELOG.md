@@ -6,8 +6,42 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.25] — 2026-12-20 (footprint release)
 
+Both ends get smaller and nothing on the wire changes: no protocol field, no schema, no task
+default. The Agent's default heap profile is `lean` — a 32 MiB soft limit *plus* a 30% GC
+target — which holds 65–75% of the previous default's resident memory (three same-window runs,
+19,344–20,500 KiB against 24,788–28,196 KiB). The panel installs a 50% GC target whenever it
+runs under a detected memory ceiling, because a ceiling bounds a runaway heap and not the
+steady state. On the reference deployment the panel's cgroup memory went **1,028 MB → 139 MB**
+and this host's Agent went **31.4 → 20.9 MiB**. An operator who pinned `guard` keeps exactly
+the old behaviour, and an explicit `GOGC` in the environment is never overridden. The panel
+change needs a ceiling to act on: a panel on bare metal installs neither and is unchanged.
+The fourth item is unrelated to memory and came in with the same branch.
+
+- **A smaller Agent by default (footprint, no wire change).** `--memory-profile` defaults to
+  `lean` now, which is 32 MiB of soft heap limit *plus* a 30% GC target. A soft limit alone
+  does not bound steady state: with Go's default GOGC of 100 the collector keeps a dead heap
+  the size of the live one, and an Agent whose live heap is 9 MiB reserved 25-28 MiB. Measured
+  with every arm running the same live 5-second report loop against one panel in the same
+  window — three independent runs, 240-360 s each: `lean` holds **70.4%, 72.7% and 74.1%** of
+  the old default's median RSS (19,344-20,500 KiB against 24,788-28,196 KiB). Absolute RSS
+  moves by 15% between runs on the same host, so the ratio is the number to quote.
+  `GOGC=50`, the obvious compromise, landed between 78% and 103% of the old default and
+  therefore misses the ≤80% target sometimes; that is why the target is 30 and not 50. The CPU
+  cost is under 0.2 percentage points of one core either way — single-digit seconds an hour.
+  `guard` keeps the old behaviour for anyone who pinned it, `small` and `off` are unchanged,
+  and an explicit `GOGC` in the environment is never overridden. No protocol, task or fleet
+  change: old panel versions interoperate exactly as before.
+- **The panel narrows its GC target when it runs under a ceiling.** The soft memory limit from
+  `KOMARI_MEMORY_LIMIT`/cgroup was installed at 90% of the ceiling and, on its own, only
+  bounded what a runaway heap could reach; at steady state the collector still kept a dead
+  half-heap, which is why the reference instance sat at 690 MiB reserved inside a 1 GiB
+  container. A detected ceiling now also installs `GOGC=50` (measured 152 MiB → 132 MiB
+  resident on the same data), and an explicit `GOGC` is left alone, exactly as `GOMEMLIMIT`
+  already was. A panel on bare metal with no ceiling installs neither and is unchanged. The
+  larger reason that instance was at 690 MiB was a plugin holding its history in JS objects;
+  see [docs/PERFORMANCE.md](./docs/PERFORMANCE.md).
 - **Windows nodes have an upgrade script.** `deploy/upgrade-agent.ps1` is the counterpart of
   the POSIX one, written against the shape those nodes actually have: the Agent runs from a
   scheduled task, not a service, and the binary *and its flags* are read from that task

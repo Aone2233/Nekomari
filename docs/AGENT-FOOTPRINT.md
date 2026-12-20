@@ -65,12 +65,76 @@ Read off the units and the agent's own flags:
 this fleet was set to 5 s. Raising it multiplies the traffic figure down almost
 linearly, and costs chart resolution.
 
+## The `lean` default (v1.8.25), and what the floor is
+
+v1.8.25 changes the default `--memory-profile` from `guard` to `lean`: a 32 MiB soft heap
+limit plus a 30% GC target. `guard` was a limit without a target, and the target is what
+sets a small process's steady state — with Go's default GOGC of 100 the collector keeps a
+dead heap the size of the live one, and the Agent's live heap is about 9 MiB.
+
+**Acceptance: the Agent must sit at 80% or less of the pre-v1.8.25 default.** It does, in
+every controlled run so far. Measured on the reference host (Debian 13, 4 vCPU, 11 GiB) with
+every arm running the same live 5-second report loop against one panel, in the same window
+and the same process mix, so the arms differ only in their heap settings:
+
+| Run | `guard`, `GOGC=100` (old default) | `lean` (`GOGC=30`) | ratio | `GOGC=50` | ratio |
+|---|---:|---:|---:|---:|---:|
+| 4 arms × 360 s, 33 samples | 28,196 KiB | 20,500 KiB | **72.7%** | 22,104 KiB | 78.4% |
+| 3 arms × 240 s | 27,460 KiB | 19,344 KiB | **70.4%** | 23,888 KiB | 86.9% |
+| 3 arms × 300 s, 28 samples | 24,788 KiB | 18,368 KiB | **74.1%** | 25,400 KiB | 102.5% |
+
+Two things this table is for. First, the ratio is the only number that survives the noise:
+absolute RSS moves by 15% between runs on the same host and configuration, so a single-run
+figure is a coincidence, not a measurement. Second, `GOGC=50` is the setting someone will
+reach for to spend less CPU, and it lands between 78% and 103% of the old default — i.e. it
+sometimes misses the 80% line. `lean` stays at 30 because it holds 70–74% across all three.
+
+The CPU column is the noisy one: /proc-tick deltas over 240–360 s came out 0.20% (guard),
+0.07% (GOGC=50) and 0.15% (`lean`) of a core, which is the ordering noise produces, not the
+collector. Treat the cost as "under a quarter of one percent either way, single-digit
+seconds per hour", which is the scale the earlier `small` work already established.
+
+### Where the floor is: 8.6 MB of it is the binary
+
+`smaps_rollup` for a running Agent on the reference host, after a forced settle:
+
+```
+Rss:            19472 kB
+Private_Clean:   8576 kB   <- the executable's own text and rodata pages
+Anonymous:      10888 kB   <- Go heap, runtime metadata, goroutine stacks
+```
+
+A connected Agent at `lean` and an Agent that never connects at all (endpoint pointing at a
+closed port, so no report, no probe, no WebSocket) both sit at **~20 MiB** on that host. So
+"40% of the pre-v1.8.25 baseline" — about 9.9 MiB — is below what the *binary alone* maps, with
+the heap at zero. It is not a tuning target; it would need a different program: fewer
+dependencies, or a language whose runtime is not 10 MB before it does anything.
+
+What is reachable, and what v1.8.25 ships, is the 65–75% band in the table above. The two
+paths further down cost something real:
+
+- **No WebSocket compression** removes the flate writer and reader (4.0 of 9.2 MiB of live
+  heap). Measured, it does not help: 19,064 KiB median without compression against 17,928 KiB
+  with it, because the pooled writer is shared and the reader is transient, while the
+  uncompressed frames cost bigger buffers on both ends.
+- **`GOGC=off` with a `GOMEMLIMIT` ceiling** measured 44–46 MiB, i.e. worse than doing
+  nothing: the heap grows to the limit and Go returns the pages lazily.
+- **Huffman-only deflate** (`flate.HuffmanOnly`) is not a cheaper compression either: 61% of
+  the payload against 13% at BestSpeed on the same report, because JSON's repetition is what
+  LZ finds and Huffman cannot.
+
+
+
+So for planning: **~19 MiB resident now** (70–74% of the pre-v1.8.25 default in the table
+above), ~24 MiB on builds before v1.8.25, and the earlier
+15.8–24.3 MiB spread above still describes the fleet until it is upgraded.
+
 ## The smallest server it will run on
 
 | Resource | Measured need | Recommendation |
 |---|---|---|
 | CPU | < 0.2 % of one core | any 1 vCPU, any architecture (amd64/arm64) |
-| RAM | 16–25 MiB resident | **64 MiB floor**, 128 MiB comfortable — the OS needs the rest |
+| RAM | 16–25 MiB resident on builds before v1.8.25, ~19 MiB after | **64 MiB floor**, 128 MiB comfortable — the OS needs the rest |
 | Disk | 9.4 MB binary + 27–431 KB ledger + one rollback copy (~9 MB) | **~40 MB**, so 100 MB free is plenty² |
 | Network | 4–7 MB/day up, ~0.5 MB/day down | any link; no burst behaviour observed |
 | Privileges | none for TCP/HTTP tasks | see below for ICMP |

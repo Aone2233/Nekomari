@@ -132,6 +132,48 @@ needs an operator's signed-in check** that the roles menu and `/admin/users`
 render correctly under the third-party `emerald-insights` theme — the backend and
 the panel's own admin shell are verified, the theme's menu is not.
 
+**Footprint cuts of 2026-12-20 (panel and Agent), and what is still open:**
+
+- **The panel's 690 MiB was goja, not the panel.** `cpu-steal-monitor` held 90 days of
+  samples in JS objects: 170 of the 244 MiB live heap. Its storage is now per-node per-day
+  files and the reference panel went from 1,028 MB of cgroup memory to 153 MB. The patched
+  `script.js` is a **local change to an installed plugin, not a repository change** — it is
+  on OC424 as `/opt/nekomari/data/plugin/cpu-steal-monitor/script.js` with the previous file
+  beside it as `script.js.pre-lean-20261220T123245Z` and the original history kept as
+  `history.json.migrated-<ms>`. **Open:** offer it upstream to the plugin's author (0.2.3
+  is the installed version) or carry it as a documented local patch; a plugin update will
+  overwrite it and needs re-applying. Numbers and the rollback pair are in
+  [PERFORMANCE.md](./PERFORMANCE.md).
+- **`/api/plugin/cpu-steal-monitor/v1/summary` over 30 days takes ~2 s** for 16 nodes
+  (480 day files parsed in the JS runtime) against ~130 ms for 24 hours. Acceptable for an
+  administrator page view and not for a polled endpoint; if the theme ever polls a 30-day
+  window, the fix is a per-day precomputed aggregate, not a bigger cache (a cache large
+  enough for the window was measured and removed).
+- **Agent `lean` profile (v1.8.25) is merged but unshipped.** The default is now a 32 MiB
+  ceiling plus a 30% GC target, which holds **70–74% of the pre-v1.8.25 default's median RSS**
+  across three independent same-window runs — inside the ≤80% acceptance — for under 0.2
+  percentage points of a CPU core. **Open:** publish v1.8.25 and move the fleet; the nodes still report v1.8.24
+  and their measured 15.8–24.3 MiB, so the fleet table in
+  [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) describes the old build until then. This host
+  (`nekomari-agent.service`) was upgraded from a local build on 2026-12-20; the other
+  nineteen need the normal `deploy/fleet/upgrade-agent.sh <fk> v1.8.25` path once the
+  release assets exist.
+- **The panel image on OC424 is still v1.8.24**, and it does not have the `GOGC=50`
+  default in code — the running container gets it from `GOGC: "50"` in
+  `/opt/nekomari/docker-compose.yml` instead (backed up as
+  `docker-compose.yml.bak-pre-gogc-<ts>`). That took the panel 194 MB → **145 MB**, i.e. 14.1%
+  of the original 1,028 MB. **Open:** ship a v1.8.25 image so the setting stops being an
+  environment variable nobody reads, and so a fresh deployment gets it by default.
+- **The fleet is still on v1.8.24**, so its 20 Agents still sit at 16–24 MiB each and the
+  probe total is ~545 MB against ~1,428 MB originally (38%). Moving them to `lean` would put
+  the total near 435 MB (~30%). That needs either a published v1.8.25 (the fleet script
+  downloads release assets and verifies `SHA256SUMS.txt`) or a staged install per node.
+  Probed from OC424 on 2026-12-20, its nine ssh aliases reach **three** distinct hosts —
+  `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
+  and `GLOBE01` is a separate Alpine/openrc box; `riven-gen2` times out and `LCKD` refuses the
+  port. The other nodes are not in that config at all, so a sweep there is worth ~18 MB, not the
+  fleet. Do not repeat the arithmetic error this entry originally carried (it said eleven).
+
 **Agent probe lean (2026-12-11):** the six changes from this audit were merged
 into `main` (`a62a18a1`) as unreleased work on top of the v1.8.20 tag.
 **v1.8.21 released them and the fleet now reports that version** — see the
