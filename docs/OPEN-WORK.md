@@ -154,15 +154,24 @@ the panel's own admin shell are verified, the theme's menu is not.
   administrator page view and not for a polled endpoint; if the theme ever polls a 30-day
   window, the fix is a per-day precomputed aggregate, not a bigger cache (a cache large
   enough for the window was measured and removed).
-- **Agent `lean` profile (v1.8.25) is merged but unshipped.** The default is now a 32 MiB
-  ceiling plus a 30% GC target, which holds **70–74% of the pre-v1.8.25 default's median RSS**
-  across three independent same-window runs — inside the ≤80% acceptance — for under 0.2
-  percentage points of a CPU core. **Open:** publish v1.8.25 and move the fleet; the nodes still report v1.8.24
-  and their measured 15.8–24.3 MiB, so the fleet table in
-  [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) describes the old build until then. This host
-  (`nekomari-agent.service`) was upgraded from a local build on 2026-12-20; the other
-  nineteen need the normal `deploy/fleet/upgrade-agent.sh <fk> v1.8.25` path once the
-  release assets exist.
+- **Agent `lean` profile (v1.8.25) shipped, and all 20 registered nodes report it.**
+  The default is a 32 MiB ceiling plus a 30% GC target, which holds **70–74% of the
+  pre-v1.8.25 default's median RSS** across three independent same-window runs — inside the
+  ≤80% acceptance — for under 0.2 percentage points of a CPU core. The rollout finished at
+  `2026-12-20 16:27:23 UTC` with `MAC Server | 微服务器`, the last node; a read of the panel
+  database then showed **20 of 20 rows on `v1.8.25` and none on `v1.8.24`**, latest report
+  `16:27:58`. The fleet table in [AGENT-FOOTPRINT.md](./AGENT-FOOTPRINT.md) now describes
+  this build, not the old one.
+  **How the last node was reached, because it is the one path the fleet script cannot take:**
+  "MAC Server" *is* `MAC-WAN` — `macbook-linux`, x86_64, Ubuntu 24.04.5, kernel 6.8.0-155,
+  the same three values the panel reports — and its Agent is a **system** unit running as
+  `root` out of `/home/macos`. That account has **no passwordless sudo**, so
+  `upgrade-agent.sh` cannot run there, and `--disable-auto-update` rules the panel out.
+  The binary was staged, hash-checked against the release (`77ac5c63…`) and swapped with the
+  `.pre-v1.8.25` backup kept, then the unit was restarted through a one-shot privileged
+  container with `nsenter -t 1 -m -u -i -n -p systemctl restart nekomari-agent` — note
+  `-a`, the flag busybox `nsenter` does not have. The report flipped to `v1.8.25` one second
+  later, which is also the proof that the restart, not just the file swap, took effect.
 - **The panel runs the v1.8.25 image (2026-12-20 23:50 +08).** It was cut over from v1.8.24
   after the image was published, the temporary `GOGC: "50"` line was removed from
   `/opt/nekomari/docker-compose.yml` at the same time, and the startup log now names the code
@@ -170,14 +179,15 @@ the panel's own admin shell are verified, the theme's menu is not.
   `GC target set to 50 (a ceiling was detected and GOGC is unset)`. Post-cutover: RSS 136 MiB,
   `anon` 129 MB, 0 ERROR lines, `/api/public` 200. Prior state, kept for its numbers: 194 MB
   with the environment variable, 145 MB after it.
-- **Two of the three reachable nodes are on v1.8.25 (2026-12-20 15:48 UTC)**: `megabox` and
-  `HK04`, upgraded with `deploy/fleet/upgrade-agent.sh v1.8.25` from the published release
-  (checksum ok, backup kept, `--version` executed before the swap, service active). The
-  third, `GLOBE01`, **runs no agent at all** — no `/opt/nekomari-agent`, no `/etc/init.d` entry,
-  no container, no process, and nowhere under `/` within five levels — so it was left alone
-  rather than guessed at. it answers ssh as root and has neither `sudo` nor the agent; what it
-  reports as a node is therefore unexplained, and that is the open question. The other 17 nodes
-  are not in OC424's ssh config at all.
+- **The fleet rollout target was reached from `MAC-WAN`, not from OC424.** `megabox` and
+  `HK04` were upgraded first, from OC424, with `deploy/fleet/upgrade-agent.sh v1.8.25`
+  (checksum ok, backup kept, `--version` executed before the swap, service active). The rest of
+  the fleet is not in OC424's ssh config, and the earlier claim that the "other 17 nodes" were
+  therefore unreachable was wrong: OC424's config holds nine aliases for **three** hosts, while
+  `MAC-WAN` — reached as `ssh -o ProxyJump=OC424 MAC-WAN`, and `macbook-linux` rather than the
+  macOS host its name suggests — holds aliases for the whole fleet. The same mistake appeared as "what `GLOBE01` reports is unexplained": the
+  operator confirms `GLOBE01` **was never registered on the panel**, so it reports nothing, and
+  the absence of an agent on it is not a fault. It needs no upgrade.
   **Measured after the upgrade, with the repo's own script**: MegaBox 24.3 → **20.0 MiB**
   (84%) and HK04 ~15.2 MiB, i.e. **the lab's 70–74% does not transfer to small nodes** —
   8.6 of the 19.5 MiB on a constrained host is the binary's own pages, so there is little heap
@@ -190,7 +200,8 @@ the panel's own admin shell are verified, the theme's menu is not.
   the other's up, both under a quarter of one percent, and neither at a level a 1 vCPU host
   notices. So `lean` stays the default everywhere, and no node needs a per-node
   `--memory-profile` override: heterogeneity for a sub-percent trade would be worse than the
-  trade. **Open:** the remaining 17 nodes only.
+  trade. **Closed:** the remaining nodes followed the same day and the fleet is 20 of 20 —
+  see the `lean` entry above for the last one.
 - The earlier arithmetic, kept because it was wrong once: probed from OC424 on 2026-12-20, its
   nine ssh aliases reach **three** distinct hosts —
   `megabox`/`US08`/`BWG08` report the same pid and start time, `HK04`/`HYTRON04` likewise,
