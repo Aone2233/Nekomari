@@ -43,6 +43,20 @@ func TestAPIKeyScopesNeverProvideAnAdministratorEscape(t *testing.T) {
 			t.Errorf("all scopes allowed unreviewed route %s", route)
 		}
 	}
+	// /metrics is reachable with a key, because that is how Prometheus presents
+	// one. It was not, at first: the route gate listed only the JSON reads, so a
+	// key with diagnostics:read got 403 while the endpoint's own check would have
+	// accepted it. The smoke test found it; this pins it.
+	diagnostics := NewScopedAPIKeyPrincipal("key-id", []string{ScopeDiagnostics})
+	if !APIKeyHTTPAllowed(diagnostics, "GET", "/metrics") {
+		t.Error("a key with diagnostics:read cannot scrape /metrics")
+	}
+	if APIKeyHTTPAllowed(diagnostics, "POST", "/metrics") {
+		t.Error("POST /metrics must stay closed for keys")
+	}
+	if APIKeyHTTPAllowed(NewScopedAPIKeyPrincipal("key-id", []string{ScopeNodesRead}), "GET", "/metrics") {
+		t.Error("nodes:read alone must not scrape /metrics")
+	}
 	// The CSV record exports are the same data and visibility as their JSON
 	// siblings, which keys may already read.
 	for _, route := range []string{"/api/records/load.csv", "/api/records/ping.csv"} {

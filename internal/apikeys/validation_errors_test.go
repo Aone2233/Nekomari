@@ -32,7 +32,7 @@ func TestKeyValidationErrorIdentitiesPreserveDiagnostics(t *testing.T) {
 		{"key", []string{rpc.ScopeNodesRead}, 0, ErrExpiryInvalid, "expires_days must be between 1 and 365"},
 		{"key", []string{rpc.ScopeNodesRead}, 366, ErrExpiryInvalid, ErrExpiryInvalid.Error()},
 	} {
-		key, token, err := Create(context.Background(), nil, item.name, item.scopes, item.days, "owned")
+		key, token, err := Create(context.Background(), nil, item.name, item.scopes, nil, item.days, "owned")
 		if !errors.Is(err, item.cause) || err.Error() != item.text || key.ID != "" || token != "" {
 			t.Fatalf("validation contract changed: key=%q token returned=%t err=%v", key.ID, token != "", err)
 		}
@@ -52,14 +52,14 @@ func TestKeyLimitErrorIdentityAndExplicitRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	key, token, err := Create(t.Context(), db, "over limit", []string{rpc.ScopeNodesRead}, 1, "owned")
+	key, token, err := Create(t.Context(), db, "over limit", []string{rpc.ScopeNodesRead}, nil, 1, "owned")
 	if !errors.Is(err, ErrActiveLimit) || err.Error() != "at most 100 active API keys are supported; revoke a key first" || key.ID != "" || token != "" {
 		t.Fatal("limit refusal lost identity, diagnostic or empty result")
 	}
 	if err := Revoke(t.Context(), db, "0"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Create(t.Context(), db, "explicit retry", []string{rpc.ScopeNodesRead}, 1, "owned"); err != nil {
+	if _, _, err := Create(t.Context(), db, "explicit retry", []string{rpc.ScopeNodesRead}, nil, 1, "owned"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -85,7 +85,7 @@ func TestLocalizedAPIKeyValidationAndSessionErrors(t *testing.T) {
 func TestLocalizedAPIKeyStorageFailuresKeepExistingCodesAndTokens(t *testing.T) {
 	db := dbcore.GetDBInstance()
 	issuer := uuid.NewString()
-	key, token, err := apikeys.Create(t.Context(), db, "owned", []string{rpc.ScopeNodesRead}, 1, issuer)
+	key, token, err := apikeys.Create(t.Context(), db, "owned", []string{rpc.ScopeNodesRead}, nil, 1, issuer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestLocalizedAPIKeyStorageFailuresKeepExistingCodesAndTokens(t *testing.T) 
 		if value != nil || err == nil || err.Code != item.code || err.LocalizationKey() != item.key || strings.Contains(err.Message, token) {
 			t.Fatalf("storage refusal changed: result present=%t err=%+v", value != nil, err)
 		}
-		if _, err := apikeys.Authenticate(t.Context(), db, "Bearer "+token); err != nil {
+		if _, err := apikeys.Authenticate(t.Context(), db, apikeys.AuthRequest{Authorization: "Bearer " + token}); err != nil {
 			t.Fatal("failed mutation invalidated the original credential")
 		}
 	}
@@ -123,7 +123,7 @@ func TestLocalizedAPIKeyActiveLimitRefusesWithoutIssuingToken(t *testing.T) {
 	})
 	t.Cleanup(func() { db.Delete(&models.APIKey{}, "issued_by = ?", issuer) })
 	for index := 0; index < apikeys.MaxActiveKeys; index++ {
-		if _, _, err := apikeys.Create(t.Context(), db, "owned limit", []string{rpc.ScopeNodesRead}, 1, issuer); err != nil {
+		if _, _, err := apikeys.Create(t.Context(), db, "owned limit", []string{rpc.ScopeNodesRead}, nil, 1, issuer); err != nil {
 			t.Fatal(err)
 		}
 	}

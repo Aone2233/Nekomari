@@ -29,6 +29,36 @@ Nekomari's own.
   integration one that imports two rollup buckets for one series and proves the newer one
   wins and that a node whose last sample is twenty minutes old is absent rather than stale.
 
+- **API keys can be pinned to source addresses.** A scoped key says what a credential
+  may do; nothing said where it may be used, which is the half of the threat model that
+  matters once a 46-character token is pasted into a CI variable. `allowed_cidrs` takes
+  IPv4/IPv6 addresses or CIDR prefixes, normalized once in the store — a bare address
+  becomes `/32` or `/128`, a prefix is masked, duplicates collapse, at most 32 entries.
+  Empty means any address, which is what every existing key means, so nothing locks out on
+  upgrade. A request from outside the list is refused even with a correct token, and so is
+  one whose address cannot be determined. The WebSocket origin probe sets
+  `SkipNetworkCheck` deliberately: it answers "does this header name a live key", it sees
+  the proxy's address behind a tunnel, and enforcing there would lock a browser out of its
+  own upgrade; the request path enforces, using `c.ClientIP()` — the same value the audit
+  log records, so the allowlist and the log agree. `last_used_at` is written at most once
+  per five minutes per key (a scraping key must not turn every request into an UPDATE) and
+  a failed write never denies a valid credential. The card gained an allowlist field and
+  shows the list and the last use per key.
+  **This also fixed a defect in the `/metrics` export above:** `rpc.APIKeyHTTPAllowed`
+  lists the GET routes a key may reach, and `/metrics` was not among them, so a key with
+  `diagnostics:read` was answered 403 by the middleware while the endpoint's own check
+  would have accepted it. Found by scraping a real key against a running panel — the
+  earlier verification used a session cookie and would not have caught it. The route gate
+  now requires `diagnostics:read` for `GET /metrics` and keeps `POST` closed, with a test
+  pinning all three cases.
+  Verified: 7 new tests in `internal/apikeys` (normalization, refusal including an unknown
+  address, `SkipNetworkCheck`, last-use recorded, and throttling proven by an unchanged
+  timestamp inside the window), 42 in `pkg/rpc` including the new route case. Against a
+  running panel with a key inserted directly: allowlist `1.2.3.4/32` scraped from
+  127.0.0.1 → 401; the same key with `127.0.0.1/32` → 200 with the real exposition body;
+  `last_used_at` written on the first accepted request. `npm test` 225/225 after six new
+  keys in all five locales; `tsc --noEmit`, `npm run lint` and `audit:compiler` clean.
+
 - **Certificates are an inventory now, not a curve.** `http.tls_expiry_days` has been
   reported since Probe Truth, but nothing read it across the fleet: a node's chart showed
   one task's line falling, never "which of my certificates enter a week this month". The

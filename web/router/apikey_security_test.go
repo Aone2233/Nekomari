@@ -106,7 +106,7 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 	}
 	newKey := func(scopes ...string) (models.APIKey, string) {
 		t.Helper()
-		key, token, err := apikeys.Create(context.Background(), db, "test script", scopes, 1, user.UUID)
+		key, token, err := apikeys.Create(context.Background(), db, "test script", scopes, nil, 1, user.UUID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -561,10 +561,10 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 			t.Fatal("session rotation with TOTP was refused")
 		}
 		replacement := data["data"].(map[string]any)["token"].(string)
-		if _, err := apikeys.Authenticate(context.Background(), db, "Bearer "+managedToken); err == nil {
+		if _, err := apikeys.Authenticate(context.Background(), db, apikeys.AuthRequest{Authorization: "Bearer " + managedToken}); err == nil {
 			t.Fatal("old managed token survived rotation")
 		}
-		if _, err := apikeys.Authenticate(context.Background(), db, "Bearer "+replacement); err != nil {
+		if _, err := apikeys.Authenticate(context.Background(), db, apikeys.AuthRequest{Authorization: "Bearer " + replacement}); err != nil {
 			t.Fatal("rotated managed token does not authenticate")
 		}
 		if err := accounts.Disable2Fa(user.UUID); err != nil {
@@ -573,7 +573,7 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 		if status, _, _ := request("POST", "/api/admin/api-keys/"+id+"/revoke", "", map[string]any{}, true); status != 200 {
 			t.Fatal("session revocation failed")
 		}
-		if _, err := apikeys.Authenticate(context.Background(), db, "Bearer "+replacement); err == nil {
+		if _, err := apikeys.Authenticate(context.Background(), db, apikeys.AuthRequest{Authorization: "Bearer " + replacement}); err == nil {
 			t.Fatal("revoked managed token authenticates")
 		}
 		if status, _, _ := request("POST", "/api/admin/settings/", "", map[string]any{"api_key": "retired-config-key"}, true); status != http.StatusBadRequest {

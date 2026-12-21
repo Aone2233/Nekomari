@@ -153,7 +153,7 @@ func TestRotateClientTokenRESTAndWebSocket(t *testing.T) {
 	if err := dbcore.GetDBInstance().Create(&models.Client{UUID: id, Token: "fixture-transport-original"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, key, err := apikeys.Create(t.Context(), dbcore.GetDBInstance(), "rotation refusal", rpc.APIKeyScopes(), 1, account.UUID)
+	_, key, err := apikeys.Create(t.Context(), dbcore.GetDBInstance(), "rotation refusal", rpc.APIKeyScopes(), nil, 1, account.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}

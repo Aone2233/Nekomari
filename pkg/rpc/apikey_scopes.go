@@ -101,6 +101,13 @@ func APIKeyHTTPAllowed(p *Principal, verb, route string) bool {
 	if verb != "GET" {
 		return false
 	}
+	// /metrics takes a Bearer key because that is how a scraper authenticates.
+	// It is not in the method map because it binds no RPC method; the route gate
+	// and the handler both check the same scope, so a key that was never granted
+	// diagnostics cannot read the fleet through it.
+	if route == "/metrics" {
+		return p.HasScope(ScopeDiagnostics)
+	}
 	switch route {
 	case "/ping", "/api/me", "/api/nodes", "/api/public", "/api/version", "/api/recent/:uuid",
 		"/api/records/load", "/api/records/ping", "/api/records/load.csv", "/api/records/ping.csv",

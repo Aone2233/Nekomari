@@ -50,12 +50,12 @@ func TestConcurrentSQLiteCreationCannotExceedActiveLimit(t *testing.T) {
 	for index := 0; index < 12; index++ {
 		workers.Go(func() {
 			<-start
-			row, token, err := Create(ctx, connections[index%len(connections)], "concurrent", []string{rpc.ScopeNodesRead}, 1, "test")
+			row, token, err := Create(ctx, connections[index%len(connections)], "concurrent", []string{rpc.ScopeNodesRead}, nil, 1, "test")
 			if err != nil && (row.ID != "" || token != "") {
 				t.Error("failed concurrent create returned credential material")
 			}
 			if err == nil {
-				if _, err := Authenticate(ctx, db, "Bearer "+token); err != nil {
+				if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + token}); err != nil {
 					t.Error("successful create did not commit its credential")
 				}
 			}

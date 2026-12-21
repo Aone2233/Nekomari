@@ -14,6 +14,8 @@ type APIKey = {
   created_at: string;
   expires_at: string;
   revoked_at: string | null;
+  allowed_cidrs: string[] | null;
+  last_used_at: string | null;
 };
 
 type KeyList = { keys: APIKey[]; scopes: string[] };
@@ -40,6 +42,7 @@ export default function APIKeysCard() {
   const [error, setError] = useState("");
   const [name, setName] = useState("");
   const [days, setDays] = useState("90");
+  const [cidrs, setCidrs] = useState("");
   const [selected, setSelected] = useState<string[]>(["nodes:read"]);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,7 +85,15 @@ export default function APIKeysCard() {
     try {
       const suffix = kind === "create" ? "" : `/${key!.id}/${kind}`;
       const result = await keyRequest<KeyIssued | null>(suffix, {
-        ...(kind === "create" ? { name: name.trim(), scopes: selected, expires_days: Number(days) } : {}),
+        ...(kind === "create" ? {
+          name: name.trim(),
+          scopes: selected,
+          // Comma or whitespace separated; the server normalizes each entry, so a
+          // bare address becomes /32 and a prefix is masked. Validation lives
+          // there, not here — two implementations would disagree eventually.
+          allowed_cidrs: cidrs.split(/[\s,]+/).filter(Boolean),
+          expires_days: Number(days),
+        } : {}),
         ...(needsCode ? { "2fa_code": code.trim() } : {}),
       });
       if (kind !== "revoke" && result) setIssued(result);
@@ -127,6 +138,12 @@ export default function APIKeysCard() {
                 value={days} onChange={(event) => setDays(event.target.value)} disabled={busy} />
             </label>
           </div>
+          <label htmlFor="api-key-cidrs" className="flex flex-col gap-1">
+            <Text size="2">{t("api_keys.allowed_cidrs")}</Text>
+            <TextField.Root id="api-key-cidrs" value={cidrs} placeholder={t("api_keys.allowed_cidrs_placeholder")}
+              onChange={(event) => setCidrs(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} />
+            <Text size="1" color="gray">{t("api_keys.allowed_cidrs_hint")}</Text>
+          </label>
           <fieldset disabled={busy} className="border rounded-md p-3 flex flex-col gap-2">
             <legend>{t("api_keys.scopes")}</legend>
             {scopes.map((scope) => (
@@ -156,6 +173,16 @@ export default function APIKeysCard() {
               <Text weight="bold" className="break-all">{key.name}</Text>
               <Text size="1" color="gray" className="break-all">{key.id}</Text>
               <Text size="2" className="break-words">{key.scopes.join(", ")}</Text>
+              <Text size="2">
+                {t("api_keys.allowed_cidrs")}: {key.allowed_cidrs && key.allowed_cidrs.length > 0
+                  ? key.allowed_cidrs.join(", ")
+                  : t("api_keys.allowed_cidrs_any")}
+              </Text>
+              <Text size="2">
+                {t("api_keys.last_used")}: {key.last_used_at
+                  ? formatTime(key.last_used_at, i18n.language.replace("_", "-"))
+                  : t("api_keys.never_used")}
+              </Text>
               <Text size="2">{t("api_keys.expires")}: {formatTime(key.expires_at, i18n.language.replace("_", "-"))}</Text>
               <Text size="2">{t(revoked ? "api_keys.revoked" : expired ? "api_keys.expired" : "api_keys.active")}</Text>
               {!revoked && <Flex gap="2" wrap="wrap">

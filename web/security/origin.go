@@ -52,7 +52,14 @@ func OriginInAllowlist(origin, rawAllowlist string) bool {
 }
 
 func IsAPIKeyRequest(r *http.Request) bool {
-	_, err := apikeys.Authenticate(r.Context(), config.Database(), r.Header.Get("Authorization"))
+	// This probe answers "does this header name a live key", not "may this
+	// request proceed": it sees the proxy's address behind a tunnel, so enforcing
+	// an address allowlist here would reject a browser the real request path
+	// would accept. The request path (api.IdentifyPrincipal) enforces it.
+	_, err := apikeys.Authenticate(r.Context(), config.Database(), apikeys.AuthRequest{
+		Authorization:    r.Header.Get("Authorization"),
+		SkipNetworkCheck: true,
+	})
 	return err == nil
 }
 

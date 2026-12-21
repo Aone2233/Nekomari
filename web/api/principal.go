@@ -23,7 +23,12 @@ func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
 	// 1. API Key(Authorization: Bearer <key>)
 	authorization := c.GetHeader("Authorization")
 	if authorization != "" {
-		if p, err := apikeys.Authenticate(c.Request.Context(), config.Database(), authorization); err == nil {
+		// c.ClientIP() is the same value the audit log records, so an allowlist and
+		// the log agree about where a request came from.
+		if p, err := apikeys.Authenticate(c.Request.Context(), config.Database(), apikeys.AuthRequest{
+			Authorization: authorization,
+			RemoteIP:      c.ClientIP(),
+		}); err == nil {
 			return p
 		}
 		// New API keys have a reserved prefix. Never reinterpret a revoked key

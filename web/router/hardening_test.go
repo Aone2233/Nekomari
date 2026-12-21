@@ -75,7 +75,7 @@ func TestSecurityAndResourceRegressions(t *testing.T) {
 	t.Run("UploadStatsHTTPRequiresAdmin", func(t *testing.T) {
 		agentID := uuid.NewString()
 		agentToken := "test-only-upload-stats-agent-token-" + agentID
-		key, apiKey, err := apikeys.Create(t.Context(), db, "upload diagnostics", []string{rpc.ScopeDiagnostics}, 1, user.UUID)
+		key, apiKey, err := apikeys.Create(t.Context(), db, "upload diagnostics", []string{rpc.ScopeDiagnostics}, nil, 1, user.UUID)
 		if err != nil {
 			t.Fatal(err)
 		}
