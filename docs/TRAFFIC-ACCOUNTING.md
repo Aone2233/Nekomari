@@ -132,3 +132,63 @@ amounts add up to the window's traffic, a missing interval contributes nothing, 
 cumulative — or carries no interval marker at all — is reported as unknown instead of summed. One case computes
 what the snapshot reading would have shown (288 buckets × a 25 GiB cycle total ≈ 7 TiB against ~287 MiB of real
 growth) so the inflation is a number in a test rather than a surprise in production.
+
+## The cycle total across a restart (2026-12-21)
+
+An operator comparing a node's card against its provider's billing page asked the direct question: *is the
+"this cycle" number true after a restart?* Two answers came out of it, and only one of them was a defect.
+
+**What was already right.** A node reboot does not lose the cycle total. Measured on production data: at
+22:00 the node's kernel counter reset (`net.total.up` 0.503 G → 0.006 G, i.e. the host really rebooted) while
+`traffic.up` went 43.299 G → 43.315 G without a break. The panel restarting is equally harmless — across the
+2026-12-19 panel cutover the fleet's mean `traffic.up` ran 1041.4 G → 1047.6 G with no node missing. Every
+zero the operator had seen was a **cycle rollover**, at exactly 00:00 on that node's reset day (R68S/OC424 on
+the 1st, Lightlayer on the 17th, AX6600 on the 18th, HK04 moved from the 11th to the 1st, GLBB the 8th).
+
+Two historical shapes were ruled out while checking, and neither needed a code change:
+
+- **The 309 G day (MegaBox, 2026-11-08).** `traffic.up` rose 5.162 G → 314.265 G in one day while the kernel
+  counter moved 5.9 G. That node's ledger for the whole 31-day window summed to 304.97 G — the panel had
+  recorded *the entire ledger* as one cycle. It is the pre-accumulator "sum the samples since the reset day"
+  implementation, and the value it produced is long gone.
+- **netstatic's scope versus the kernel's.** The section above says the two could not check each other; that
+  was true when netstatic kept its own allowlist. It no longer does: `cmd/root.go` now feeds it
+  `monitoring.InterfaceList()`, the same `--include-nics`/`--exclude-nics` filtering the kernel totals use, and
+  refreshes it before every sample (`nicprovider.go`). On MegaBox the two sets are identical
+  (`eth0, sit0, ipv6net` for `--exclude-nics lo,docker0`), and the cycle total reconciles with the ledger to
+  0.02%.
+
+**What was wrong.** The cycle accumulator, which is the number an operator holds up against a provider's bill,
+was persisted in the same file as 31 days of samples — and that file is rewritten at most once every
+`DefaultRewriteInterval` (30 minutes) because serialising it costs ~440 KB. A process killed between ticks
+(硬断电, OOM, a container restarted without `Stop`) therefore lost up to 30 minutes of increments, **and** the
+first sample after the gap was rejected whole (`deltaGapLimit`), so those bytes reached neither the day buckets
+nor the cycle. The panel under-reported, silently, by however long the process had been dead.
+
+**What changed** (`agent/monitoring/netstatic`):
+
+- `net_static.json` keeps the samples; `net_static.cycles.json` holds the small half — every node's cycle
+  accumulator and the counter baseline — and is rewritten on **every** save tick. A few hundred bytes every
+  ten minutes instead of 440 KB every thirty, so the bounded loss is one `SaveInterval` (10 minutes) instead
+  of three, and the tick's own cost is unchanged for the ledger.
+- The load path treats the small file as authoritative and does not need the big one: a corrupt or truncated
+  sample ledger now logs a line, keeps the file as `.bak`, and **still restores the cycle total** instead of
+  silently restarting it from zero.
+- A rejected gap delta is now split by the question being asked. The day buckets still refuse it (it has no
+  day to belong to), but the cycle accumulator takes it — when the counters are monotonic **and** the host has
+  not rebooted since the baseline (`host.BootTime() > prev.At` means it has). The rate ceiling still applies
+  over the whole gap, so a ledger copied between machines is still refused. Each attribution logs the bytes
+  and the gap, because it changes a number the operator reads.
+
+**What it still cannot do.** A node that is switched off, or whose agent is stopped, for longer than the gap
+the counters can account for reports a cycle total that is a lower bound — there is no data to recover. The
+same is true of the first cycle after upgrading an older agent: its accumulator starts from zero
+(see *Consequences* above).
+
+**Tests.** `agent/monitoring/netstatic/cycle_persistence_test.go`: the small file survives a kill that beats
+the throttled rewrite (asserted together with the fact that the rewrite *was* still throttled, so the case is
+not vacuous), a corrupt sample ledger keeps the cycle total, a gap delta lands in the cycle and not in a day
+bucket when the host stayed up, does not land anywhere when the boot time says it rebooted or is unreadable,
+and does not land when it exceeds the link's capacity. `TestTheSaveTickWritesTheSmallLedger` drives the real
+ticker and fails if the write is removed from it — checked by removing it.
+

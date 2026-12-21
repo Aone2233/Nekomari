@@ -8,9 +8,11 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/host"
 	gnet "github.com/shirou/gopsutil/v4/net"
 )
 
@@ -218,27 +220,37 @@ func loadFromFileLocked() error {
 		if errors.Is(err, os.ErrNotExist) {
 			ensureInitLocked()
 			store.Config = configOrDefault(config)
+			loadCycleStateLocked()
 			return nil
 		}
 		return err
 	}
-	defer f.Close()
-
+	// 显式关闭而不是 defer：下面的损坏分支要把这个文件改名成 .bak，而 Windows 不允许改名一个
+	// 还打开着的文件 —— 那里的失败原先被丢弃，于是"留下坏账本"这件事在 Windows 上从未发生过。
 	data, err := io.ReadAll(f)
+	_ = f.Close()
 	if err != nil {
 		return err
 	}
 	if len(data) == 0 {
 		ensureInitLocked()
 		store.Config = configOrDefault(config)
+		loadCycleStateLocked()
 		return nil
 	}
 	var ns NetStatic
 	if err := json.Unmarshal(data, &ns); err != nil {
-		// 文件损坏则不阻塞使用，采用默认并备份坏文件
-		_ = os.Rename(SaveFilePath, SaveFilePath+".bak")
+		// 文件损坏不阻塞使用，但**不能静默**：原先这里只把文件改名成 .bak 就从零开始，于是这个
+		// 周期的累计在面板上归零，而且没有任何痕迹说明它是丢了而不是用完了。日志与旁文件各补一半：
+		// 一行说清发生了什么，loadCycleStateLocked 把周期累计从另一份文件接回来。
+		log.Println("netstatic: the traffic ledger is unreadable, keeping it as",
+			SaveFilePath+".bak", "and restarting the sample ledger from zero:", err)
+		if rerr := os.Rename(SaveFilePath, SaveFilePath+".bak"); rerr != nil {
+			log.Println("netstatic: cannot keep the unreadable ledger beside the new one:", rerr)
+		}
 		ensureInitLocked()
 		store.Config = configOrDefault(config)
+		loadCycleStateLocked()
 		return nil
 	}
 	store = ns
@@ -247,10 +259,42 @@ func loadFromFileLocked() error {
 	// 恢复上次采集到的累计值。这就是"重启后仍有基线"的那一步：没有它，重启后第一次
 	// 采样会把整个累计量当成一个间隔的增量（见 NetStatic.LastCounters 的说明）。
 	restoreLastCountersLocked()
+	// 旁文件里那两份小状态比主账本更新（每 10 分钟一次 vs 至多 30 分钟一次），主账本损坏时
+	// 它们还是本周期累计唯一的副本，所以以旁文件为准。
+	loadCycleStateLocked()
 	// 启动时清理过期数据
 	purgeExpiredLocked()
 	return nil
 }
+
+// cycleStatePath 是周期状态旁文件的名字，由 SaveFilePath 派生
+// （net_static.json → net_static.cycles.json）。
+//
+// ## 为什么拆成两个文件
+//
+// 两份数据的大小差三个数量级：账本里是 31 天的样本（OC424 实测单网卡 216644 字节），而周期累计
+// 与增量基线只有几百字节。放在同一个文件里意味着"为了让周期累计不丢，必须每 10 分钟重写几百 KB"
+// —— 这正是 DefaultRewriteInterval 把它限流到 30 分钟的原因，代价是进程被 SIGKILL（硬断电、OOM、
+// 未走 Stop 的容器重启）时最多丢 30 分钟的增量，而面板上显示的正是这个累计值。
+// 拆开之后：小的一半每次保存 tick 都落盘（几十字节的写放大），大的一半仍按原节奏重写。
+func cycleStatePath() string {
+	if strings.HasSuffix(SaveFilePath, ".json") {
+		return strings.TrimSuffix(SaveFilePath, ".json") + ".cycles.json"
+	}
+	return SaveFilePath + ".cycles.json"
+}
+
+// cycleState 是账本里"小"的那一半：每张网卡的周期累计，以及算增量用的计数器基线。
+type cycleState struct {
+	Cycles       map[string]CycleTraffic  `json:"cycles,omitempty"`
+	LastCounters map[string]CounterSample `json:"last_counters,omitempty"`
+	// WrittenAt 是这份旁文件的写入时刻，只用于排查"哪一份更新"。
+	WrittenAt uint64 `json:"written_at"`
+}
+
+// bootTime 返回主机开机时刻（unix 秒），用来判断一个跨了空档的计数器差值是否跨越了一次重启。
+// 测试替换它；生产读 gopsutil 的 host.BootTime（Linux 上是 /proc/stat 的 btime）。
+var bootTime = func() (uint64, error) { return host.BootTime() }
 
 // restoreLastCountersLocked 把账本里的基线搬回内存。
 //
@@ -285,6 +329,93 @@ func snapshotLastCountersLocked() map[string]CounterSample {
 		out[name] = sample
 	}
 	return out
+}
+
+// snapshotCyclesLocked 复制周期累计，理由与 snapshotLastCountersLocked 相同：落盘之后采样还会
+// 继续累加，共享同一个 map 会让"文件里的累计"跟着内存一起变。
+func snapshotCyclesLocked() map[string]CycleTraffic {
+	if len(store.Cycles) == 0 {
+		return nil
+	}
+	out := make(map[string]CycleTraffic, len(store.Cycles))
+	for name, entry := range store.Cycles {
+		out[name] = entry
+	}
+	return out
+}
+
+// saveCycleStateLocked 把周期状态写进旁文件（tmp + rename，与主账本同样的原子性）。
+func saveCycleStateLocked() error {
+	path := cycleStatePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.Marshal(cycleState{
+		Cycles:       snapshotCyclesLocked(),
+		LastCounters: snapshotLastCountersLocked(),
+		WrittenAt:    nowUnix(),
+	})
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// cycleSaveFailureLogged 与 saveFailureLogged 同理：保存是每 SaveInterval 一次，持续失败不能
+// 每轮一行，否则一次只读挂载就会把 journal 写爆。
+var cycleSaveFailureLogged bool
+
+// persistCycleStateLocked 写旁文件并记录失败，调用方需持有 mu。
+func persistCycleStateLocked() {
+	err := saveCycleStateLocked()
+	if err == nil {
+		if cycleSaveFailureLogged {
+			cycleSaveFailureLogged = false
+			log.Println("netstatic: the cycle ledger is being persisted again after a previous failure")
+		}
+		return
+	}
+	if !cycleSaveFailureLogged {
+		cycleSaveFailureLogged = true
+		log.Println("netstatic: cannot persist the cycle ledger, the billing-cycle total is only in memory (repeats suppressed until it recovers):", err)
+	}
+}
+
+// loadCycleStateLocked 用旁文件覆盖周期累计与计数器基线。调用方需持有 mu。
+//
+// 以旁文件为准而不是"谁更新用谁"：主账本写的时候也带着同样的两份数据，所以内容一致时怎么选都
+// 一样；不一致时旁文件是更近的那一份（每 SaveInterval 一次，主账本至多 DefaultRewriteInterval
+// 一次），而且主账本可能根本读不出来（损坏、被截断、被 SIGKILL 截在半路）。
+//
+// 读不到或读不懂都只记一行日志、不删文件：下次保存就会覆盖它，而"这一轮数字是丢过的"必须留下
+// 痕迹 —— 静默从零开始正是本文件要修的东西（见 docs/SILENT-FAILURES.md）。
+func loadCycleStateLocked() {
+	path := cycleStatePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Println("netstatic: cannot read the cycle ledger, the billing-cycle total restarts from the sample ledger:", err)
+		}
+		return
+	}
+	var st cycleState
+	if err := json.Unmarshal(data, &st); err != nil {
+		log.Println("netstatic: the cycle ledger is unreadable and will be rewritten from the sample ledger:", path, err)
+		return
+	}
+	if st.Cycles != nil {
+		store.Cycles = st.Cycles
+	}
+	if len(st.LastCounters) > 0 {
+		lastCounters = make(map[string]CounterSample, len(st.LastCounters))
+		for name, sample := range st.LastCounters {
+			lastCounters[name] = sample
+		}
+	}
 }
 
 func saveToFileLocked() error {
@@ -455,6 +586,45 @@ func plausibleDelta(name string, dtx, drx uint64, elapsed time.Duration) (bool, 
 	return true, ""
 }
 
+// gapAttributable 判断一个被拒的增量是否仍应计入**周期累计**。
+//
+// 两个问题在这里有不同答案。日桶需要一个时间归属，而"距上次采集太久"的增量落不到某一天，所以它
+// 必须被丢弃（见 deltaGapLimit：宁可缺这一段，也不要把它记成一个桶）；周期累计问的是"从重置日到
+// 现在的总量"，与归属无关 —— 只要这段流量真的发生了，就该算进去。这正是"重启后本周期累计仍连续"
+// 的那一半：进程被 SIGKILL、主机挂起、网卡短暂消失之后，增量不会因为"太旧"而从周期数字里消失。
+//
+// 判据是**主机在基线之后没有再重启**：增量单调（safeDelta 已保证当前 ≥ 基线），且开机时刻不晚于
+// 基线时刻，说明这个差值是这台机器在两次采集之间真实搬运的字节。反过来，重启过的机器计数器已经
+// 清零，"差值"只是两个不同计数的差，收下它就是把一次重启记成一段流量。速率上限仍按流逝时间校验，
+// 所以"账本被搬到另一台机器"这类极端情况里那个巨大的差值依然会被拒绝。
+//
+// 另一条拒绝理由（超过链路速率）不在这里翻身：那说的是"这个数值不可信"，不是"没有时间归属"。
+func gapAttributable(name string, prev CounterSample, dtx, drx uint64, elapsed time.Duration) (bool, string) {
+	if elapsed <= deltaGapLimit() {
+		// 空档之外被拒的增量（速率不可信）没有资格进任何账本。
+		return false, ""
+	}
+	if prev.At == 0 {
+		// 没有基线时刻就没有空档可比，只可能是首次采样。
+		return false, ""
+	}
+	boot, err := bootTime()
+	if err != nil {
+		return false, fmt.Sprintf("%s: cannot tell whether the host rebooted during the %s gap (%v)",
+			name, elapsed.Round(time.Second), err)
+	}
+	if boot > prev.At {
+		return false, fmt.Sprintf("%s: the host rebooted inside the %s gap, so the counter delta spans the boot",
+			name, elapsed.Round(time.Second))
+	}
+	rate := linkRateFor(name)
+	if ceiling := rate.ceiling(elapsed); dtx > ceiling || drx > ceiling {
+		return false, fmt.Sprintf("%s: %s up / %s down across the %s gap is more than a %s link can carry in that time (%s)",
+			name, humanBytes(dtx), humanBytes(drx), elapsed.Round(time.Second), rate.String(), humanBytes(ceiling))
+	}
+	return true, ""
+}
+
 func humanBytes(n uint64) string {
 	const unit = 1024
 	if n < unit {
@@ -483,44 +653,59 @@ func sampleOnceLocked() {
 	// 真实流逝时间，否则上限判断会随之失真。
 	sampledAt := uint64(time.Now().Unix())
 	for _, io := range ios {
-		name := io.Name
 		// 仅监控指定网卡（当配置了 Nics 时）
-		if !isNicAllowed(name) {
+		if !isNicAllowed(io.Name) {
 			continue
 		}
-		curTx := io.BytesSent
-		curRx := io.BytesRecv
-		prev, ok := lastCounters[name]
-		if ok {
-			elapsed := time.Duration(sampledAt-prev.At) * time.Second
-			dtx := safeDelta(curTx, prev.Tx)
-			drx := safeDelta(curRx, prev.Rx)
-			if plausible, reason := plausibleDelta(name, dtx, drx, elapsed); plausible {
-				// 首次采样不记录
-				if dtx > 0 || drx > 0 {
-					staticCache[name] = append(staticCache[name], TrafficData{Timestamp: ts, Tx: dtx, Rx: drx})
-					// 累加到周期账本。**这是周期累计与"今日流量"的唯一来源**，与账本样本
-					// 是否会被 TTL 删除无关（见 NetStatic.Cycles 的说明）。
-					accumulateCycleLocked(name, dtx, drx, sampledAt)
-				}
-				// 即便为 0，也可以记录，但为了降低噪音与占用，这里忽略 0
-			} else if dtx > 0 || drx > 0 {
-				// 不可信的增量要留下痕迹：静默丢弃会让"数字不对"这件事无从追查，
-				// 而这正是这个字段存在的意义（见 docs/SILENT-FAILURES.md 的同类问题）。
-				if !invalidDeltaLogged {
-					invalidDeltaLogged = true
-					log.Printf("netstatic: discarded an implausible traffic delta on %s (%s); "+
-						"re-baselining from the current counters, this interval is not counted",
-						name, reason)
-				}
-				lastCounters[name] = CounterSample{Tx: curTx, Rx: curRx, At: sampledAt}
-				storeDirty = true
-				continue
-			}
-		}
-		lastCounters[name] = CounterSample{Tx: curTx, Rx: curRx, At: sampledAt}
-		storeDirty = true
+		sampleInterfaceLocked(io.Name, io.BytesSent, io.BytesRecv, ts, sampledAt)
 	}
+}
+
+// sampleInterfaceLocked 处理一张网卡的一次采集。
+//
+// 抽出来是因为"这条增量能不能收"有两个不同的问题要回答，而驱动它们的循环需要真实网卡：可信的
+// 增量同时进日桶与周期累计；跨了空档的增量只进周期累计（见 gapAttributable）。
+func sampleInterfaceLocked(name string, curTx, curRx, ts, sampledAt uint64) {
+	prev, ok := lastCounters[name]
+	if ok {
+		elapsed := time.Duration(sampledAt-prev.At) * time.Second
+		dtx := safeDelta(curTx, prev.Tx)
+		drx := safeDelta(curRx, prev.Rx)
+		if plausible, reason := plausibleDelta(name, dtx, drx, elapsed); plausible {
+			// 首次采样不记录
+			if dtx > 0 || drx > 0 {
+				staticCache[name] = append(staticCache[name], TrafficData{Timestamp: ts, Tx: dtx, Rx: drx})
+				// 累加到周期账本。**这是周期累计与"今日流量"的唯一来源**，与账本样本
+				// 是否会被 TTL 删除无关（见 NetStatic.Cycles 的说明）。
+				accumulateCycleLocked(name, dtx, drx, sampledAt)
+			}
+			// 即便为 0，也可以记录，但为了降低噪音与占用，这里忽略 0
+		} else if dtx > 0 || drx > 0 {
+			// 不可信的增量要留下痕迹：静默丢弃会让"数字不对"这件事无从追查，
+			// 而这正是这个字段存在的意义（见 docs/SILENT-FAILURES.md 的同类问题）。
+			if !invalidDeltaLogged {
+				invalidDeltaLogged = true
+				log.Printf("netstatic: discarded an implausible traffic delta on %s (%s); "+
+					"re-baselining from the current counters, this interval is not counted",
+					name, reason)
+			}
+			// 日桶收不下它，但周期累计问的是另一个问题：这段流量到底发生了没有。
+			// 这一行不跟随 invalidDeltaLogged 限流，因为它改变的是面板上那个累计值本身。
+			if attributable, why := gapAttributable(name, prev, dtx, drx, elapsed); attributable {
+				accumulateCycleLocked(name, dtx, drx, sampledAt)
+				log.Printf("netstatic: counted %s up / %s down on %s to the billing cycle across a %s gap "+
+					"(the day buckets cannot hold it: %s)", humanBytes(dtx), humanBytes(drx), name,
+					elapsed.Round(time.Second), reason)
+			} else if why != "" {
+				log.Println("netstatic: a gap delta was not counted to the billing cycle:", why)
+			}
+			lastCounters[name] = CounterSample{Tx: curTx, Rx: curRx, At: sampledAt}
+			storeDirty = true
+			return
+		}
+	}
+	lastCounters[name] = CounterSample{Tx: curTx, Rx: curRx, At: sampledAt}
+	storeDirty = true
 }
 
 // accumulateCycleLocked 把一个可信增量累加进该网卡的周期账本，并在跨周期时先归零。
@@ -606,6 +791,9 @@ func startGoroutinesLocked() {
 				}
 				flushCacheLocked(uint64(t.Unix()))
 				purgeExpiredLocked()
+				// 小的那一半每次都写（几百字节），全量账本仍按 DefaultRewriteInterval 限流
+				// 重写（见 cycleStatePath）。
+				persistCycleStateLocked()
 				if shouldRewriteFileLocked(uint64(t.Unix())) {
 					persistLocked()
 				}
@@ -688,6 +876,7 @@ func Stop() error {
 	// 最后一轮 flush + 保存
 	flushCacheLocked(nowUnix())
 	purgeExpiredLocked()
+	persistCycleStateLocked()
 	err := saveToFileLocked()
 	mu.Unlock()
 	return err
@@ -916,6 +1105,7 @@ func SetNewConfig(newCfg NetStaticConfig) error {
 		pruneUnmonitoredLocked()
 	}
 	// 立即写盘
+	persistCycleStateLocked()
 	persistLocked()
 	// 同时做一次过期清理
 	purgeExpiredLocked()
