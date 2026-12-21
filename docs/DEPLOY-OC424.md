@@ -35,8 +35,18 @@ with `docker-compose.yml.pre-v1.8.27` beside it.
 `aria-label="demo: up"` and `<title>demo: up</title>`; `/metrics` still returns `401`. A badge
 that needs a login cannot be embedded, and the whitelist is one path — not the router group.
 
-**Fleet: still v1.8.26 (20 of 20) at cutover time**, so `traffic_up`/`traffic_down` remain `null`
-for every registration until each node runs v1.8.27. The panel goes first; the twenty follow.
+**The Agent half is proven on production, on one node.** `BERO HOST | 建站机` — this panel host's
+own upstream, `--month-rotate 11`, the panel-host-direct route — was upgraded with
+`deploy/upgrade-agent.sh v1.8.27` at `11:12:06` UTC (checksum ok, `--version` executed before the
+swap, `*.bak-v1.8.27-20261221T111206Z` kept, unit `active`, the running pid on the new inode).
+Its next report carried `traffic_up: 8,369,709,849` and `traffic_down: 35,217,052,367` with
+`quality: {cgroup: unknown, traffic_cycle: ok}`, against `null` for the same registration minute
+earlier. That is the whole release in one line: the value was always stored, and the marker is
+what publishes it.
+
+**The other 19 registrations are still on v1.8.26**, so `traffic_up`/`traffic_down` remain `null`
+for them until each node runs v1.8.27. The panel went first; the fleet follows node by node, and
+each node's cycle total appears within one report of its own upgrade.
 
 ## v1.8.26 cutover and Agent rollout (2026-12-21, UTC)
 

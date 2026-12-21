@@ -17,8 +17,11 @@ holds the evidence and the acceptance criteria for each item. This file is the l
 **v1.8.27 (2026-12-21): the panel is on it; the fleet is not.** The
 [panel cutover](./DEPLOY-OC424.md#v1827-cutover-2026-12-21-utc) passed `panel-upgrade-check.sh`
 9/9 with zero restarts and zero ERROR lines, and the badge answers `200 image/svg+xml` on the
-private site while `/metrics` stays `401`. **All 20 registrations are still on v1.8.26**, so the
-item below is open until they move.
+private site while `/metrics` stays `401`. **One node proved the Agent half on production:**
+`BERO HOST | 建站机` was upgraded at `11:12:06` and its next report carried
+`traffic_up: 8,369,709,849` (7.795 GiB) with `quality: {cgroup: unknown, traffic_cycle: ok}` —
+the same number the panel had been storing and refusing to publish. **The other 19 registrations
+are still on v1.8.26**, so the item below stays open until they move.
 
 **The billing-cycle total is published only for an explicit marker.**
 
