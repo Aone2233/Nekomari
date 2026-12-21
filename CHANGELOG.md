@@ -29,6 +29,23 @@ Nekomari's own.
   integration one that imports two rollup buckets for one series and proves the newer one
   wins and that a node whose last sample is twenty minutes old is absent rather than stale.
 
+- **The theme list no longer shows upgrade leftovers as installable themes.** The theme
+  page listed every directory under `data/theme` that carried a `komari-theme.json`, while
+  activation and deletion both address a theme by its manifest `short`. An older installer
+  kept the previous copy beside the live directory as `<short>.bak-<timestamp>` with the
+  **same** `short` inside, so one panel could show four SAO cards — v2.0.1, v2.0.2, v2.5.1
+  and the unrelated `SAO-Nekomari` fork — where the first two were leftovers. Worse than
+  the clutter: pressing delete on the "v2.0.1" card resolved `short=SAO` and removed the
+  **live** v2.5.1 directory. The list now requires `directory name == manifest short`, skips
+  anything else, and logs the skipped names so a directory that stops appearing can be
+  explained. The current installer never creates those copies (it swaps inside a work
+  directory and sweeps it), so this only surfaces on long-lived installs. Verified on the
+  production panel's own files: `SAO/` 2.5.1, `SAO.bak-20261119-0303/` 2.0.1,
+  `SAO.bak-20261126-0027/` 2.0.2 and `SAO-Nekomari/` 1.3.4-nekomari.2 all declare what the
+  fix assumes; two new tests pin the skip rule, the ordering and that the copy is never
+  listed under the live short. The leftover directories are still on disk — they are the
+  operator's to remove, and the guide now says so.
+
 - **API keys can be pinned to source addresses.** A scoped key says what a credential
   may do; nothing said where it may be used, which is the half of the threat model that
   matters once a 46-character token is pasted into a CI variable. `allowed_cidrs` takes
