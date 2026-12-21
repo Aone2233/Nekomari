@@ -8,6 +8,31 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **The agent's billing-cycle traffic total now survives a process kill, and a rejected gap no
+  longer disappears from it.** The accumulator that answers "how much has this node used this cycle" — the
+  number an operator holds up against a provider's bill — was stored in `net_static.json` next to 31 days of
+  samples, and that file is deliberately rewritten at most every `DefaultRewriteInterval` (30 minutes) because
+  serialising it costs ~440 KB. A process killed between ticks (hard reboot, OOM, a container restarted
+  without `Stop`) lost up to thirty minutes of increments, and the first sample after the gap was then
+  rejected whole by `deltaGapLimit`, so those bytes reached neither the day buckets nor the cycle: the card
+  under-reported with no trace of by how much. The small half — every interface's cycle accumulator and the
+  counter baseline — now lives in `net_static.cycles.json`, rewritten on every save tick (a few hundred bytes
+  per ten minutes), and is the authoritative copy when loading, so a corrupt or truncated sample ledger keeps
+  the cycle total instead of quietly restarting it from zero. A rejected gap delta is now split by the
+  question being asked: the day buckets still refuse it (it has no day to belong to) while the cycle takes it,
+  but only when the counters are monotonic, the host has not rebooted since the baseline
+  (`host.BootTime() > prev.At`) and the rate ceiling over the whole gap allows it — the "counted to the billing
+  cycle" line names the bytes, so a raised number is never silent. Verified against production before any
+  change: a node reboot (`net.total.up` 0.503 G → 0.006 G) left `traffic.up` continuous at 43.299 G → 43.315 G,
+  and the 2026-12-19 panel cutover left the fleet mean continuous, so no cycle total was ever lost to a
+  *reboot* — every zero the operator had seen was a rollover at 00:00 on that node's reset day. Two
+  hypotheses were tested and eliminated: the 309 G day on `BandwagonHost MegaBox Pro` (2026-11-08) is not a
+  double count — that node's 31-day ledger sums to 304.97 G, i.e. the panel recorded the whole ledger as one
+  cycle under the pre-accumulator implementation — and netstatic's scope is no longer narrower or wider than
+  the kernel totals', because it is fed `monitoring.InterfaceList()` and refreshes it before every sample;
+  that node's cycle total reconciles with its own ledger to 0.02%. Seven tests in
+  `agent/monitoring/netstatic/cycle_persistence_test.go`, one of which drives the real save ticker and was
+  checked by removing the write it pins.
 - **`/metrics` exports the panel's metric store in Prometheus text format.** The store had
   always been the only writer and the only owner of rollups and retention, but nothing could
   read it from outside the panel: a node's history was reachable only through the UI, so an

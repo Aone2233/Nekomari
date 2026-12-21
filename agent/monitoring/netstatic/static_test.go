@@ -19,6 +19,7 @@ func resetState(t *testing.T) {
 	oldSaveFilePath := SaveFilePath
 	oldDetect, oldRewrite := DefaultDetectInterval, DefaultRewriteInterval
 	oldProvider, oldProviderLogged := nicProvider, nicProviderFailureLogged
+	oldBootTime, oldCycleSaveFailure := bootTime, cycleSaveFailureLogged
 
 	t.Cleanup(func() {
 		mu.Lock()
@@ -29,6 +30,7 @@ func resetState(t *testing.T) {
 		SaveFilePath = oldSaveFilePath
 		DefaultDetectInterval, DefaultRewriteInterval = oldDetect, oldRewrite
 		nicProvider, nicProviderFailureLogged = oldProvider, oldProviderLogged
+		bootTime, cycleSaveFailureLogged = oldBootTime, oldCycleSaveFailure
 	})
 
 	mu.Lock()
