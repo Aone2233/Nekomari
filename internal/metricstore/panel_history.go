@@ -11,7 +11,12 @@ import (
 	logger "github.com/Aone2233/nekomari/utils/log"
 )
 
-const panelHistoryEntity = "_nekomari_panel"
+// PanelEntityID is the metric-store entity that panel self-metrics are
+// written under. It is exported so read paths (/metrics) can address those
+// series without restating the literal.
+const PanelEntityID = "_nekomari_panel"
+
+const panelHistoryEntity = PanelEntityID
 
 // PanelSample contains only instantaneous process readings. RSS is unknown
 // when it cannot be read, rather than an observed zero.

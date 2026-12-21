@@ -16,6 +16,60 @@
 !!! note "为什么有些指标要等一会儿才有"
     累计型指标（如流量）需要一个时间窗口才能算出速率。刚添加的节点会在第二个周期后才有曲线。
 
+## 导出到 Prometheus { #prometheus }
+
+`/metrics` 把面板自己的指标存储按 **Prometheus 文本格式**导出，给已有的 Prometheus / VictoriaMetrics / Grafana Agent 抓取。
+
+**它只是导出，不是第二套查询引擎。** 写入、降采样与保留期仍然归面板，导出不计算存储里没有的值 —— 所以外部系统的曲线和面板上的曲线不会出现"同一个事实、两个数字"。
+
+```yaml
+scrape_configs:
+  - job_name: nekomari
+    scrape_interval: 60s
+    scheme: https
+    authorization:
+      credentials: <带 diagnostics:read 的 API Key>
+    static_configs:
+      - targets: ["panel.example.com"]
+```
+
+| 要点 | 说明 |
+|---|---|
+| **鉴权** | 需要带 `diagnostics:read` 范围的 API Key（Prometheus 的 `authorization.credentials` 就是 Bearer），或一个已登录的会话（浏览器 / curl 用）。匿名抓取返回 401；**探针令牌返回 403** |
+| **只有最新值** | 一次抓取回看 5 分钟、取每条序列的最新点。时间维度交给 Prometheus，面板不在这里重放自己的保留策略 |
+| **命名** | `nekomari_` 前缀 + 基本单位（`_bytes` / `_seconds` / `_percent`）；计数器以 `_total` 结尾且类型就是 counter |
+| **标签** | `node`（UUID）、`node_name`、`group`、`hidden`（仅隐藏节点出现），加上存储里已有的 tags：`mountpoint`/`device`/`fstype`（磁盘分卷）、`device_index`（GPU）、`task`（Ping / HTTP 任务） |
+
+!!! note "为什么面板自身也在里面"
+    `nekomari_panel_rss_bytes` / `nekomari_panel_heap_alloc_bytes` / `nekomari_panel_goroutines` 三行没有 `node` 标签，它们描述面板进程本身。这样在一个还没有任何节点上报的新实例上，抓取也能立刻证明"端点通了"，而不是看起来像坏掉。
+
+!!! warning "这几个数字不能用 `rate()`"
+    `nekomari_traffic_cycle_receive_bytes` / `nekomari_traffic_cycle_transmit_bytes` 是**账单周期累计值**，按你配置的换月日归零，所以它们是 gauge 而不是 counter，名字里也保留了 `cycle`。要速率用 `nekomari_network_receive_bytes_per_second`。
+
+**节点名会变，UUID 不会。** 仪表盘用 `node` 关联、用 `node_name` 显示；反过来的写法会在你重命名一台机器时把所有历史拆成两条曲线。
+
+指标定义表里还有一些**没有导出**的量，例如连接池等待时间和主题缓存状态。它们是诊断量，用途是排查面板自己，而不是画在舰队看板上。
+
+## 状态徽章 { #badge }
+
+把一个节点的**当前状态**渲染成 shields 风格的 SVG，可以贴进 README、博客或自己的状态页：
+
+```html
+<img src="https://panel.example.com/api/badge/<节点 UUID>/status.svg?label=alpha">
+```
+
+| 显示 | 含义 |
+|---|---|
+| `up` | 探针在线（与节点列表同一个判定，不是第二个意见） |
+| `down` | 不在线 |
+| `maintenance` | 在维护窗口内 —— 这一档**优先于**在线状态，否则计划内维护会被读成故障 |
+| `n/a` | 节点不存在、已删除，或者它是隐藏节点而你不是已登录的读者 |
+
+!!! warning "它不显示可用率，这是故意的"
+    面板内部把 **presence**（节点有没有上报）和 **availability**（探测任务丢包）分成两件事，前者明确不叫可用率。一个停止上报的节点 presence 会掉下来，但它没有丢包证据 —— 把这种状态写成 "99.9%" 或 "0%" 都是编出来的数字。要百分比请用 [SLA 报表](#)，它会连口径一起给出。
+
+徽章是**公开读**接口：贴图不需要登录。隐藏节点对访客只返回 `n/a`，与"节点不存在"无法区分 —— 徽章不应该证明一个隐藏节点存在。缓存 30 秒。
+
 ## 多线路 Ping
 
 每个节点可以配**多条独立的 Ping 任务**，用来区分"目标不通"和"这条线路不通"。支持三种探测方式：

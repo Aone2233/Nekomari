@@ -72,10 +72,81 @@ func EnsureBuiltinMetricDefinitions(ctx context.Context, s *metric.Store) error 
 }
 
 func createMetricDefinitionsWithDefaultRetention(ctx context.Context, s *metric.Store, defaultRetentionDays int) error {
+	definitions := builtinDefinitions(defaultRetentionDays)
+
+	for _, def := range definitions {
+		if IsPingMetric(def.Name) {
+			def.RetentionDays = defaultPingMetricRetentionDays
+		} else if IsPanelMetric(def.Name) {
+			def.RetentionDays = defaultBuiltinMetricRetentionDays
+		}
+		companion := map[string]string{
+			MetricTrafficIntervalUp: MetricTrafficUp, MetricTrafficIntervalDown: MetricTrafficDown,
+			MetricTrafficIntervalValid: MetricTrafficUp,
+			MetricPingSuccessLatency:   MetricPingLatency,
+			MetricPingUnknown:          MetricPingLatency,
+			MetricPingAttempts:         MetricPingLatency, MetricPingSuccess: MetricPingLatency,
+			MetricPingLossPct: MetricPingLatency, MetricPingMin: MetricPingLatency,
+			MetricPingAvg: MetricPingLatency, MetricPingMax: MetricPingLatency,
+			MetricPingJitter:  MetricPingLatency,
+			MetricCPUInterval: MetricCPU, MetricCPUCgroupUsage: MetricCPU,
+			MetricCPUCgroupQuota: MetricCPU, MetricCPUCgroupThrottled: MetricCPU,
+			MetricRAMAvailable: MetricRAM, MetricRAMCached: MetricRAM,
+			MetricRAMBuffers: MetricRAM, MetricRAMZswap: MetricRAM,
+			MetricDiskMountUsed: MetricDisk, MetricDiskMountTotal: MetricDisk,
+			MetricTCPOutSegs: MetricNetIn, MetricTCPRetransSegs: MetricNetIn,
+			MetricTCPRetransPct: MetricNetIn,
+			MetricHTTPDNS:       MetricPingLatency, MetricHTTPTCP: MetricPingLatency,
+			MetricHTTPTLS: MetricPingLatency, MetricHTTPTTFB: MetricPingLatency,
+			MetricHTTPTotal: MetricPingLatency, MetricHTTPStatus: MetricPingLatency,
+			MetricHTTPRedirects: MetricPingLatency, MetricHTTPTLSExpiryDays: MetricPingLatency,
+			MetricHTTPReachable: MetricPingLatency, MetricHTTPAvailable: MetricPingLatency,
+		}[def.Name]
+		if companion != "" {
+			base, err := s.GetMetric(ctx, companion)
+			if err == nil {
+				def.RetentionDays = base.RetentionDays
+			} else if !errors.Is(err, metric.ErrNotFound) {
+				return err
+			}
+		}
+		existing, err := s.GetMetric(ctx, def.Name)
+		if err != nil && !errors.Is(err, metric.ErrNotFound) {
+			return fmt.Errorf("failed to get metric %s: %w", def.Name, err)
+		}
+		if err == nil {
+			if existing.RetentionDays == 0 {
+				continue
+			}
+			def.RetentionDays = existing.RetentionDays
+		}
+		if err := s.UpsertMetric(ctx, def); err != nil {
+			return fmt.Errorf("failed to create metric %s: %w", def.Name, err)
+		}
+	}
+	// Warm the immutable snapshot before a nonblocking admitted write can use
+	// it. Later definition edits invalidate it as usual; ordinary reads/writes
+	// repopulate it without making a fenced result wait on SQL.
+	_, err := s.ListMetrics(ctx)
+	return err
+}
+
+// BuiltinDefinitions returns this build's built-in metric definitions: the
+// names, types and units the panel's own writers use. It exists so read paths
+// (/metrics) and their tests can check a name or a type against the single
+// table that creates the definitions, instead of restating it and drifting.
+//
+// Retention values in the returned slice are the new-install defaults for node
+// metrics; a caller that only needs names, types or units should ignore them.
+func BuiltinDefinitions() []metric.Definition {
+	return builtinDefinitions(defaultNodeMetricRetentionDays)
+}
+
+func builtinDefinitions(defaultRetentionDays int) []metric.Definition {
 	if defaultRetentionDays < defaultBuiltinMetricRetentionDays {
 		defaultRetentionDays = defaultBuiltinMetricRetentionDays
 	}
-	definitions := []metric.Definition{
+	return []metric.Definition{
 		{Name: MetricCPU, Type: metric.TypeGauge, Unit: "%", Description: "CPU usage percentage", RetentionDays: defaultRetentionDays},
 		{Name: MetricCPUInterval, Type: metric.TypeGauge, Unit: "s", Description: "Actual host CPU averaging interval", RetentionDays: defaultRetentionDays},
 		{Name: MetricCPUCgroupUsage, Type: metric.TypeGauge, Unit: "%", Description: "cgroup CPU usage percentage", RetentionDays: defaultRetentionDays},
@@ -148,60 +219,4 @@ func createMetricDefinitionsWithDefaultRetention(ctx context.Context, s *metric.
 		{Name: MetricPanelThemeDisk, Type: metric.TypeGauge, Unit: "state", Description: "Last observed default-theme disk cache state; not continuous disk verification", RetentionDays: defaultBuiltinMetricRetentionDays},
 		{Name: MetricPanelThemeMemory, Type: metric.TypeGauge, Unit: "bool", Description: "Default-theme in-memory fallback loaded in this process (0 or 1)", RetentionDays: defaultBuiltinMetricRetentionDays},
 	}
-
-	for _, def := range definitions {
-		if IsPingMetric(def.Name) {
-			def.RetentionDays = defaultPingMetricRetentionDays
-		} else if IsPanelMetric(def.Name) {
-			def.RetentionDays = defaultBuiltinMetricRetentionDays
-		}
-		companion := map[string]string{
-			MetricTrafficIntervalUp: MetricTrafficUp, MetricTrafficIntervalDown: MetricTrafficDown,
-			MetricTrafficIntervalValid: MetricTrafficUp,
-			MetricPingSuccessLatency:   MetricPingLatency,
-			MetricPingUnknown:          MetricPingLatency,
-			MetricPingAttempts:         MetricPingLatency, MetricPingSuccess: MetricPingLatency,
-			MetricPingLossPct: MetricPingLatency, MetricPingMin: MetricPingLatency,
-			MetricPingAvg: MetricPingLatency, MetricPingMax: MetricPingLatency,
-			MetricPingJitter:  MetricPingLatency,
-			MetricCPUInterval: MetricCPU, MetricCPUCgroupUsage: MetricCPU,
-			MetricCPUCgroupQuota: MetricCPU, MetricCPUCgroupThrottled: MetricCPU,
-			MetricRAMAvailable: MetricRAM, MetricRAMCached: MetricRAM,
-			MetricRAMBuffers: MetricRAM, MetricRAMZswap: MetricRAM,
-			MetricDiskMountUsed: MetricDisk, MetricDiskMountTotal: MetricDisk,
-			MetricTCPOutSegs: MetricNetIn, MetricTCPRetransSegs: MetricNetIn,
-			MetricTCPRetransPct: MetricNetIn,
-			MetricHTTPDNS:       MetricPingLatency, MetricHTTPTCP: MetricPingLatency,
-			MetricHTTPTLS: MetricPingLatency, MetricHTTPTTFB: MetricPingLatency,
-			MetricHTTPTotal: MetricPingLatency, MetricHTTPStatus: MetricPingLatency,
-			MetricHTTPRedirects: MetricPingLatency, MetricHTTPTLSExpiryDays: MetricPingLatency,
-			MetricHTTPReachable: MetricPingLatency, MetricHTTPAvailable: MetricPingLatency,
-		}[def.Name]
-		if companion != "" {
-			base, err := s.GetMetric(ctx, companion)
-			if err == nil {
-				def.RetentionDays = base.RetentionDays
-			} else if !errors.Is(err, metric.ErrNotFound) {
-				return err
-			}
-		}
-		existing, err := s.GetMetric(ctx, def.Name)
-		if err != nil && !errors.Is(err, metric.ErrNotFound) {
-			return fmt.Errorf("failed to get metric %s: %w", def.Name, err)
-		}
-		if err == nil {
-			if existing.RetentionDays == 0 {
-				continue
-			}
-			def.RetentionDays = existing.RetentionDays
-		}
-		if err := s.UpsertMetric(ctx, def); err != nil {
-			return fmt.Errorf("failed to create metric %s: %w", def.Name, err)
-		}
-	}
-	// Warm the immutable snapshot before a nonblocking admitted write can use
-	// it. Later definition edits invalidate it as usual; ordinary reads/writes
-	// repopulate it without making a fenced result wait on SQL.
-	_, err := s.ListMetrics(ctx)
-	return err
 }
