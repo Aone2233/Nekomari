@@ -324,6 +324,13 @@ func registerScheduledWork() error {
 	// has used a percentage of it. A node at 60% on day five of a cycle is a problem and one at 60% on day
 	// twenty-nine is not, and the used percentage alone cannot tell the two apart. It runs on the same
 	// minute as the used-percentage check so the two cannot disagree about which scan is which.
+	// Certificate expiry. Hourly, at an offset from the hour so it does not pile
+	// onto the per-minute traffic scans: a countdown measured in days does not
+	// need minute resolution, and the per-(task, node, tier) cooldown inside the
+	// check is what keeps an hourly schedule from becoming hourly noise.
+	if err := scheduler.AddFunc("notifier:certificate", "0 17 * * * *", notifier.CheckCertificateExpiry); err != nil {
+		logger.ErrorArgs("server", "Failed to add certificate notification task:", err)
+	}
 	if err := scheduler.AddFunc("notifier:trafficForecast", "@every 1m", notifier.CheckTrafficForecast); err != nil {
 		logger.ErrorArgs("server", "Failed to add traffic forecast task:", err)
 	}

@@ -73,6 +73,10 @@ export const routes: RouteObject[] = [
         element: React.createElement(lazy(() => import("./pages/admin/uptime-history"))),
       },
       {
+        path: "certificates",
+        element: React.createElement(lazy(() => import("./pages/admin/certificates"))),
+      },
+      {
         path: "sla",
         element: React.createElement(lazy(() => import("./pages/admin/sla"))),
       },
