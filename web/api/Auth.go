@@ -167,6 +167,11 @@ var publicPaths = []string{
 	"/api/admin",    // 由 RequireRole 处理
 	"/api/clients/", // 由 RequireRole 处理
 	"/api/preview/", // 预览令牌校验后放行
+	// 状态徽章：uuid 就是能力凭证，渲染结果只有 up/down/maintenance/n/a，**不含节点名**
+	// （标签来自 ?label=，默认 "status"），隐藏节点对匿名调用只回 n/a（见 api.Badge）。
+	// 私有站点下它仍然必须公开：徽章唯一的存在理由就是贴在一个不需要登录的地方；而
+	// /metrics 这类内容导出不在此列，它们仍然要求认证。
+	"/api/badge/",
 }
 
 // PrivateSiteMiddleware 私有站点访问控制。
