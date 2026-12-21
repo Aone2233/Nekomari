@@ -14,6 +14,20 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**v1.8.27 (2026-12-21): the billing-cycle total is published only for an explicit marker.**
+
+- **Open until the fleet moves: every node still reports `traffic_up: null`.** The panel publishes
+  `traffic_up`/`traffic_down` only for `quality["traffic_cycle"] == "ok"`, and until v1.8.27 the
+  Agent never sent that value — it deletes the key on success. A node's cycle total therefore
+  appears on the panel only after that node runs **v1.8.27**, so the panel goes first and the
+  twenty registrations follow. This is today's behaviour, not a regression the release introduces.
+  The evidence and the defect record are in [TRAFFIC-ACCOUNTING](./TRAFFIC-ACCOUNTING.md#the-same-shape-a-third-time-one-key-two-conventions-2026-12-21).
+- **Open: `HKHKT | shlii` is the one registration that shows a `traffic_cycle` quality field.** It
+  reads `"unknown"` today, which used to mean either "no `--month-rotate`" or "the ledger could not
+  be read". After v1.8.27 the same node answers `"disabled"` if it genuinely has no billing cycle
+  configured; if it keeps saying `"unknown"` on a v1.8.27 Agent, its `net_static.json` is failing
+  and that is the one node to look at.
+
 **Where the deployment is, 2026-12-21:** panel and fleet are both on **v1.8.26**
 (`cf0fe61`, image `sha256:579b8928…`); `panel-upgrade-check.sh` 9 passed / 0 failed / 0 skipped
 with 0 restarts and 0 ERROR lines, and the panel database showed **20 of 20 registrations on

@@ -75,4 +75,18 @@ func TestLatestStatusMintCycleAndRetransmission(t *testing.T) {
 	if got.TrafficUp != nil {
 		t.Fatal("unknown cycle reported as measured")
 	}
+	// A node without --month-rotate says "disabled", which is a configuration choice
+	// rather than a failed read; it must not publish a cycle total either.
+	report.Quality["traffic_cycle"] = "disabled"
+	got = latestStatusFromReport("node", report, true, nil)
+	if got.TrafficUp != nil {
+		t.Fatal("disabled cycle reported as measured")
+	}
+	// Silence stays unpublishable: an Agent that predates the TotalUp/CycleUp split put
+	// the cycle total in TotalUp under the same absent-marker convention.
+	delete(report.Quality, "traffic_cycle")
+	got = latestStatusFromReport("node", report, true, nil)
+	if got.TrafficUp != nil {
+		t.Fatal("an absent marker was read as a measured cycle")
+	}
 }

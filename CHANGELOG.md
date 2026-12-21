@@ -6,6 +6,52 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [1.8.27] — 2026-12-21 (the billing-cycle total reaches the panel)
+
+Two changes on the wire and one read-path change: the Agent now says *explicitly* whether its
+billing-cycle total is trustworthy, and the panel publishes that total only when it does. The
+badge lands here too. Read this release in order — panel first, then Agents — because the panel
+is the half that has to be able to read the new marker before any node sends one.
+
+- **Every node's billing-cycle traffic was invisible to the panel, and the cause was two
+  conventions for one map.** `latest_status.go` publishes `traffic_up`/`traffic_down` only for a
+  literal `quality["traffic_cycle"] == "ok"`, but the Agent's `mark()` helper signals success by
+  *deleting* the key and writes only `"unknown"` on failure — it has never emitted `"ok"`. So the
+  condition was unsatisfiable for every healthy node: on the production panel all 20 registrations
+  returned `traffic_up: null` while `traffic.up` was being written to `metrics.db` for every one of
+  them, the newest bucket 09:54 UTC the same minute (R68S 1042.0 GB, AONE 611.3 GB, OC424 183.2 GB
+  cycle-to-date). Two readers disagreed about one key: `report_mapping.go` and `interval_traffic.go`
+  treat an absent key as measured, `latest_status.go` demanded a value `"ok"` that the Agent cannot
+  produce. The tests did not catch it because they feed a synthetic `"ok"` — an input the Agent
+  never sends.
+- **The fix is on the Agent side, not the panel's condition, and that choice is the point.**
+  Making the panel accept absence would have republished exactly the defect
+  [`TRAFFIC-ACCOUNTING.md`](./docs/TRAFFIC-ACCOUNTING.md) opens with: a pre-split Agent put the
+  *cycle* total in `network.total_up`, so on those agents an absent marker and a kernel lifetime
+  counter are the same shape. Absence therefore has to keep meaning "traffic accounting that
+  predates the split", and the new Agent has to say `"ok"` out loud
+  (`cycleQuality` in `agent/monitoring/monitoring.go`, the one quality key written in both
+  directions). One consequence to expect: **a node keeps reporting `traffic_up: null` until it
+  runs v1.8.27** — that is the current behaviour, not a new gap.
+- **"No billing cycle configured" is no longer reported as a failure.** `--month-rotate` unset and
+  "the ledger could not be read" were the same `"unknown"`, so a fleet audit could not tell a
+  deliberate omission from a broken accumulator — `HKHKT | shlii` is the one node that shows a
+  quality field today and there was no way to know which of the two it was. `cycleQuality` now
+  answers `"disabled"` for the first and `"unknown"` for the second, and
+  `admin:getProbeQuality` counts only the second in `UnknownFields`.
+- **The status badge answers on a private site (`/api/badge`).** A private panel returned 401 for
+  the badge, which is the one URL a status badge exists to be reachable at. `/api/badge/` joins
+  `publicPaths`; the uuid stays the capability, the rendered text is one of `up`/`down`/
+  `maintenance`/`n/a`, the label comes from `?label=` rather than the database, and a hidden node
+  renders `n/a`. The gate stays where it belongs: `web/router/hardening_test.go` asserts the badge
+  returns `image/svg+xml` to an anonymous caller **and** that `/metrics` still returns 401, and
+  removing the whitelist line makes the first half fail.
+
+Verified: `go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'` → 3088 passed in
+112 packages; the Agent module `-skip 'TestICMPPing|TestTCPPing|TestHTTPPing'` → 579 passed in 17;
+`deploy/docker-workflow-check.py` and `deploy/manual-agent-release-contract.py` both green with
+their allowlists moved to v1.8.27 (negative case v1.8.28).
+
 ## [1.8.26] — 2026-12-21 (panel observability + Agent cycle-ledger durability)
 
 Six panel features and one Agent fix. Nothing on the wire changes: no protocol field, no schema,

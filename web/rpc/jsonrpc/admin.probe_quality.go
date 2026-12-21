@@ -72,7 +72,9 @@ func adminGetProbeQuality(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.J
 				for key, value := range report.Quality {
 					entry.Quality[key] = value
 					entry.QualityFields++
-					if value != "ok" {
+					// "disabled" is a configuration choice, not a failed read: a node
+					// without --month-rotate has no billing cycle to read.
+					if value != "ok" && value != "disabled" {
 						entry.UnknownFields++
 					}
 				}

@@ -33,6 +33,12 @@ type report struct {
 	// Quality carries only the fields this report could not measure. An absent
 	// key is a known value (the panel reads it that way), so a healthy node sends
 	// no map at all and omitempty keeps the key off the wire.
+	//
+	// traffic_cycle is the one exception and is written explicitly in both
+	// directions: the panel cannot tell this Agent — which reports the cycle total
+	// and the kernel total as separate fields — from an older one whose
+	// TotalUp/TotalDown *were* the cycle total, so absence there would read as the
+	// old, differently-meaning number. See cycleQuality.
 	Quality    map[string]string `json:"quality,omitempty"`
 	BootIDHash string            `json:"boot_id_hash,omitempty"`
 }
@@ -201,7 +207,7 @@ func GenerateReport() []byte {
 	data.CounterEpoch = epoch
 	mark("network", !sampledAt.IsZero())
 	mark("net_rate", rateValid)
-	mark("traffic_cycle", err == nil && flags.MonthRotate != 0 && !sampledAt.IsZero())
+	data.Quality["traffic_cycle"] = cycleQuality(err, flags.MonthRotate, sampledAt)
 	if data.SampledAt.IsZero() {
 		data.SampledAt = time.Now().UTC()
 	}
@@ -280,4 +286,30 @@ func GenerateReport() []byte {
 		log.Println("Failed to marshal data:", err)
 	}
 	return s
+}
+
+// cycleQuality returns the traffic_cycle marker: "ok" only when netstatic read the
+// cycle ledger successfully, a billing cycle is configured and the sample carries a
+// timestamp — the three conditions that make Network.CycleUp/CycleDown mean
+// "billing-cycle cumulative". Every other quality key is omitted when healthy, but
+// this one is written explicitly because the panel has to distinguish it from an
+// older Agent whose Network.TotalUp held that same cycle total under a different
+// name; an absent key has to keep meaning "traffic accounting that predates the
+// split", which is why web/rpc/jsonrpc/latest_status.go publishes traffic_up only
+// for "ok".
+//
+// "disabled" and "unknown" are separate answers on purpose. A node without
+// --month-rotate has no billing cycle, which is a configuration choice, while
+// "unknown" means the cycle was asked for and could not be read — the two used to be
+// one value, so a fleet audit could not tell a deliberate omission from a broken
+// ledger.
+func cycleQuality(err error, monthRotate int, sampledAt time.Time) string {
+	switch {
+	case monthRotate == 0:
+		return "disabled"
+	case err != nil || sampledAt.IsZero():
+		return "unknown"
+	default:
+		return "ok"
+	}
 }

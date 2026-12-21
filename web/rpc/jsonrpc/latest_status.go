@@ -99,7 +99,12 @@ func latestStatusFromReport(uuid string, rep *v2.Report, online bool, ping map[s
 		ConnectionsTCP: knownReportValue(rep, "connections", rep.Connections.TCP), ConnectionsUdp: knownReportValue(rep, "connections", rep.Connections.UDP),
 		Online: online, Uptime: knownReportValue(rep, "uptime", rep.Uptime), Ping: ping,
 	}
-	// Cycle counters are absent on legacy agents; do not relabel kernel totals as billing traffic.
+	// Cycle counters are absent on legacy agents; do not relabel kernel totals as billing
+	// traffic. The marker has to be literal: the Agent writes traffic_cycle explicitly in both
+	// directions (cycleQuality in agent/monitoring/monitoring.go) so that an absent key keeps
+	// meaning "traffic accounting predates the TotalUp/CycleUp split", where TotalUp *was* the
+	// cycle total. "disabled" (no --month-rotate) and "unknown" (the ledger could not be read)
+	// both stay unpublished, and neither is zero.
 	if rep.Quality["traffic_cycle"] == "ok" {
 		r.TrafficUp, r.TrafficDown = &rep.Network.CycleUp, &rep.Network.CycleDown
 	}

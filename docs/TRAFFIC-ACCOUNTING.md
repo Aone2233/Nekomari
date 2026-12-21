@@ -98,6 +98,37 @@ Two things came out of it, both in `frontend/src/utils/trafficSummary.ts`:
   in the Top-5 as having no data, and counted in a note under the fleet total. Writing zero there would be the
   other half of the same bug, because the node's cycle total is real; it is the window figure that is missing.
 
+## The same shape, a third time: one key, two conventions (2026-12-21)
+
+Not a wrong number this time — a number nobody could see. Every one of the twenty registrations
+on the production panel returned `traffic_up: null`, while `traffic.up` was being written for
+every one of them (newest bucket 09:54 UTC, read the same minute).
+
+The cause was a convention mismatch, not arithmetic:
+
+| where | how success is spelled |
+|---|---|
+| Agent `mark()` (`agent/monitoring/monitoring.go`) | **delete the key**; only failures are written, as `"unknown"` |
+| `internal/metricstore` readers | absent key ⇒ measured (`exists && quality != "ok"` means failure) |
+| `web/rpc/jsonrpc/latest_status.go` | `rep.Quality["traffic_cycle"] == "ok"` — a value the Agent never sends |
+
+So the one reader that had to be conservative asked for an explicit marker that nothing produced,
+and the metric path published the same value in the same second. The tests pinned the reader's
+behaviour with a synthetic `"ok"`, which is why they were green.
+
+**Why the panel was not relaxed to "absent ⇒ ok".** That would return to the defect at the top of
+this file: before the split, `Network.TotalUp` *was* the cycle total, so on a pre-split Agent an
+absent `traffic_cycle` and a meaningful cycle total have the same shape. Absence has to keep
+meaning "traffic accounting that predates the split", and the Agent has to say `"ok"` explicitly —
+`cycleQuality` is the one quality key written in both directions. The same helper now answers
+`"disabled"` when `--month-rotate` is unset, so a fleet audit can separate a configuration
+choice from a ledger that could not be read.
+
+**What would have caught it:** a test on the *producer* side asserting the marker is present when
+netstatic succeeds (`agent/monitoring/cycle_quality_test.go`), because the consumer-side test can
+only pin what the consumer already assumes. A marker that is checked by one side and produced by
+neither is the general form of this bug.
+
 ## Consequences to be aware of
 
 - **A node running the previous agent will still write a meaningless `traffic.*`.** The panel stores what it is
