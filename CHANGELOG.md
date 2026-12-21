@@ -6,7 +6,14 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.26] — 2026-12-21 (panel observability + Agent cycle-ledger durability)
+
+Six panel features and one Agent fix. Nothing on the wire changes: no protocol field, no schema,
+no task default. The panel additions are read paths and inventories — a Prometheus export, an
+embeddable status badge, a certificate inventory, API keys pinned to source addresses, and a theme
+list that stops offering upgrade leftovers — so a v1.8.25 Agent talks to this panel unchanged. The
+Agent fix touches only how netstatic persists its billing-cycle accumulator, so unlike v1.8.22 there
+is no ordering discipline between the two: the fleet may move before or after the cutover.
 
 - **The agent's billing-cycle traffic total now survives a process kill, and a rejected gap no
   longer disappears from it.** The accumulator that answers "how much has this node used this cycle" — the
