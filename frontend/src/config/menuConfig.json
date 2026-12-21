@@ -35,6 +35,11 @@
           "icon": "Activity"
         },
         {
+          "labelKey": "certificates.title",
+          "path": "/admin/certificates",
+          "icon": "Globe"
+        },
+        {
           "labelKey": "exec.title",
           "path": "/admin/exec",
           "icon": "Code"

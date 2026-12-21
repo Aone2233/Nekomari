@@ -13,7 +13,7 @@ const menuConfig = JSON.parse(
 );
 
 // Includes all pages in `standalone-pages.test.mjs` plus panel-only operator pages.
-const PAGES = ['sla', 'bulk', 'maintenance', 'config', 'forecast', 'uptime-history'];
+const PAGES = ['sla', 'bulk', 'maintenance', 'config', 'forecast', 'uptime-history', 'certificates'];
 
 const operations = menuConfig.menu.find((item) => item.labelKey === 'operations.title');
 

@@ -29,6 +29,40 @@ Nekomari's own.
   integration one that imports two rollup buckets for one series and proves the newer one
   wins and that a node whose last sample is twenty minutes old is absent rather than stale.
 
+- **Certificates are an inventory now, not a curve.** `http.tls_expiry_days` has been
+  reported since Probe Truth, but nothing read it across the fleet: a node's chart showed
+  one task's line falling, never "which of my certificates enter a week this month". The
+  new **TLS certificates** page (Operations, viewer tier) lists every HTTP probe that
+  reported a certificate with its node, target, remaining days and the time of the reading,
+  sorted by the soonest expiry, with 5/3/1-style bucketing (7, 3, 1 days plus expired) and a
+  filter per tier. It adds no probe capability — the number is the probe's own, taken after
+  it verified the chain; recomputing it here would create a second answer.
+  Announcements are a new hourly notifier job (`notifier:certificate`, offset from the
+  per-minute traffic scans) with a deliberate de-duplication key: **(task, node, tier)**, not
+  the remaining days. Keying on days would announce "5 days left" and then "4 days left" —
+  the same message, daily — while keying on the tier announces once when a certificate
+  enters 7, again at 3, again at 1, with a 20-hour cooldown per tier and no history written
+  when the send itself fails. Maintenance windows suppress it, following the rule the load
+  and ping alerts already follow. A reading older than 24 hours is **dropped rather than
+  shown as current**: a five-day-old "30 days left" is indistinguishable from a fresh one,
+  and that is the failure mode this page exists to avoid.
+  Under the hood this is `internal/certwatch`, shared by the page and the job because
+  `web/rpc/jsonrpc` already imports `utils/notifier` and the reverse import would be a cycle;
+  one `SeriesBatch` read covers the whole fleet, with the bundle interval chosen by
+  `CompatibleSeriesInterval` after a first attempt that asked for 15 minutes and legitimately
+  read back nothing on a store whose tiers are 1m/5m/1h.
+  Verified: 3 new tests in `certwatch` (tier boundaries; a fixture that imports two readings
+  for one series and proves the newer wins while a 30-hour-old one is absent and a deleted
+  task is dropped), 3 in `notifier` (cooldown, tier, maintenance suppression, `Math.ceil`
+  instead of a countdown that rounds to zero), 552 in `web/rpc/jsonrpc` including the tier
+  table; `npm test` 225/225 after adding the 24 new locale keys to **all five** languages —
+  the parity test failed on the first attempt with English-only keys, which is the check
+  working; `npm run lint`, `audit:compiler` (the first shape put `setState` at the top of an
+  effect and was rejected) and `tsc --noEmit` clean, `npm run build` green. Against a running
+  panel: the RPC returns `{rows, tiers:[7,3,1], lookback_hours:24}` for a session and
+  `Permission denied` anonymously; with no telemetry it returns an empty list rather than
+  `null`.
+
 - **A status badge you can embed (`/api/badge/<uuid>/status.svg`).** A node's state was
   visible only inside the panel, so a README or a blog had to link a screenshot. The badge
   answers `up`/`down`/`maintenance`/`n/a` from the same facts the node list uses

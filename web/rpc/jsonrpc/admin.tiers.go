@@ -30,6 +30,9 @@ var methodTiers = map[string]map[string]struct{}{
 	rpc.RoleViewer: nameSet(
 		"listClients",
 		"getClient",
+		// Certificate inventory is read-only metadata about targets that this
+		// tier can already read through getAllPingTasks.
+		"listCertificateExpiry",
 		"getLogs",
 		"getAllPingTasks",
 		"getTrafficForecast",

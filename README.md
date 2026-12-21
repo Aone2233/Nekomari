@@ -27,6 +27,7 @@ Nekomari is a lightweight, self-hosted server monitoring solution — a maintain
 | **Backup freshness metric** (`backup.age_seconds` / `backup.ok`) — alert when backups stop, not only when a host goes down | ✅ available |
 | **IP information API** (`/api/*/ip-info/v1`) — geo, ASN, network type and Globalping latency, for themes that render an IP panel | ✅ available |
 | **`/metrics`** — Prometheus text export of the panel's own metric store, with labels, units and counter types checked against the definition table the UI draws from | ✅ available |
+| **Certificate inventory** — every HTTP probe's certificate in one table, announced at 7, 3 and 1 days with per-tier cooldown; a reading older than 24 hours is dropped rather than shown as current | ✅ available |
 | **Status badge** (`/api/badge/<uuid>/status.svg`) — shields-style SVG for a README; states only, never an availability percentage the panel cannot prove | ✅ available |
 | **Address-family aware scheduling** — a node with no IPv4 address is skipped on IPv4-literal targets instead of reporting a permanent 100% loss, which is a structural mismatch rather than an outage | ✅ available |
 | Monorepo layout — server + `frontend/` + `agent/` in one repository | ✅ |
