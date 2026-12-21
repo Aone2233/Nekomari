@@ -8,6 +8,43 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **`/metrics` exports the panel's metric store in Prometheus text format.** The store had
+  always been the only writer and the only owner of rollups and retention, but nothing could
+  read it from outside the panel: a node's history was reachable only through the UI, so an
+  operator with a Prometheus already running had no way to keep more than the retention
+  window, correlate fleet data with other exporters, or alert from a system they already
+  trust. The endpoint is an export path, not a second query engine — it reads the newest
+  point per series out of the store and renders it, and it computes nothing the store does
+  not already hold, so the panel and the scrape cannot disagree about a value.
+  Authorization is deliberate: an anonymous scrape returns 401 (the payload names every node
+  and every monitored target), an agent token returns 403 (a per-node credential must not
+  read a fleet-wide view), a scoped API key needs `diagnostics:read`, and any signed-in
+  staff session is allowed because every tier can already read the node list. The names,
+  units and counter types come from a spec table that a test checks against
+  `metricstore.BuiltinDefinitions()` — renaming or retyping a metric in the store now fails
+  the build instead of silently emptying a Grafana panel. Verified end to end on a real
+  panel: anonymous `GET /metrics` → 401 with a `WWW-Authenticate` challenge, the same
+  request with a session cookie → 200, `Content-Type: text/plain; version=0.0.4`, and the
+  three `nekomari_panel_*` gauges plus `nekomari_build_info`. Nine tests, including an
+  integration one that imports two rollup buckets for one series and proves the newer one
+  wins and that a node whose last sample is twenty minutes old is absent rather than stale.
+
+- **A status badge you can embed (`/api/badge/<uuid>/status.svg`).** A node's state was
+  visible only inside the panel, so a README or a blog had to link a screenshot. The badge
+  answers `up`/`down`/`maintenance`/`n/a` from the same facts the node list uses
+  (`IsAgentOnline` plus the maintenance window), in the shields flat palette, at 30 seconds
+  of cache. It deliberately does **not** show an availability percentage: `internal/sla`
+  keeps presence (did the node report) and availability (did the probes lose packets) as two
+  different facts and refuses to call the first one availability, so a badge could only pick
+  one of them and mislabel it. `maintenance` outranks connectivity, because a scheduled
+  window read as `down` is the false alarm the state exists to prevent. Unknown nodes and
+  hidden nodes visible to a guest both render `n/a` with HTTP 200: a broken embed is worse
+  than a grey badge, and a distinct 404 would confirm a hidden node exists. Verified against
+  a running panel — an unknown UUID returns 200 with `image/svg+xml`, `<title>status: n/a</title>`
+  and a CJK label measured as wide runes rather than clipped. Six tests, including XML
+  well-formedness for a label containing `<>&"'\`, which reaches both an attribute and a text
+  node.
+
 - **Nekomari's own additions are licensed MIT + NO CLAUDE (MITNC-1.0).** `LICENSE` is
   untouched: it stays the verbatim MIT text of upstream Komari, because a fork cannot add terms
   to code it did not author and the notices the MIT licence requires are not ours to rewrite.

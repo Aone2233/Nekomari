@@ -68,6 +68,14 @@ func registerPublicRoutes(r *gin.Engine) {
 	r.GET("/api/records/load.csv", jsonRpc.LoadRecordsCSV)
 	r.GET("/api/records/ping.csv", jsonRpc.PingRecordsCSV)
 
+	// 可嵌入的状态徽章（shields 风格 SVG）。公开读接口：README 里贴图不需要登录，
+	// 但隐藏节点对访客只回 n/a，见 api.Badge。
+	r.GET("/api/badge/:uuid/status.svg", api.Badge)
+
+	// Prometheus 文本导出端点。它不是 JSON-RPC：响应体是 exposition 格式而不是
+	// {status,message,data}，且有自己的一套鉴权语义（见 api.PrometheusMetrics）。
+	r.GET("/metrics", api.PrometheusMetrics)
+
 	// JSON-RPC 直连入口。
 	r.GET("/api/rpc2", jsonRpc.OnRpcRequest)
 	r.POST("/api/rpc2", jsonRpc.OnRpcRequest)

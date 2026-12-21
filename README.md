@@ -26,6 +26,8 @@ Nekomari is a lightweight, self-hosted server monitoring solution — a maintain
 | **Baseline alerting** — alert on deviation from a rule's own P95 history instead of a hand-tuned absolute threshold | ✅ available |
 | **Backup freshness metric** (`backup.age_seconds` / `backup.ok`) — alert when backups stop, not only when a host goes down | ✅ available |
 | **IP information API** (`/api/*/ip-info/v1`) — geo, ASN, network type and Globalping latency, for themes that render an IP panel | ✅ available |
+| **`/metrics`** — Prometheus text export of the panel's own metric store, with labels, units and counter types checked against the definition table the UI draws from | ✅ available |
+| **Status badge** (`/api/badge/<uuid>/status.svg`) — shields-style SVG for a README; states only, never an availability percentage the panel cannot prove | ✅ available |
 | **Address-family aware scheduling** — a node with no IPv4 address is skipped on IPv4-literal targets instead of reporting a permanent 100% loss, which is a structural mismatch rather than an outage | ✅ available |
 | Monorepo layout — server + `frontend/` + `agent/` in one repository | ✅ |
 | Bundled theme packer (`tools/zstdpack`) — builds without the `zstd` CLI (useful on Windows) | ✅ |

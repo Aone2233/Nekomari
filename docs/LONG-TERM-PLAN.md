@@ -786,7 +786,9 @@ order and what each step must prove.
 
 ### P1 — observability and correctness (v1.8)
 - uptime/restart-count metric (uptime history ships in v1.7.8; reboot
-  counting remains open); panel self-metrics history and export.
+  counting remains open); panel self-metrics history and export — **history and
+  export delivered**: panel self-metrics are stored, and `/metrics` exports them
+  (with node metrics) in Prometheus text format.
 - Backup freshness/agent-offline alerts with a test button.
 - SLA tag-generation dedupe, coverage definition, forecast boundary fixes.
 - Automated restore drill (monthly), second backup destination.
