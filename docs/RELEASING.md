@@ -16,9 +16,13 @@ at v1.8.28, and `docker-workflow-check.py` to `range(1, 28)`), and the tag was o
 main's ci run for that commit had registered and gone green (9 m 14 s).
 
 Cut over the same day: the [panel record](./DEPLOY-OC424.md#v1827-cutover-2026-12-21-utc) shows
-`panel-upgrade-check.sh` **9/9** with zero restarts and zero ERROR lines. The panel is on
-v1.8.27; **the fleet is still on v1.8.26**, and until each node moves the billing-cycle total
-stays unpublished — the marker this release adds is the Agent's to send.
+`panel-upgrade-check.sh` **9/9** with zero restarts and zero ERROR lines, and the fleet
+followed the same day: **20 of 20 on v1.8.27**, each node's billing-cycle total published on its
+first report after the restart (19 `ok`, one `disabled` because that node has no
+`--month-rotate`). The routes are in
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1827-cutover-2026-12-21-utc); three of them needed a shape the
+previous table did not have (a busybox router with no GitHub access, a root-owned agent directory
+under a non-root login, and a node whose 30-minute info interval makes its version row lag).
 
 
 **v1.8.26 (2026-12-21, 08:54 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.26)

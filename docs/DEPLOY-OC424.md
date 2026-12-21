@@ -44,9 +44,41 @@ Its next report carried `traffic_up: 8,369,709,849` and `traffic_down: 35,217,05
 earlier. That is the whole release in one line: the value was always stored, and the marker is
 what publishes it.
 
-**The other 19 registrations are still on v1.8.26**, so `traffic_up`/`traffic_down` remain `null`
-for them until each node runs v1.8.27. The panel went first; the fleet follows node by node, and
-each node's cycle total appears within one report of its own upgrade.
+**The rest of the fleet followed the same day.** `traffic_up`/`traffic_down` appear on a node
+within one report of its own upgrade; the panel went first, node by node after that.
+
+### The fleet, same day: 20 of 20 on v1.8.27
+
+Panel host direct (3): `BERO` at `11:12:06` (the first, and the proof), `MegaBox` at `11:30:41`,
+`HK04` at `11:31:27`; then `OC424`'s own unit at `11:31:42` (`komari-agent-oc424-original-node`).
+Through `MAC-WAN`: `TW`, `HKHKT`, `SB01`, `GLBB`, `RFC`, `GC9950X`, `KRKT`, `ResiUX` with
+`sudo -n`; `LIGHTLAYER`, `EXLE` without `sudo`; `AX6600`, `QWRT` (R68S) with the busybox
+`cp`+`chmod`+`mv` swap; `PO0` staged; `MAC Server` through `nsenter`; `Windows-WAN` and `AONE`
+through `deploy/upgrade-agent.ps1`. Every node kept one backup (`*.bak-v1.8.27-*` or
+`*.pre-v1.8.27-*`), and every node's `traffic_up` was published on its first report after the
+restart — 19 with `quality: traffic_cycle: ok`, one with `disabled` (below).
+
+Three routes needed something the previous rollout's table does not cover:
+
+- **`QWRT` (R68S) could not reach GitHub at all** — `wget` of the release returned nothing
+  (`DOWNLOAD FAILED`), the same shape as `PO0`. Unlike `PO0` it is a busybox router with no
+  `install`, so it was staged from this host, SHA-256 checked on the node
+  (`72698d3d…` against `SHA256SUMS.txt`), and installed with `cp` → `.new` → `mv` +
+  `/etc/init.d/komari-agent restart`. `AX6600` did have GitHub reachability and only needed the
+  manual swap.
+- **`MAC Server`'s agent directory is root-owned while the login is `macos`**, so the swap cannot
+  be done as the user either: `cp`, `chmod`, `mv` and `systemctl restart` all ran inside one
+  `docker run --rm --privileged --pid=host postgres:17-alpine nsenter -t 1 -m -u -i -n -p`.
+- **`AONE` reports its basic info every 30 minutes** (`--info-report-interval 30`), so its
+  `clients.version` row still read `v1.8.26` long after it was running v1.8.27 — the proof that it
+  had moved was the marker and the cycle value, not the row. Read the row only after a node's own
+  info interval has passed; `quality.traffic_cycle` is the immediate signal.
+
+**`HKHKT | shlii` answers the question it raised: it is `disabled`, not broken.** It has no
+`--month-rotate`, so it has no billing cycle to publish, and its `traffic_up` stays `null` by
+configuration rather than by failure. Before this release the same node read `unknown`, which
+could have been either.
+
 
 ## v1.8.26 cutover and Agent rollout (2026-12-21, UTC)
 
