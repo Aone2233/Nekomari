@@ -45,14 +45,16 @@ func adminCreateAPIKey(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.
 		return nil, jerr
 	}
 	params := struct {
-		Name        string   `json:"name"`
-		Scopes      []string `json:"scopes"`
-		ExpiresDays int      `json:"expires_days"`
+		Name         string   `json:"name"`
+		Scopes       []string `json:"scopes"`
+		AllowedCIDRs []string `json:"allowed_cidrs"`
+		ExpiresDays  int      `json:"expires_days"`
 	}{ExpiresDays: 90}
 	if err := req.BindParams(&params); err != nil {
 		return nil, rpc.MakeLocalizedError(rpc.InvalidParams, "Invalid API key parameters", "invalid_params")
 	}
-	key, token, err := apikeys.Create(ctx, dbcore.GetDBInstance(), params.Name, params.Scopes, params.ExpiresDays, rpc.MetaFromContext(ctx).Principal.UserUUID)
+	key, token, err := apikeys.Create(ctx, dbcore.GetDBInstance(), params.Name, params.Scopes,
+		params.AllowedCIDRs, params.ExpiresDays, rpc.MetaFromContext(ctx).Principal.UserUUID)
 	if err != nil {
 		return nil, apiKeyCreateError(err)
 	}

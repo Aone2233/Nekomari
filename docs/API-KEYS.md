@@ -232,3 +232,42 @@ The card-local `overflow-anchor: none` avoids pointer-target movement on long
 lists without changing shared scrolling/layout. Emulated touch is not native
 mobile or assistive-technology acceptance. Local/OVH prebuilt tests are not a
 multi-platform release, production acceptance, SLO or capacity run.
+
+## Source-address allowlist and last use (unreleased)
+
+A scoped key is still a 46-character string: once it is pasted into a CI variable,
+a note or a shell history, anyone holding it can use it from anywhere. The scope
+says what a key may do; the allowlist says where it may be used, which is the part
+the threat model was missing.
+
+- **Contract.** `allowed_cidrs` is a list of IPv4/IPv6 addresses or CIDR prefixes,
+  normalised at creation: a bare address is stored as `/32` or `/128`, and a prefix
+  is masked (`10.1.2.3/8` becomes `10.0.0.0/8`), because the entry states which
+  addresses it covers rather than which one happened to be typed. Duplicates
+  collapse, blank entries are ignored, at most 32 entries, each at most 64 bytes.
+  One store, one validator: the API and the CLI cannot disagree about what a
+  string means.
+- **Empty means any address**, which is exactly what every key issued before this
+  column existed means. An upgrade never locks a working credential out.
+- **Refusal, not fallback.** A request from outside the list is refused even with a
+  correct token, and so is a request whose address the caller cannot determine —
+  "I cannot tell where this came from" is not the same answer as "it came from an
+  allowed place".
+- **One exception, stated.** The WebSocket origin probe
+  (`web/security/origin.go`) asks "does this header name a live key", not "may this
+  request proceed", and behind a tunnel it sees the proxy's address. It sets
+  `SkipNetworkCheck`, so a browser whose address it cannot see is not locked out of
+  its own upgrade. The request path (`api.IdentifyPrincipal`, which reads
+  `c.ClientIP()` — the same value the audit log records) enforces the list.
+- **Last use** is recorded at most once per five minutes per key, in memory and in
+  `last_used_at`. A failure to write it is deliberately not fatal: denying a valid
+  credential because a bookkeeping `UPDATE` failed would turn a convenience into an
+  outage. It is also not silent in effect — the timestamp stops advancing in the UI.
+  It is not an audit trail; `logs` is the record.
+
+`GET /metrics` is not an RPC method, so it needed its own line in the route gate
+(`rpc.APIKeyHTTPAllowed`): a key with `diagnostics:read` may scrape it, a key
+without that scope may not, and `POST` stays closed. Until that line existed the
+endpoint's own check would have accepted the key and the middleware returned 403 —
+found by smoke-testing a real key against a running panel, not by reading the code.
+

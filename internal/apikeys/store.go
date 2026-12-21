@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -68,7 +69,9 @@ func ValidateScopes(scopes []string) ([]string, error) {
 	return out, nil
 }
 
-func Create(ctx context.Context, db *gorm.DB, name string, scopes []string, days int, issuer string) (models.APIKey, string, error) {
+// Create issues a key. allowedCIDRs is normalized here rather than by the
+// caller, so an API and a script cannot disagree about what "1.2.3.4" stores.
+func Create(ctx context.Context, db *gorm.DB, name string, scopes []string, allowedCIDRs []string, days int, issuer string) (models.APIKey, string, error) {
 	if !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return models.APIKey{}, "", ErrNameInvalid
 	}
@@ -77,6 +80,10 @@ func Create(ctx context.Context, db *gorm.DB, name string, scopes []string, days
 		return models.APIKey{}, "", ErrNameInvalid
 	}
 	grants, err := ValidateScopes(scopes)
+	if err != nil {
+		return models.APIKey{}, "", err
+	}
+	allowlist, err := NormalizeCIDRs(allowedCIDRs)
 	if err != nil {
 		return models.APIKey{}, "", err
 	}
@@ -89,7 +96,8 @@ func Create(ctx context.Context, db *gorm.DB, name string, scopes []string, days
 	}
 	now := time.Now().UTC()
 	key := models.APIKey{ID: uuid.NewString(), Name: name, Scopes: grants, TokenDigest: digest(token),
-		IssuedBy: issuer, CreatedAt: now, ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour)}
+		AllowedCIDRs: allowlist, IssuedBy: issuer, CreatedAt: now,
+		ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour)}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var active int64
 		if err := tx.Model(&models.APIKey{}).Where("revoked_at IS NULL AND expires_at > ?", now).Count(&active).Error; err != nil {
@@ -106,10 +114,25 @@ func Create(ctx context.Context, db *gorm.DB, name string, scopes []string, days
 	return key, token, nil
 }
 
-func Authenticate(ctx context.Context, db *gorm.DB, authorization string) (*rpc.Principal, error) {
+// AuthRequest is one authentication attempt.
+type AuthRequest struct {
+	// Authorization is the raw Authorization header value.
+	Authorization string
+	// RemoteIP is the address the request came from. Empty means the caller cannot
+	// determine it; an allowlisted key is then refused, because "unknown" is not
+	// "allowed".
+	RemoteIP string
+	// SkipNetworkCheck is for callers that only ask "does this header name a live
+	// key" and will not act on the answer — the WebSocket origin probe, which sees
+	// a proxy address rather than the browser's. The request path never sets it.
+	SkipNetworkCheck bool
+}
+
+func Authenticate(ctx context.Context, db *gorm.DB, req AuthRequest) (*rpc.Principal, error) {
 	if db == nil {
 		return nil, ErrInvalid
 	}
+	authorization := req.Authorization
 	if !strings.HasPrefix(authorization, "Bearer ") {
 		return nil, ErrInvalid
 	}
@@ -131,7 +154,48 @@ func Authenticate(ctx context.Context, db *gorm.DB, authorization string) (*rpc.
 	if err != nil {
 		return nil, ErrInvalid
 	}
+	if len(key.AllowedCIDRs) > 0 && !req.SkipNetworkCheck {
+		if !AddressAllowed(key.AllowedCIDRs, req.RemoteIP) {
+			return nil, ErrNotAllowed
+		}
+	}
+	recordUse(ctx, db, key)
 	return rpc.NewScopedAPIKeyPrincipal(key.ID, grants), nil
+}
+
+// lastUsedWriteInterval throttles the LastUsedAt write. A scrape or a CLI in a
+// loop otherwise turns every request into an UPDATE on the same row, and the
+// value carries no more information for being fresher than five minutes.
+//
+// 变量而不是常量：测试要把它调到 0 才能观察一次写入。
+var lastUsedWriteInterval = 5 * time.Minute
+
+var (
+	lastUsedMu      sync.Mutex
+	lastUsedWritten = map[string]time.Time{}
+)
+
+// recordUse notes that the key authenticated a request.
+//
+// A failure here is deliberately not fatal: refusing a valid credential because a
+// bookkeeping UPDATE failed would turn a cosmetic feature into an outage. It is
+// also not silent in effect — the "last used" column simply stops advancing,
+// which is visible in the UI.
+func recordUse(ctx context.Context, db *gorm.DB, key models.APIKey) {
+	if key.LastUsedAt != nil && time.Since(key.LastUsedAt.UTC()) < lastUsedWriteInterval {
+		return
+	}
+	lastUsedMu.Lock()
+	defer lastUsedMu.Unlock()
+	if last, ok := lastUsedWritten[key.ID]; ok && time.Since(last) < lastUsedWriteInterval {
+		return
+	}
+	now := time.Now().UTC()
+	if err := db.WithContext(ctx).Model(&models.APIKey{}).Where("id = ?", key.ID).
+		Update("last_used_at", now).Error; err != nil {
+		return
+	}
+	lastUsedWritten[key.ID] = now
 }
 
 // No credential cache: rotation, revocation and expiry apply on the next request

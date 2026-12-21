@@ -87,7 +87,7 @@ func TestCorsMiddlewareRejectsRotatedAndRevokedKeys(t *testing.T) {
 	if err := apikeys.MigrateLegacy(db); err != nil {
 		t.Fatal(err)
 	}
-	key, token, err := apikeys.Create(context.Background(), db, "CORS test", []string{rpc.ScopeNodesRead}, 1, "issuer")
+	key, token, err := apikeys.Create(context.Background(), db, "CORS test", []string{rpc.ScopeNodesRead}, nil, 1, "issuer")
 	if err != nil {
 		t.Fatal(err)
 	}

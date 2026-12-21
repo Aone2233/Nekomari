@@ -37,14 +37,14 @@ func testDB(t *testing.T) *gorm.DB {
 func TestKeyLifecycleNeverStoresOrListsPlaintext(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
-	key, token, err := Create(ctx, db, "deploy monitor", []string{rpc.ScopeNodesRead, rpc.ScopeNodesRead}, 2, "issuer")
+	key, token, err := Create(ctx, db, "deploy monitor", []string{rpc.ScopeNodesRead, rpc.ScopeNodesRead}, nil, 2, "issuer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(token, "nk_") || len(token) != 46 || key.TokenDigest == token || len(key.Scopes) != 1 {
 		t.Fatal("invalid generated credential metadata")
 	}
-	principal, err := Authenticate(ctx, db, "Bearer "+token)
+	principal, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + token})
 	if err != nil || principal.APIKeyID != key.ID || !principal.HasScope(rpc.ScopeNodesRead) {
 		t.Fatalf("authenticate: %v", err)
 	}
@@ -67,16 +67,16 @@ func TestKeyLifecycleNeverStoresOrListsPlaintext(t *testing.T) {
 	if err != nil || replacement == token || !rotated.ExpiresAt.Equal(key.ExpiresAt) || strings.Join(rotated.Scopes, ",") != strings.Join(key.Scopes, ",") {
 		t.Fatalf("rotation changed grants/expiry or failed: %v", err)
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+token); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + token}); err == nil {
 		t.Fatal("old credential survived rotation")
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+replacement); err != nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + replacement}); err != nil {
 		t.Fatal("replacement does not authenticate")
 	}
 	if err := Revoke(ctx, db, key.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+replacement); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + replacement}); err == nil {
 		t.Fatal("revoked credential authenticates")
 	}
 	if _, _, err := Rotate(ctx, db, key.ID); err == nil {
@@ -99,34 +99,34 @@ func TestKeyValidationExpiryAndCancellation(t *testing.T) {
 		{"test\nname", []string{rpc.ScopeNodesRead}, 1}, {"key", nil, 1}, {"key", []string{"*"}, 1},
 		{"key", []string{"admin:*"}, 1}, {"key", []string{rpc.ScopeNodesRead}, 0}, {"key", []string{rpc.ScopeNodesRead}, 366},
 	} {
-		if _, _, err := Create(ctx, db, tc.name, tc.scopes, tc.days, "issuer"); err == nil {
+		if _, _, err := Create(ctx, db, tc.name, tc.scopes, nil, tc.days, "issuer"); err == nil {
 			t.Fatalf("accepted invalid key parameters: name length %d days %d scopes %v", len(tc.name), tc.days, tc.scopes)
 		}
 	}
-	key, token, err := Create(ctx, db, "expiry", []string{rpc.ScopeNodesRead}, 1, "issuer")
+	key, token, err := Create(ctx, db, "expiry", []string{rpc.ScopeNodesRead}, nil, 1, "issuer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, auth := range []string{"", token, "bearer " + token, "Bearer wrong", "Bearer " + token + " ", "Bearer " + strings.Repeat("x", 513)} {
-		if _, err := Authenticate(ctx, db, auth); err == nil {
+		if _, err := Authenticate(ctx, db, AuthRequest{Authorization: auth}); err == nil {
 			t.Fatal("accepted malformed credential")
 		}
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := Authenticate(canceled, db, "Bearer "+token); err == nil {
+	if _, err := Authenticate(canceled, db, AuthRequest{Authorization: "Bearer " + token}); err == nil {
 		t.Fatal("ignored canceled authentication")
 	}
 	if _, _, err := Rotate(canceled, db, key.ID); err == nil {
 		t.Fatal("ignored canceled rotation")
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+token); err != nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + token}); err != nil {
 		t.Fatal("failed rotation invalidated the old token")
 	}
 	if err := db.Model(&key).Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+token); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + token}); err == nil {
 		t.Fatal("expired key authenticates")
 	}
 	if _, _, err := Rotate(ctx, db, key.ID); err == nil {
@@ -143,13 +143,13 @@ func TestLegacyMigrationIsAtomicReadOnlyAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The plaintext config alone must never authenticate, even before migration.
-	if _, err := Authenticate(ctx, db, "Bearer "+legacy); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + legacy}); err == nil {
 		t.Fatal("unmigrated legacy key has implicit access")
 	}
 	if err := MigrateLegacy(db); err != nil {
 		t.Fatal(err)
 	}
-	principal, err := Authenticate(ctx, db, "Bearer "+legacy)
+	principal, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + legacy})
 	if err != nil || !rpc.CheckPrincipal(principal, "admin:getDatabaseSize") || rpc.CheckPrincipal(principal, "admin:exec") || rpc.CheckPrincipal(principal, "admin:dbQuery") || rpc.CheckPrincipal(principal, "admin:getClientToken") {
 		t.Fatalf("legacy scope policy: %v", err)
 	}
@@ -176,10 +176,10 @@ func TestLegacyMigrationIsAtomicReadOnlyAndIdempotent(t *testing.T) {
 	if err := MigrateLegacy(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+legacy); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + legacy}); err == nil {
 		t.Fatal("migration revived a revoked key")
 	}
-	if _, err := Authenticate(ctx, db, "Bearer "+replacement); err == nil {
+	if _, err := Authenticate(ctx, db, AuthRequest{Authorization: "Bearer " + replacement}); err == nil {
 		t.Fatal("migration revived its revoked replacement")
 	}
 	keys, _ = List(ctx, db)
@@ -196,13 +196,13 @@ func TestKeyQuotaAndUnknownStoredScopes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := Create(context.Background(), db, "over quota", []string{rpc.ScopeNodesRead}, 1, "issuer"); err == nil {
+	if _, _, err := Create(context.Background(), db, "over quota", []string{rpc.ScopeNodesRead}, nil, 1, "issuer"); err == nil {
 		t.Fatal("active key quota ignored")
 	}
 	if err := Revoke(context.Background(), db, "0"); err != nil {
 		t.Fatal(err)
 	}
-	key, token, err := Create(context.Background(), db, "after revoke", []string{rpc.ScopeNodesRead}, 1, "issuer")
+	key, token, err := Create(context.Background(), db, "after revoke", []string{rpc.ScopeNodesRead}, nil, 1, "issuer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestKeyQuotaAndUnknownStoredScopes(t *testing.T) {
 	if err := db.Save(&key).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Authenticate(context.Background(), db, "Bearer "+token); err == nil {
+	if _, err := Authenticate(context.Background(), db, AuthRequest{Authorization: "Bearer " + token}); err == nil {
 		t.Fatal("unsupported database grants authenticated")
 	}
 }
@@ -244,7 +244,7 @@ func TestLegacyMigrationFailureKeepsCredentialAndHasNoPartialGrant(t *testing.T)
 	if err := MigrateLegacy(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Authenticate(context.Background(), db, "Bearer "+token); err != nil {
+	if _, err := Authenticate(context.Background(), db, AuthRequest{Authorization: "Bearer " + token}); err != nil {
 		t.Fatal("failed migration could not be retried")
 	}
 }
