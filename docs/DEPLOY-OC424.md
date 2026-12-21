@@ -3,6 +3,41 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.27 cutover (2026-12-21, UTC)
+
+Panel-only in effect until the Agents move: v1.8.27's Agent change is what makes a node's
+billing-cycle total publishable, and the panel half (`/api/badge` on a private site, and
+`admin:getProbeQuality` counting `"disabled"` as a configuration choice rather than a failed read)
+takes effect on the cutover. Pre-upgrade archive: `data/komari.db.pre-v1.8.27-20261221T111002Z.bak`,
+210,710,528 B, taken through the SQLite backup API, `quick_check` ok, 20 registrations. Compose
+pinned to
+`ghcr.io/aone2233/nekomari:v1.8.27@sha256:17a8642538f09a5d6e3f295a59289dc6d5ba1ad95c1dfe71515a7dc214874d34`
+with `docker-compose.yml.pre-v1.8.27` beside it.
+
+**Two check runs reported FAIL on a healthy rollout, and both were artefacts of the check:**
+
+- `/api/version` reports a **seven**-character hash (`2cc1145`); passing the eight-character
+  `2cc11452` makes the hash comparison fail while the version is right. Use what `git log` prints
+  short, not the SHA you happen to have in hand.
+- `container nekomari health is 'starting'` **survived past the healthcheck's 30 s
+  `start_period`**: the container started at `11:10:05`, the probes logged `exit=7` at
+  `11:10:24`–`11:10:34`, and the third run at `11:12` reported `healthy` with a failing streak of
+  0. The v1.8.26 lesson said "wait past `start_period`"; the durable form is to poll
+  `docker inspect nekomari --format '{{.State.Health.Status}}'` until it says `healthy` rather than
+  guess a sleep. The final run: **9 passed, 0 failed, 0 skipped**, 0 restarts, 0 ERROR lines,
+  `quick_check` ok, and the server wrote `data/backup/upgrade-20261221-111009.zip` on first boot.
+  The standing WARN is unchanged and now larger: `data/backup` holds **1200.3 MB across three**
+  archives, above the 512 MB advisory, because `metrics.db` keeps growing — `prune-upgrade-backups.sh`
+  still keeps the newest three.
+
+**The badge is verified on the private site, which is the other half of this release.**
+`GET /api/badge/<uuid>/status.svg?label=demo` returns `200 image/svg+xml`, 696 B, with
+`aria-label="demo: up"` and `<title>demo: up</title>`; `/metrics` still returns `401`. A badge
+that needs a login cannot be embedded, and the whitelist is one path — not the router group.
+
+**Fleet: still v1.8.26 (20 of 20) at cutover time**, so `traffic_up`/`traffic_down` remain `null`
+for every registration until each node runs v1.8.27. The panel goes first; the twenty follow.
+
 ## v1.8.26 cutover and Agent rollout (2026-12-21, UTC)
 
 The panel and the fleet moved in that order, though nothing required it: v1.8.26 carries six

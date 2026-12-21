@@ -2,6 +2,25 @@
 
 ## Cut a release
 
+**v1.8.27 (2026-12-21, 10:56 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.27)
+from `2cc1145`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
+`SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest
+stayed at v1.8.2. Release run **10/10** including `verify the release deploys` on **amd64 and
+arm64**; image publication green (2/2), panel index
+`sha256:17a8642538f09a5d6e3f295a59289dc6d5ba1ad95c1dfe71515a7dc214874d34`.
+
+The gate passed on the first attempt again, by the rule v1.8.26 established: the allowlists were
+extended **in the release commit itself** (`2cc1145` adds v1.8.27 to `release.yml` and
+`docker.yml`, moves `manual-agent-release-contract.py` to `range(2, 28)` with its negative case
+at v1.8.28, and `docker-workflow-check.py` to `range(1, 28)`), and the tag was only created after
+main's ci run for that commit had registered and gone green (9 m 14 s).
+
+Cut over the same day: the [panel record](./DEPLOY-OC424.md#v1827-cutover-2026-12-21-utc) shows
+`panel-upgrade-check.sh` **9/9** with zero restarts and zero ERROR lines. The panel is on
+v1.8.27; **the fleet is still on v1.8.26**, and until each node moves the billing-cycle total
+stays unpublished — the marker this release adds is the Agent's to send.
+
+
 **v1.8.26 (2026-12-21, 08:54 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.26)
 from `cf0fe614`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
 `SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest

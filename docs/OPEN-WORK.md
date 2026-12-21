@@ -14,7 +14,13 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
-**v1.8.27 (2026-12-21): the billing-cycle total is published only for an explicit marker.**
+**v1.8.27 (2026-12-21): the panel is on it; the fleet is not.** The
+[panel cutover](./DEPLOY-OC424.md#v1827-cutover-2026-12-21-utc) passed `panel-upgrade-check.sh`
+9/9 with zero restarts and zero ERROR lines, and the badge answers `200 image/svg+xml` on the
+private site while `/metrics` stays `401`. **All 20 registrations are still on v1.8.26**, so the
+item below is open until they move.
+
+**The billing-cycle total is published only for an explicit marker.**
 
 - **Open until the fleet moves: every node still reports `traffic_up: null`.** The panel publishes
   `traffic_up`/`traffic_down` only for `quality["traffic_cycle"] == "ok"`, and until v1.8.27 the
