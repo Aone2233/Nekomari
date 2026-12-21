@@ -382,6 +382,35 @@ func TestSecurityAndResourceRegressions(t *testing.T) {
 			t.Fatalf("private IP lookup status %d", w.Code)
 		}
 	})
+	t.Run("PrivateSiteServesTheBadgeButNotMetrics", func(t *testing.T) {
+		if err := config.Set(config.PrivateSiteKey, true); err != nil {
+			t.Fatal(err)
+		}
+		defer config.Set(config.PrivateSiteKey, false)
+
+		// 徽章的唯一用途就是贴在不需要登录的地方，所以在私有站点下它仍要公开：uuid 是能力
+		// 凭证，渲染结果只有 up/down/maintenance/n/a，节点名来自 ?label= 而不是库里。
+		req := httptest.NewRequest("GET", "/api/badge/00000000-0000-0000-0000-000000000000/status.svg", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("private-site badge status %d, want 200: a badge that needs a login cannot be embedded.\n%s",
+				w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+			t.Fatalf("badge content type %q", ct)
+		}
+		if !strings.Contains(w.Body.String(), "<svg") {
+			t.Fatalf("badge body is not an svg: %s", w.Body.String())
+		}
+		// 同一个闸门后面，导出型的端点必须仍然要认证 —— 这条断言是"白名单只有徽章"的边界。
+		req = httptest.NewRequest("GET", "/metrics", nil)
+		w = httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != 401 {
+			t.Fatalf("/metrics answered %d on a private site, want 401", w.Code)
+		}
+	})
 	t.Run("DeletedAccountInvalidatesCachedSession", func(t *testing.T) {
 		token := session + "-deleted"
 		if err := db.Create(&models.Session{UUID: user.UUID, Session: token, Expires: time.Now().Add(time.Hour)}).Error; err != nil {
