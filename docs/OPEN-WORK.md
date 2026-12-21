@@ -14,6 +14,17 @@ current. Three tables, none of them live.
 What changed on 2026-10-13 is in `CHANGELOG.md` under `[Unreleased]`; the audit document
 holds the evidence and the acceptance criteria for each item. This file is the list.
 
+**Where the deployment is, 2026-12-21:** panel and fleet are both on **v1.8.26**
+(`cf0fe61`, image `sha256:579b8928…`); `panel-upgrade-check.sh` 9 passed / 0 failed / 0 skipped
+with 0 restarts and 0 ERROR lines, and the panel database showed **20 of 20 registrations on
+v1.8.26**, none behind. The cutover, the rollout and the seven routes it needed are in
+[DEPLOY-OC424](./DEPLOY-OC424.md#v1826-cutover-and-agent-rollout-2026-12-21-utc). Two things this
+deployment leaves open: the status badge answers `401` because the private-site gate runs before
+the public `/api/badge` route (decide whether a badge is meant to be embeddable here), and
+`data/backup` holds 1091.9 MB across three archives, above the 512 MB advisory —
+`deploy/prune-upgrade-backups.sh` keeps the newest three. The entries below are the earlier
+rollouts, kept for their evidence.
+
 **Agent rollout to v1.8.22 (2026-12-18/19): all 21 nodes done — 20 still registered**,
 each with `deploy/fleet/upgrade-agent.sh v1.8.22` over SSH or a staged install where the
 node could not reach the release assets — the record, the five shapes that needed a different route

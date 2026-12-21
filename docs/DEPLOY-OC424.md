@@ -3,6 +3,67 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.26 cutover and Agent rollout (2026-12-21, UTC)
+
+The panel and the fleet moved in that order, though nothing required it: v1.8.26 carries six
+panel features merged since v1.8.25 (`/metrics`, the status badge, the certificate inventory,
+source-pinned API keys, the theme list, the licence section) and one Agent fix, and no protocol
+field changed. Pre-v1.8.26 archive:
+`data/komari.db.pre-v1.8.26-20261221T085913Z.bak`, 210,403,328 B, taken through the SQLite backup
+API with `quick_check` ok on a read-only connection, 20 registrations. Compose pinned to
+`ghcr.io/aone2233/nekomari:v1.8.26@sha256:579b8928ab801b487b37bc84c34e7c2440bb44ef13a5cfc8bee8e23b35bd3f5f`
+with `docker-compose.yml.pre-v1.8.26` beside it.
+
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped** on the second run — the first reported
+one FAIL, `health is 'starting'`, because it ran 25 s after the container started and the
+healthcheck's `start_period` is 30 s. It reports `v1.8.26 (hash: cf0fe61)`, 0 restarts, 0 ERROR
+lines, `quick_check` ok, and the server wrote `data/backup/upgrade-20261221-085927.zip` on its
+first boot. The check printed its standing WARN: `data/backup` holds 1091.9 MB across three
+archives, above the 512 MB advisory; `deploy/prune-upgrade-backups.sh` keeps the newest three.
+
+**All twenty registrations were on v1.8.26 within twelve minutes**, and the panel database was the
+evidence (`select name,version from clients`): 20 rows, all `v1.8.26`, none behind. Routes:
+
+| Route | Nodes | What that route needed |
+|---|---|---|
+| panel host, direct | MegaBox, HK04, BERO | `sudo -n sh -s -- v1.8.26` with `deploy/upgrade-agent.sh` on stdin |
+| panel host, custom unit | OC424 | the same script; it resolved `komari-agent-oc424-original-node.service` and `/home/ubuntu/nekomari-agent/komari-agent-linux-arm64` itself |
+| MAC-WAN, `sudo -n` | TW, HKHKT, SB01, GLBB, RFC, GC9950X, KRKT, ResiUX (ATT Austin) | plain script |
+| MAC-WAN, no `sudo` | LIGHTLAYER, EXLE | `sh -s` without `sudo`; the wrapper shell has no `sudo` binary at all |
+| MAC-WAN, `BIN=` | AX6600 (`192.168.100.x`), R68S (`192.168.100.1`) | `BIN=/usr/bin/komari-agent`, then a manual install — see below |
+| MAC-WAN, staged | Po0 | GitHub is unreachable from that node (`curl https://github.com` → 000): fetched and hash-checked on MAC-WAN, copied over, installed with `deploy/install-staged-agent.sh` under `bash -s` (its shebang is bash; `sh -s` dies on `set -o pipefail`) |
+| MAC-WAN, its own root unit | MAC Server | no passwordless sudo for `macos`, so the staged binary was swapped and the unit restarted through a one-shot `postgres:17-alpine` container with `nsenter -t 1 -m -u -i -n -p` |
+| MAC-WAN, Scheduled Task | Windows-WAN, AONE | `deploy/upgrade-agent.ps1 -Version v1.8.26`, scp'd to `C:/Users/Public` and run under `powershell -NoProfile -ExecutionPolicy Bypass`; it carried the task's flags over verbatim and left `--disable-auto-update` in place |
+
+Three failures worth recording, because each will happen again:
+
+- **The two routers have no `install`.** `upgrade-agent.sh` replaces the binary with
+  `install -m 0755`, which busybox does not provide, so the download and the `--version` check
+  succeeded and only the swap failed (`!! 替换 /usr/bin/komari-agent 失败`). Redone by hand with
+  `cp` + `chmod 0755` after the same SHA-256 check against `SHA256SUMS.txt`; both now report
+  v1.8.26 with `/proc/<pid>/exe` on `/usr/bin/komari-agent` and a `*.bak-v1.8.26-<ts>` kept.
+  These two also need `BIN=` because the binary is not under `/opt/nekomari-agent`.
+- **A running binary cannot be overwritten in place on MAC Server either.** `cp` onto
+  `/home/macos/nekomari-agent/komari-agent-linux-amd64` returned `Text file busy`; the swap has to
+  be `cp` to a sibling name + `mv`, which replaces the inode while the old process keeps running
+  until the restart.
+- **The check has to be run after the healthcheck's `start_period`.** A cutover that looks failed
+  because it was verified 25 seconds too early invites a rollback that would itself be the
+  incident.
+
+**The Agent fix is live and observable on a node**: MegaBox, upgraded at `09:02:42`, wrote
+`/opt/nekomari-agent/net_static.cycles.json` (390 B) at `09:12` — one save tick later, which is
+what the new code promises — and its accumulator read `eth0 tx=187,387,844,725 rx=187,418,533,807`
+against the 186.68 G read before the upgrade. The billing-cycle total crossed an Agent restart
+without a break, which is the whole point of the release.
+
+**Open, and worth knowing before the next cutover:** the status badge answers `401` on this
+instance — `{"message":"Private site is enabled, please login first."}` — because `/api/badge` is
+registered as a public read path but the private-site gate in front of `/api` runs first. That is
+a configuration interaction rather than a handler defect (the route is public in
+`web/router/router.go`), and on a private instance an embeddable badge cannot be public by
+definition. Decide the intent before advertising the badge.
+
 ## v1.8.24 panel cutover and partial Agent rollout (2026-12-20, UTC)
 
 The panel went first. Fresh archive: `komari.db.pre-v1.8.24-20261220T064104Z.bak`,

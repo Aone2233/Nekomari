@@ -2,6 +2,31 @@
 
 ## Cut a release
 
+**v1.8.26 (2026-12-21, 08:54 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.26)
+from `cf0fe614`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
+`SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest
+did not move (it is still v1.8.2). Release run 10/10 including `verify the release deploys` on
+**amd64 and arm64**; image publication 2/2, panel index
+`sha256:579b8928ab801b487b37bc84c34e7c2440bb44ef13a5cfc8bee8e23b35bd3f5f`.
+
+The gate needed no retry this time, and the difference is worth keeping: the allowlists were
+extended **in the release commit itself** (`cf0fe614` adds v1.8.26 to `release.yml` and
+`docker.yml`, moves `manual-agent-release-contract.py` to `range(2, 27)` with its negative case
+at v1.8.27, and `docker-workflow-check.py` to `range(1, 27)`), main's CI went green on that
+commit *before* the tag was created, and the tag therefore passed both
+`require green ci on the release commit` and the publication gate on the first attempt. The two
+v1.8.25 lessons — tag only a commit whose CI has registered, and expect `gh run rerun` to re-read
+the workflow from the tagged commit — did not have to be relearned.
+
+Both ends were deployed the same day: the [panel cutover](./DEPLOY-OC424.md#v1826-cutover-and-agent-rollout-2026-12-21-utc)
+passed `panel-upgrade-check.sh` 9/9 with 0 restarts and 0 ERROR lines, and **all twenty
+registrations reported v1.8.26 twelve minutes later**. The two routers, the two Windows nodes, the
+staged node and the panel host's own unit each needed a different route; all of them, with the
+three failures they exposed, are in that record. The Agent change is the cycle-ledger durability
+fix, and MegaBox proves it in production: its `net_static.cycles.json` appeared one save tick
+after the upgrade with the accumulator reading 187.39 G, continuous with the 186.68 G read before
+the restart.
+
 **v1.8.25 (2026-12-20, 15:41 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.25)
 from `fa225331`, ten assets with standard `komari-agent-*` filenames plus `SHA256SUMS.txt` and
 the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest did not move, and
