@@ -10,11 +10,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
+	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/Aone2233/nekomari/web/public"
 	"github.com/gin-gonic/gin"
@@ -37,32 +39,59 @@ func ListThemes(c *gin.Context) {
 		return
 	}
 
-	entries, err := os.ReadDir(dataDir)
+	themes, skipped, err := listThemeDirectories(dataDir)
 	if err != nil {
 		api.RespondError(c, http.StatusInternalServerError, "读取主题目录失败: "+err.Error())
 		return
 	}
-
-	var themes []models.Theme
-	defaultTheme, err := public.PublicFS.ReadFile("defaultTheme/komari-theme.json")
-	if err == nil {
-		dt := models.Theme{}
-		err := json.Unmarshal(defaultTheme, &dt)
-		if err == nil {
-			themes = append(themes, dt)
-		}
-
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			themeConfigPath := filepath.Join(dataDir, entry.Name(), "komari-theme.json")
-			if themeInfo, err := loadThemeConfig(themeConfigPath); err == nil {
-				themes = append(themes, themeInfo)
-			}
-		}
+	if len(skipped) > 0 {
+		logger.Infof("theme", "目录名与 manifest.short 不一致，未列入主题列表: %v", skipped)
 	}
 
 	api.RespondSuccess(c, themes)
+}
+
+// listThemeDirectories 返回默认主题加每个已安装主题。
+//
+// 只列「目录名 == manifest.short」的目录，因为删除与切换都是按 short 定位的：
+// DeleteTheme 删的是 ./data/theme/<short>，SetTheme 写进配置的也是 <short>。目录名
+// 与 short 不一致的副本——旧安装器留下的 SAO.bak-<时间戳> 就是这种——无法被这两个
+// 动作正确寻址：它们与正式目录共享同一个 short，于是「删除 v2.0.1 那张卡片」实际删掉
+// 的是正在使用的 SAO 目录。列不出来的东西不该显示成一张卡片。
+//
+// skipped 交回调用方记录，因为一个目录从列表里消失需要能解释：否则操作员只会看到
+// 主题少了一个，而不知道它还在磁盘上。
+func listThemeDirectories(dataDir string) ([]models.Theme, []string, error) {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var themes []models.Theme
+	if defaultTheme, err := public.PublicFS.ReadFile("defaultTheme/komari-theme.json"); err == nil {
+		dt := models.Theme{}
+		if err := json.Unmarshal(defaultTheme, &dt); err == nil {
+			themes = append(themes, dt)
+		}
+	}
+
+	var skipped []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		themeInfo, err := loadThemeConfig(filepath.Join(dataDir, entry.Name(), "komari-theme.json"))
+		if err != nil {
+			continue
+		}
+		if themeInfo.Short != entry.Name() {
+			skipped = append(skipped, entry.Name())
+			continue
+		}
+		themes = append(themes, themeInfo)
+	}
+	sort.Strings(skipped)
+	return themes, skipped, nil
 }
 
 // DeleteTheme 删除主题
