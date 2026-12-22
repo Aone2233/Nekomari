@@ -13,12 +13,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/Aone2233/nekomari/internal/metricstore"
 	appconfig "github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/web/api"
 	publicapi "github.com/Aone2233/nekomari/web/api/public"
 	jsonrpc "github.com/Aone2233/nekomari/web/rpc/jsonrpc"
+	"github.com/gin-gonic/gin"
 )
 
 const (

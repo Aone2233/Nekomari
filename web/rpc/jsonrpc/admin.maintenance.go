@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	core "github.com/Aone2233/nekomari/internal/maintenance"
-	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/utils/notifier"
 )

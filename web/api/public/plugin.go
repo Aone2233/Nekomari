@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/internal/plugin"
+	"github.com/gin-gonic/gin"
 )
 
 // ServePluginFile serves a public iframe page declared in a plugin manifest

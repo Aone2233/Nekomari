@@ -17,12 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dop251/goja"
-	_ "github.com/dop251/goja_nodejs/buffer"
-	"github.com/dop251/goja_nodejs/eventloop"
-	"github.com/dop251/goja_nodejs/require"
-	_ "github.com/dop251/goja_nodejs/url"
-	_ "github.com/dop251/goja_nodejs/util"
 	childprocess "github.com/Aone2233/nekomari/pkg/jsruntime/child_process"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/console"
 	cryptomodule "github.com/Aone2233/nekomari/pkg/jsruntime/crypto"
@@ -35,6 +29,12 @@ import (
 	pathmodule "github.com/Aone2233/nekomari/pkg/jsruntime/path"
 	processmodule "github.com/Aone2233/nekomari/pkg/jsruntime/process"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/timers"
+	"github.com/dop251/goja"
+	_ "github.com/dop251/goja_nodejs/buffer"
+	"github.com/dop251/goja_nodejs/eventloop"
+	"github.com/dop251/goja_nodejs/require"
+	_ "github.com/dop251/goja_nodejs/url"
+	_ "github.com/dop251/goja_nodejs/util"
 )
 
 const defaultTimeout = 30 * time.Second

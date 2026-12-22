@@ -46,7 +46,7 @@ type publicSlaReportParams struct {
 	EntityIDs []string `json:"entity_ids"`
 
 	// Window is one of slaWindowPresets. Defaults to 24h.
-	Window string `json:"window"`
+	Window string  `json:"window"`
 	Hours  float64 `json:"hours"`
 
 	Start *time.Time `json:"start"`

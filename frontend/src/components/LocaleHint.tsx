@@ -43,5 +43,9 @@ export const LocaleHint = memo(function LocaleHint({ text, className }: {
     ALLOW_ARIA_ATTR: false,
     RETURN_DOM_FRAGMENT: true,
   });
-  return <span className={className}>{renderChildren(fragment)}</span>;
+  // dompurify 3.5 documents null here: the input could not be parsed (malformed
+  // XHTML). React escapes a text child, so the fallback cannot inject markup either
+  // -- it just cannot carry the catalog's formatting, which is visible rather than a
+  // crash on `null.childNodes`.
+  return <span className={className}>{fragment ? renderChildren(fragment) : text}</span>;
 });

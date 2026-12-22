@@ -15,9 +15,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dop251/goja"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/httpbody"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/internal/bridge"
+	"github.com/dop251/goja"
 )
 
 type abortSignalState struct {

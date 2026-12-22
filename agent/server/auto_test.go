@@ -135,6 +135,7 @@ func TestResolveAutoCaches(t *testing.T) {
 		t.Fatalf("不可达目标应保持 icmp/原目标，实际 (%s,%s)", kind1, tgt1)
 	}
 }
+
 // 真实网络验证：对两个互补目标跑完整的 probeAutoProtocol（含真实 ICMP/TCP）。
 // 默认跳过（网络测试不应拖慢常规 go test），用环境变量显式开启：
 //

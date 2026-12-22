@@ -27,13 +27,13 @@ import (
 type Verdict string
 
 const (
-	VerdictBothOK       Verdict = "both_ok"        // ICMP 与 TCP 都可达
-	VerdictICMPOnly     Verdict = "icmp_only"      // 仅 ICMP 可达
-	VerdictTCPOnly      Verdict = "tcp_only"       // 仅 TCP 可达（不响应 ICMP）
-	VerdictTCPUntested  Verdict = "tcp_ok_icmp_untested" // TCP 通，但 ICMP 没测成（权限不足）
-	VerdictICMPDenied   Verdict = "icmp_denied"    // ICMP 因权限失败
-	VerdictUnreachable  Verdict = "unreachable"    // 都不可达
-	VerdictDNSFailure   Verdict = "dns_failure"    // 域名解析失败
+	VerdictBothOK      Verdict = "both_ok"              // ICMP 与 TCP 都可达
+	VerdictICMPOnly    Verdict = "icmp_only"            // 仅 ICMP 可达
+	VerdictTCPOnly     Verdict = "tcp_only"             // 仅 TCP 可达（不响应 ICMP）
+	VerdictTCPUntested Verdict = "tcp_ok_icmp_untested" // TCP 通，但 ICMP 没测成（权限不足）
+	VerdictICMPDenied  Verdict = "icmp_denied"          // ICMP 因权限失败
+	VerdictUnreachable Verdict = "unreachable"          // 都不可达
+	VerdictDNSFailure  Verdict = "dns_failure"          // 域名解析失败
 )
 
 // ICMPStat 是一次 ICMP 探测的统计。

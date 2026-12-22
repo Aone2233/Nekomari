@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	netcheckMaxPorts   = 16               // 单次最多测这么多端口，避免被当作端口扫描器
-	netcheckMaxCount   = 10               // ICMP 次数上限
-	netcheckMaxTimeout = 5 * time.Second  // 单次探测超时上限
+	netcheckMaxPorts   = 16              // 单次最多测这么多端口，避免被当作端口扫描器
+	netcheckMaxCount   = 10              // ICMP 次数上限
+	netcheckMaxTimeout = 5 * time.Second // 单次探测超时上限
 )
 
 func init() {
