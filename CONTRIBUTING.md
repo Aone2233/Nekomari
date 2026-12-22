@@ -24,6 +24,7 @@ Run the hermetic tests the way CI does:
 ```bash
 go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'
 (cd agent && go test ./... -count=1 -skip 'TestICMPPing|TestTCPPing|TestHTTPPing')
+gofmt -l $(git ls-files '*.go')   # must print nothing; CI fails on any output
 ```
 
 It is a denylist, not an allowlist. An allowlist was in use here until 2026-10-13 and

@@ -19,9 +19,9 @@ func TestDecide(t *testing.T) {
 	opt := Options{}
 
 	cases := []struct {
-		name    string
-		mutate  func(*Report)
-		want    Verdict
+		name   string
+		mutate func(*Report)
+		want   Verdict
 	}{
 		{
 			name:   "两者都通",
@@ -142,9 +142,9 @@ func TestRunLoopback(t *testing.T) {
 // 端口写在目标里（host:port）时，应被并入待测端口列表。
 func TestRunPortInTarget(t *testing.T) {
 	rep := Run("127.0.0.1:8080", Options{
-		Ports:   []int{9},
-		Count:   1,
-		Timeout: 300 * time.Millisecond,
+		Ports:    []int{9},
+		Count:    1,
+		Timeout:  300 * time.Millisecond,
 		SkipICMP: true,
 	})
 	found := false

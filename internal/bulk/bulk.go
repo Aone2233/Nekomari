@@ -40,10 +40,10 @@ type Outcome struct {
 
 // Report is the whole result of one bulk edit.
 type Report struct {
-	Applied   int       `json:"applied"`
-	Failed    int       `json:"failed"`
-	Total     int       `json:"total"`
-	Outcomes  []Outcome `json:"outcomes"`
+	Applied  int       `json:"applied"`
+	Failed   int       `json:"failed"`
+	Total    int       `json:"total"`
+	Outcomes []Outcome `json:"outcomes"`
 	// FieldNames are the fields the edit touched, echoed back so an operator can confirm
 	// what was applied without re-reading the request they sent.
 	FieldNames []string `json:"field_names"`

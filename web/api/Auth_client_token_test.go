@@ -37,8 +37,8 @@ func TestExtractClientTokenAcceptsBearerHeader(t *testing.T) {
 // "服务端先发、agent 后升"的顺序不会把在跑的节点踢下线。
 func TestExtractClientTokenKeepsQueryParams(t *testing.T) {
 	cases := map[string]string{
-		"/api/me?token=query-token":             "query-token",
-		"/api/me?Authorization=legacy-token":    "legacy-token",
+		"/api/me?token=query-token":          "query-token",
+		"/api/me?Authorization=legacy-token": "legacy-token",
 	}
 	for target, want := range cases {
 		c := newAuthTestContext("GET", target, nil)

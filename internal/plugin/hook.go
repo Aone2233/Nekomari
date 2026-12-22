@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dop251/goja"
 	"github.com/Aone2233/nekomari/pkg/jsruntime"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/httpbody"
+	"github.com/dop251/goja"
 )
 
 // hookKind identifies the HTTP hook phase.

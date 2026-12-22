@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
@@ -14,6 +13,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/public"
+	"github.com/gin-gonic/gin"
 )
 
 func GetPublicInfo() (map[string]interface{}, error) {

@@ -55,8 +55,8 @@ func TestAnOlderTargetResolvesForARollback(t *testing.T) {
 // unreleased build by accident is worse than refusing.
 func TestDraftsAndPrereleasesAreNotTargets(t *testing.T) {
 	releases := []githubRelease{
-		release("v0.2.0", true, false, "nekomari-agent-linux-amd64"),  // draft
-		release("v0.2.0", false, true, "nekomari-agent-linux-amd64"),  // prerelease
+		release("v0.2.0", true, false, "nekomari-agent-linux-amd64"), // draft
+		release("v0.2.0", false, true, "nekomari-agent-linux-amd64"), // prerelease
 		release("v0.2.0-rc1", false, true, "nekomari-agent-linux-amd64"),
 	}
 	for _, target := range []string{"0.2.0", "v0.2.0", "0.2.0-rc1"} {

@@ -521,6 +521,23 @@ jobs:
         if: runner.os == 'Windows'
         run: ./deploy/upgrade-agent.test.ps1
 
+      - name: Check gofmt
+        # gofmt was never a gate here: `go vet` type-checks but says nothing about
+        # layout, so 46 files had drifted into unsorted imports and the drift stayed
+        # invisible until someone ran the tool by hand. It is one command, and the
+        # same command a contributor runs, which is why it is a step and not a lint
+        # config. Linux only: the answer does not depend on the runner.
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          unformatted=$(gofmt -l $(git ls-files '*.go'))
+          if [ -n "$unformatted" ]; then
+            echo "Not gofmt'd:"
+            echo "$unformatted"
+            echo "Fix with: gofmt -w \$(git ls-files '*.go')"
+            exit 1
+          fi
+
       - name: Vet server
         run: go vet ./...
 

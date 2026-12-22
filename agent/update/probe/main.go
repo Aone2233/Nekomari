@@ -7,7 +7,7 @@
 //
 // Build and run on the node in question:
 //
-//     cd agent && GOFLAGS=-mod=mod go run ./update/probe -tag v0.1.44 -asset komari-agent-linux-amd64
+//	cd agent && GOFLAGS=-mod=mod go run ./update/probe -tag v0.1.44 -asset komari-agent-linux-amd64
 //
 // It only reads: no download, no replacement, no service restart.
 package main

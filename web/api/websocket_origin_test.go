@@ -43,9 +43,9 @@ func TestCheckWebSocketOriginAcceptsCredentialledNonBrowserClients(t *testing.T)
 		want    bool
 	}{
 		{
-			name: "agent with the credential in the query string (legacy)",
+			name:  "agent with the credential in the query string (legacy)",
 			query: "?token=agent-token",
-			want: true,
+			want:  true,
 		},
 		{
 			name:    "agent with the credential in the Authorization header",

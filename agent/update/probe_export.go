@@ -47,11 +47,11 @@ func FindReleaseByTagForProbe(releases []ReleaseForProbe, tag, assetName string)
 	}
 	candidate, ok := findReleaseByTag(converted, tag, assetName)
 	return CandidateForProbe{
-		TagName:         candidate.TagName,
-		AssetName:       candidate.Asset.Name,
-		AssetURL:        candidate.Asset.BrowserDownloadURL,
-		ChecksumName:    candidate.Checksum.Name,
-		ChecksumURL:     candidate.Checksum.BrowserDownloadURL,
+		TagName:      candidate.TagName,
+		AssetName:    candidate.Asset.Name,
+		AssetURL:     candidate.Asset.BrowserDownloadURL,
+		ChecksumName: candidate.Checksum.Name,
+		ChecksumURL:  candidate.Checksum.BrowserDownloadURL,
 	}, ok
 }
 

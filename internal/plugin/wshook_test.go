@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/Aone2233/nekomari/web/connection"
+	"github.com/gin-gonic/gin"
 )
 
 // wsManifest is a plugin manifest that declares the hooks permission (the

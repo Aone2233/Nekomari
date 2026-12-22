@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dop251/goja"
-	"github.com/dop251/goja_nodejs/buffer"
-	"github.com/dop251/goja_nodejs/require"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/events"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/fs"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/internal/bridge"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/internal/writequeue"
+	"github.com/dop251/goja"
+	"github.com/dop251/goja_nodejs/buffer"
+	"github.com/dop251/goja_nodejs/require"
 )
 
 type childCommandOptions struct {
