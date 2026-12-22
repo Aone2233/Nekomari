@@ -995,14 +995,6 @@ func uploadChunkCount(size, chunkSize int64) int64 {
 	return (size + chunkSize - 1) / chunkSize
 }
 
-func parseInt64Query(c *gin.Context, name string) (int64, error) {
-	value := c.Query(name)
-	if value == "" {
-		return 0, fmt.Errorf("%s is required", name)
-	}
-	return strconv.ParseInt(value, 10, 64)
-}
-
 func respondTransferError(c *gin.Context, err error) {
 	if err == nil {
 		err = errors.New("file transfer failed")

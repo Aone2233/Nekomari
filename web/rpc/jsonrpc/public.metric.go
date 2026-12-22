@@ -1758,26 +1758,6 @@ func publicPingLossRate(latencyPoints, lossPoints []metric.AggregatePoint, total
 	return float64(lost) / float64(total) * 100, valid, true
 }
 
-func weightedAggregateValue(points []metric.AggregatePoint, skipNegative bool) (*float64, int) {
-	sum := 0.0
-	count := 0
-	for _, point := range points {
-		if point.Count <= 0 {
-			continue
-		}
-		if skipNegative && point.Value < 0 {
-			continue
-		}
-		sum += point.Value * float64(point.Count)
-		count += point.Count
-	}
-	if count == 0 {
-		return nil, 0
-	}
-	value := sum / float64(count)
-	return &value, count
-}
-
 // Quantiles must come from one globally merged digest, never averaged buckets.
 func singleAggregateValue(points []metric.AggregatePoint) *float64 {
 	if len(points) != 1 || points[0].Count <= 0 || points[0].Value < 0 {
