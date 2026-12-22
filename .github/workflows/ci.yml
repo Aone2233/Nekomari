@@ -447,6 +447,27 @@ jobs:
           # header of script/asset-budget.mjs.
           node script/asset-budget.mjs dist --check
 
+      - name: Audit production dependencies
+        working-directory: frontend
+        # The server and the agent have had `govulncheck` since a release was blocked
+        # by a stdlib advisory (see vulnerability-scan). The frontend had nothing:
+        # `npm audit` was never run here, and on 2026-12-22 it reported 27 advisories,
+        # three of them in packages that ship inside the bundle (dompurify,
+        # react-router-dom, zod). Those are fixed; this is the gate that keeps them
+        # fixed.
+        #
+        # `--omit=dev` because the dev chain cannot reach an artifact — Vite's
+        # launch-editor advisories need a Vite major to clear, and gating on them
+        # would make every unrelated PR red for something no user can hit. That is a
+        # denylist of one tree, not of the advisory database: anything that ships is
+        # in scope.
+        #
+        # `--audit-level=high` because the one remaining production advisory is
+        # moderate (i18next's deepExtend, no fix inside major 25) and is recorded in
+        # docs/OPEN-WORK.md rather than hidden by a lowered floor. Raise the floor
+        # when that bump lands.
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Build theme packer
         shell: bash
         run: |
