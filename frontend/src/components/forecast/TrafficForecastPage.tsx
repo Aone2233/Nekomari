@@ -52,6 +52,21 @@ export interface ForecastRow {
   crosses_in_cycle: boolean;
   basis: ForecastBasis;
   warning?: { threshold: number; projected_fraction: number; message: string };
+  /** The window this row was projected over; equal to the page's cycle for an "agent" node. */
+  cycle_start?: string;
+  cycle_end?: string;
+  cycle_own?: boolean;
+  /**
+   * The panel's own period total beside what the node reported, for a node the panel defines a period
+   * for. Absent means "the panel defines nothing here", which is not the same as a measured zero.
+   */
+  cycle_shadow?: boolean;
+  cycle_panel_in?: number;
+  cycle_panel_out?: number;
+  cycle_agent_in?: number;
+  cycle_agent_out?: number;
+  cycle_drift_in?: number;
+  cycle_drift_out?: number;
 }
 
 export interface ForecastCycle {
@@ -229,6 +244,34 @@ export const TrafficForecastPage: React.FC<TrafficForecastPageProps> = ({
                         <Text size="1" color="gray">
                           {" "}
                           · {row.limit_type}
+                        </Text>
+                      ) : null}
+                      {row.cycle_shadow ? (
+                        // The evidence for the publish switch-over: the panel's own total beside the
+                        // node's. Amber when they disagree by more than 5%, the same threshold the
+                        // server logs at, so the page and the log do not tell different stories.
+                        <Text
+                          size="1"
+                          color={
+                            Math.abs(row.cycle_drift_in ?? 0) * 100 >
+                            5 * (row.cycle_agent_in ?? 0)
+                              ? "amber"
+                              : "gray"
+                          }
+                          data-testid="forecast-row-cycle"
+                        >
+                          <br />
+                          {t("forecast.cyclePanel")
+                            .replace("{{panel}}", formatBytes(row.cycle_panel_in ?? 0))
+                            .replace(
+                              "{{agent}}",
+                              formatBytes(row.cycle_agent_in ?? 0)
+                            )}
+                        </Text>
+                      ) : row.cycle_own ? (
+                        <Text size="1" color="gray">
+                          <br />
+                          {t("forecast.cycleOwn")}
                         </Text>
                       ) : null}
                     </Table.Cell>

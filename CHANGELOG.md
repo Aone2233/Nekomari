@@ -56,6 +56,16 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   changed, which is not negative traffic), and otherwise the delta is the difference. The first report
   of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
   it would be worse.
+- **The forecast page shows the panel's own period total beside the node's.** Each row now carries
+  `cycle_start`/`cycle_end`/`cycle_own` (which window it was projected over, and whether that window
+  is the node's own) plus the shadow when one exists: `cycle_panel_*` computed from the kernel
+  counters, `cycle_agent_*` as the node reported them, and the drift between. It is the evidence the
+  publish switch-over needs, on the page that already exists for per-node accounting rather than in a
+  new one, and it is measured server-side in the same call — twenty extra primary-key reads at most,
+  and none at all for nodes the panel does not define. The row leaves the block out entirely when
+  `cycle_shadow` is false, because "the panel defines nothing for this node" and "the panel measured
+  zero" must not look the same; the amber threshold is 5%, the same one the server logs at, so the page
+  and the log cannot tell different stories.
 - **The node dialog can set a node's billing period.** A "billing cycle" block beside the existing
   allowance block: the four modes, and only the fields the chosen mode uses (reset day and time for
   `monthly`, interval and anchor for `fixed_days`/`manual`, timezone for all three). The default stays

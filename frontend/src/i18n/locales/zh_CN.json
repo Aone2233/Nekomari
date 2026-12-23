@@ -100,13 +100,13 @@
       "token": "Token 令牌",
       "tokenPlaceholder": "请输入 Token",
       "trafficLimit": "流量阈值",
+      "trafficLimit_description": "用于首页流量进度条，设置为 0 B 禁用。",
       "trafficLimitType": "统计方式",
       "trafficLimitType_down": "仅下载",
       "trafficLimitType_max": "取最大",
       "trafficLimitType_min": "取最小",
       "trafficLimitType_sum": "总和",
       "trafficLimitType_up": "仅上传",
-      "trafficLimit_description": "用于首页流量进度条，设置为 0 B 禁用。",
       "waiting": "等待..."
     },
     "nodeTable": {
@@ -818,6 +818,8 @@
     "basisDetail": "{{samples}} 个样本，覆盖周期 {{coverage}}%，±{{uncertainty}}%",
     "crosses": "触顶剩余",
     "cycleDay": "账期日",
+    "cycleOwn": "本节点自有账期",
+    "cyclePanel": "面板 {{panel}} / 节点 {{agent}}",
     "cycleWindow": "本周期",
     "error": "无法应用",
     "exceeding": "{{count}} 个预计超限",

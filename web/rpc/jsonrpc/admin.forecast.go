@@ -11,6 +11,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/cycle"
 	"github.com/Aone2233/nekomari/internal/forecast"
+	"github.com/Aone2233/nekomari/internal/trafficcycle"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/utils/notifier"
 )
@@ -82,13 +83,26 @@ type forecastRow struct {
 	CycleEnd   string `json:"cycle_end,omitempty"`
 	CycleOwn   bool   `json:"cycle_own"`
 
+	// The shadow, when the panel accumulates one for this node. Shown beside the projection because it
+	// is the evidence for whether the panel's own accounting can be trusted: `cycle_panel_*` is computed
+	// from the kernel counters, `cycle_agent_*` is what the node reported for the same period, and the
+	// drift is the difference. Absent (cycle_shadow false) means the node is in "agent" mode and the
+	// panel defines nothing, which is not a zero.
+	CycleShadow   bool  `json:"cycle_shadow"`
+	CyclePanelIn  int64 `json:"cycle_panel_in,omitempty"`
+	CyclePanelOut int64 `json:"cycle_panel_out,omitempty"`
+	CycleAgentIn  int64 `json:"cycle_agent_in,omitempty"`
+	CycleAgentOut int64 `json:"cycle_agent_out,omitempty"`
+	CycleDriftIn  int64 `json:"cycle_drift_in,omitempty"`
+	CycleDriftOut int64 `json:"cycle_drift_out,omitempty"`
+
 	Basis forecast.Basis `json:"basis"`
 	// Warnings is how many forecast warnings this node has been sent this cycle, so an operator can see
 	// that a notification went out rather than having to check the log.
 	Warning *forecast.Warning `json:"warning,omitempty"`
 }
 
-func adminGetTrafficForecast(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminGetTrafficForecast(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		ResetDay int `json:"reset_day"`
 	}
@@ -118,7 +132,7 @@ func adminGetTrafficForecast(_ context.Context, req *rpc.JsonRpcRequest) (any, *
 
 	rows := make([]forecastRow, 0, len(allClients))
 	for _, client := range allClients {
-		rows = append(rows, forecastRowFor(client, window, day))
+		rows = append(rows, forecastRowFor(ctx, client, window, day))
 	}
 	// Worth-attention first: a node projected to exceed its limit, then one whose crossing is in this
 	// cycle, then the rest by how full they are. A page that listed by uuid would bury the one row the
@@ -146,7 +160,7 @@ func adminGetTrafficForecast(_ context.Context, req *rpc.JsonRpcRequest) (any, *
 }
 
 // forecastRowFor projects one node, or reports why it could not be.
-func forecastRowFor(client models.Client, window cycle.Cycle, day int) forecastRow {
+func forecastRowFor(ctx context.Context, client models.Client, window cycle.Cycle, day int) forecastRow {
 	row := forecastRow{
 		UUID:       client.UUID,
 		Name:       client.Name,
@@ -167,6 +181,20 @@ func forecastRowFor(client models.Client, window cycle.Cycle, day int) forecastR
 	row.CycleStart = nodeWindow.Start.Format(time.RFC3339)
 	row.CycleEnd = nodeWindow.End.Format(time.RFC3339)
 	row.CycleOwn = nodeWindow.Start != window.Start || nodeWindow.Location != window.Location
+
+	// Only nodes the panel defines a period for have a shadow; for everyone else this is one avoided
+	// query per row rather than a zero that would read as "the panel measured nothing".
+	if cfg := trafficcycle.ConfigOf(client); cfg.Mode != "" && cfg.Mode != cycle.ModeAgent {
+		shadow, err := trafficcycle.Current(ctx, dbcore.GetDBInstance(), cfg, client.UUID, time.Now().UTC())
+		if err == nil {
+			row.CycleShadow = true
+			row.CyclePanelIn, row.CyclePanelOut = shadow.In, shadow.Out
+			row.CycleAgentIn, row.CycleAgentOut = shadow.AgentIn, shadow.AgentOut
+			row.CycleDriftIn, row.CycleDriftOut = shadow.In-shadow.AgentIn, shadow.Out-shadow.AgentOut
+		}
+		// A missing row is not an error here: the node may have been configured a minute ago, and the
+		// shadow only starts at its next report.
+	}
 	row.UsedBytes = projection.UsedBytes
 	row.UsedBytesKnown = projection.Basis.Samples > 0 && projection.UsedBytes >= 0
 	row.ProjectedBytes = projection.ProjectedBytes
