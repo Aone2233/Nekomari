@@ -820,6 +820,7 @@ func doInitialize() error {
 		&models.UnlockReport{},
 		&models.MaintenanceWindow{},
 		&models.CertificateAlert{},
+		&models.Event{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create tables: %w", err)

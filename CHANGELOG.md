@@ -8,7 +8,39 @@ Nekomari's own.
 
 ## [Unreleased]
 
-Record keeping: four rows that described one thing twice. No code, no wire, no schema.
+Record keeping, and one schema addition: an `events` table that makes a reboot a row instead of a
+number. Nothing on the wire changes — no protocol field, no new task, no config key.
+
+- **A reboot was a counter, so "how many" was answerable and "when" was not — and a panel restart
+  lost the next one.** `system.restarts` decides a reboot by comparing boot identities inside the
+  metric store's in-memory report batch: the evidence is per-process, so the counter forgets what it
+  was comparing against whenever the panel restarts, and a reboot that happens while the panel is
+  down is never counted. There is now an `events` table (`database/models/Event.go`) written from
+  the report path against a boot identity persisted on the node row (`clients.last_boot_id_hash`,
+  `recordBootEvent` in `web/api/client/ingest.go`), and read by `admin:getEvents`
+  (`web/rpc/jsonrpc/admin.events.go`). The counter is left exactly as it was: changing a released
+  metric's meaning is a separate decision, and it is recorded as open.
+- **Public address changes had no record at all.** `recordAddressEvent`
+  (`web/api/client/uploadBasicInfo.go`) stores an `ip_change` event with `[old, new]` per family,
+  from the address the **agent reported** and before the panel's fallback fills an unprobed family in
+  — the fallback is the connection peer, so comparing it would turn a proxy in front of the panel
+  into a node that changes address every round.
+- **Both comparisons treat an empty value as unknown, not as a change.** A node that has never sent a
+  boot identity has not rebooted, and a family whose probe failed has not moved; requiring two known
+  values is the same rule the traffic accounting already applies (`bootChanged`), restated where an
+  operator can see the result. An agent that stops sending an identity therefore keeps the stored one
+  instead of erasing it.
+- Rows keep 90 days, pruned on the scheduler (`events:prune`, every 6h), and an open interval is
+  never aged out by its start. Shape after `ruanun/simple-server-status` (极简探针): one table for
+  every kind, instant events carrying `ended_at == started_at`, a per-kind detail blob. Its
+  event-stream-to-subscribers was deliberately not copied — the panel already has a WebSocket hub for
+  reports and a second push path is a second thing to keep consistent. The reasoning is in the
+  package comment.
+
+Verified: `go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'` → 69 packages ok, no
+failures; `gofmt -l $(git ls-files '*.go')` clean and `go vet ./...` silent. The new tests cover the two decisions (a transition between two
+known identities is an event; a missing one is not), the persisted column, the pruner's treatment of
+an open row, the filter path, and that the RPC method is actually registered.
 
 - **The mutation-envelope count disagreed with itself inside one file, 163 lines apart.** The
   2026-12-22 remeasurement (`f996f4a4`) corrected D10 and two other rows but left the

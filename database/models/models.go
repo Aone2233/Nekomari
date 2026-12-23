@@ -29,6 +29,12 @@ type Client struct {
 	SwapTotal        int64  `json:"swap_total" gorm:"type:bigint"`
 	DiskTotal        int64  `json:"disk_total" gorm:"type:bigint"`
 	Version          string `json:"version,omitempty" gorm:"type:varchar(100)"`
+	// LastBootIDHash is the boot identity this node last reported, kept in the panel's database.
+	// The metric store compares boot ids inside an in-memory report batch, so a panel restart
+	// forgets what it was comparing against and the next reboot goes uncounted; this column is the
+	// durable copy that the event log reads. Never serialised: it is panel bookkeeping, and an
+	// operator has no use for a truncated hash.
+	LastBootIDHash string `json:"-" gorm:"type:varchar(16);not null;default:''"`
 	// TargetVersion is the release the panel pinned this node to, or empty when
 	// the node should track releases again. It lives in the panel's database, not
 	// only in the agent's memory, so a rollout survives a panel restart: the panel

@@ -314,6 +314,12 @@ func registerScheduledWork() error {
 	if err := scheduler.AddContextFunc("metrics:retention", "@every 1h", true, cleanupMetricStore); err != nil {
 		logger.ErrorArgs("server", "Failed to add metric retention scheduled task:", err)
 	}
+	// The event log keeps 90 days and prunes on a timer rather than on write: these rows are an
+	// operator timeline, read rarely and in bulk, so aging them out on a schedule costs one scan
+	// every six hours instead of a delete decision on every report.
+	if err := scheduler.AddContextFunc("events:prune", "@every 6h", true, pruneLifecycleEvents); err != nil {
+		logger.ErrorArgs("server", "Failed to add lifecycle event prune task:", err)
+	}
 	if err := scheduler.AddFunc("notifier:traffic", "@every 1m", notifier.CheckTraffic); err != nil {
 		logger.ErrorArgs("server", "Failed to add traffic notification task:", err)
 	}

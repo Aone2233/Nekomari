@@ -7,11 +7,14 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/database/clients"
+	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/eventlog"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
+	"gorm.io/gorm"
 )
 
 // ingest.go
@@ -30,6 +33,12 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 		return err
 	}
 	normalizeReportFingerprints(&report)
+	// Recorded here rather than in the metric store because this is the only place that both sees
+	// the report and can read the identity the panel stored: the metric store compares boot ids
+	// inside its in-memory batch, which a panel restart forgets.
+	if err := recordBootEvent(ctx, uuid, report); err != nil {
+		logger.Warnf("client-api", "Failed to record boot event for client %s: %v", uuid, err)
+	}
 	clamped, err := clients.NormalizeReportResources(&report)
 	if err != nil {
 		return err
@@ -93,6 +102,42 @@ func normalizeReportTimestamp(report *v2.Report, receivedAt time.Time) error {
 		report.UpdatedAt = report.SampledAt.UTC()
 	}
 	return nil
+}
+
+// recordBootEvent persists the node's boot identity and records a reboot event when it changed.
+//
+// One primary-key read per report, and a write only when the value differs from the stored one.
+// The read is deliberately not cached in memory: the point of the column is that the panel can
+// still recognise a reboot after it restarts, which a cache would quietly undo.
+//
+// An empty boot_id_hash is *unknown*, not a value: agents that predate the field send none, and a
+// transition from no evidence to evidence is not a reboot (same rule as eventlog.Rebooted).
+func recordBootEvent(ctx context.Context, uuid string, report v2.Report) error {
+	return recordBootEventOn(ctx, dbcore.GetDBInstance(), uuid, report)
+}
+
+// recordBootEventOn is the part that can be tested without the panel's global database handle.
+func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.Report) error {
+	if report.BootIDHash == "" {
+		return nil
+	}
+	db = db.WithContext(ctx)
+	var previous string
+	if err := db.Model(&models.Client{}).Where("uuid = ?", uuid).Pluck("last_boot_id_hash", &previous).Error; err != nil {
+		return err
+	}
+	if eventlog.Rebooted(previous, report.BootIDHash) {
+		if err := eventlog.Record(ctx, db, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
+			"boot_id_hash":          report.BootIDHash,
+			"previous_boot_id_hash": previous,
+		}); err != nil {
+			return err
+		}
+	}
+	if previous == report.BootIDHash {
+		return nil
+	}
+	return db.Model(&models.Client{}).Where("uuid = ?", uuid).Update("last_boot_id_hash", report.BootIDHash).Error
 }
 
 // ingestBasicInfo 保存客户端基础信息。fallbackIP 在上报未携带 IP 时用作兜底。
