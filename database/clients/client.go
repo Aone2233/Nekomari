@@ -13,7 +13,9 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/database/tasks"
 	"github.com/Aone2233/nekomari/internal/clientguard"
+	"github.com/Aone2233/nekomari/internal/cycle"
 	"github.com/Aone2233/nekomari/internal/pingguard"
+	"github.com/Aone2233/nekomari/internal/trafficcycle"
 	"github.com/Aone2233/nekomari/utils"
 
 	"github.com/google/uuid"
@@ -275,6 +277,15 @@ func SaveClient(updates map[string]interface{}) error {
 		}
 	}
 
+	// A node's billing period is stored as six columns that only make sense together: a mode with a
+	// day, a time, an interval and a zone. Validating them here rather than only in
+	// admin:setClientCycle closes the other way in -- admin:editClient takes a free map -- because a
+	// mode the panel cannot resolve would make every later report of that node log a failure, and a
+	// day of 0 would leave the panel quietly accumulating nothing.
+	if err := validateCycleUpdate(db, clientUUID, updates); err != nil {
+		return err
+	}
+
 	updates["updated_at"] = time.Now().UTC()
 
 	err := db.Model(&models.Client{}).Where("uuid = ?", clientUUID).Updates(updates).Error
@@ -282,6 +293,110 @@ func SaveClient(updates map[string]interface{}) error {
 		return err
 	}
 	return nil
+}
+
+// cycleColumns is the billing-period fields, named once so a partial update can be validated against
+// the row it applies to instead of against zero values.
+var cycleColumns = []string{"cycle_mode", "cycle_reset_day", "cycle_reset_time", "cycle_interval_days", "cycle_anchor_at", "cycle_timezone"}
+
+func validateCycleUpdate(db *gorm.DB, clientUUID string, updates map[string]interface{}) error {
+	touched := false
+	for _, column := range cycleColumns {
+		if _, ok := updates[column]; ok {
+			touched = true
+			break
+		}
+	}
+	if !touched {
+		return nil
+	}
+	var current models.Client
+	if err := db.Select(cycleColumns).Where("uuid = ?", clientUUID).Take(&current).Error; err != nil {
+		return err
+	}
+	_, err := cycleConfigFromUpdate(current, updates)
+	return err
+}
+
+// cycleConfigFromUpdate overlays the fields this update carries onto the stored config and validates
+// the result. JSON numbers arrive as float64, so the conversions are explicit rather than by
+// reflection: a stray "many" for a day is an error, not a zero.
+func cycleConfigFromUpdate(current models.Client, updates map[string]interface{}) (cycle.Config, error) {
+	cfg := trafficcycle.ConfigOf(current)
+	asInt := func(key string) (int, error) {
+		switch value := updates[key].(type) {
+		case float64:
+			if value != math.Trunc(value) || value < -1e9 || value > 1e9 {
+				return 0, fmt.Errorf("%s must be a whole number", key)
+			}
+			return int(value), nil
+		case int:
+			return value, nil
+		case json.Number:
+			parsed, err := value.Int64()
+			if err != nil {
+				return 0, fmt.Errorf("%s must be a whole number", key)
+			}
+			return int(parsed), nil
+		default:
+			return 0, fmt.Errorf("%s must be a whole number, got %T", key, updates[key])
+		}
+	}
+
+	if value, ok := updates["cycle_mode"]; ok {
+		mode, isString := value.(string)
+		if !isString {
+			return cfg, fmt.Errorf("cycle_mode must be a string")
+		}
+		cfg.Mode = cycle.Mode(mode)
+	}
+	if _, ok := updates["cycle_reset_day"]; ok {
+		day, err := asInt("cycle_reset_day")
+		if err != nil {
+			return cfg, err
+		}
+		cfg.ResetDay = day
+	}
+	if value, ok := updates["cycle_reset_time"]; ok {
+		text, isString := value.(string)
+		if !isString {
+			return cfg, fmt.Errorf("cycle_reset_time must be a string")
+		}
+		cfg.ResetTime = text
+	}
+	if _, ok := updates["cycle_interval_days"]; ok {
+		days, err := asInt("cycle_interval_days")
+		if err != nil {
+			return cfg, err
+		}
+		cfg.IntervalDays = days
+	}
+	if value, ok := updates["cycle_anchor_at"]; ok {
+		switch typed := value.(type) {
+		case nil:
+			cfg.Anchor = nil
+		case string:
+			if typed == "" {
+				cfg.Anchor = nil
+			} else {
+				anchor, err := time.Parse(time.RFC3339, typed)
+				if err != nil {
+					return cfg, fmt.Errorf("cycle_anchor_at must be RFC3339")
+				}
+				cfg.Anchor = &anchor
+			}
+		default:
+			return cfg, fmt.Errorf("cycle_anchor_at must be an RFC3339 string")
+		}
+	}
+	if value, ok := updates["cycle_timezone"]; ok {
+		text, isString := value.(string)
+		if !isString {
+			return cfg, fmt.Errorf("cycle_timezone must be a string")
+		}
+		cfg.Timezone = text
+	}
+	return cfg.Normalize()
 }
 
 // SetAgentUpdateState writes the rollout state the panel has persisted for one

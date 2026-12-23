@@ -56,6 +56,14 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   changed, which is not negative traffic), and otherwise the delta is the difference. The first report
   of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
   it would be worse.
+- **The cycle columns are validated on the second way in.** `admin:editClient` takes a free map and
+  `clients.SaveClient` writes any column it is handed, so a client could store a mode the panel cannot
+  resolve (every later report of that node would log a failure) or a reset day of 0 (the panel would
+  accumulate nothing, silently). `SaveClient` now validates the *merged* config — the update overlaid
+  on the stored row — when any cycle field is present, and refuses a non-whole day, a reset time that
+  is not `HH:MM:SS`, an unknown zone, or a `fixed_days`/`manual` mode without an anchor. Switching back
+  to `agent` deliberately ignores the leftover fields, because "the panel defines nothing" is a
+  complete answer whatever the others say.
 - **The forecast now projects each node over its own period.** `notifier.cycleWindowFor` prefers the
   node's definition and falls back to the fleet-wide reset day in the panel's zone, which is what every
   forecast used before and what a node in `agent` mode still gets. A config that is present but
