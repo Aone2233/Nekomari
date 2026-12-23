@@ -89,3 +89,8 @@ node_modules/
 # Python bytecode from the audit scripts (docs/audits/**/*.py).
 __pycache__/
 *.pyc
+
+# A tool's dropped attachment: a pasted screenshot, written into a 0700 directory beside the
+# checkout. Same rule as /.accuracy-smoke/ -- it is not the repository's, and left untracked it
+# turns every `git status` into a question about someone else's file.
+/.pebrel-drop-*/

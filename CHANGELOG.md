@@ -6,6 +6,37 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+Record keeping: four rows that described one thing twice. No code, no wire, no schema.
+
+- **The mutation-envelope count disagreed with itself inside one file, 163 lines apart.** The
+  2026-12-22 remeasurement (`f996f4a4`) corrected D10 and two other rows but left the
+  repository-hygiene row saying `~24 call sites` and "only the node table uses the shared helper",
+  which that same commit had named as no longer true. Remeasured with the definition written down:
+  25 sites in 15 files outside the two helpers, **15 of them never testing `response.ok`**, so a 500
+  carrying `{"status":"success"}` reads as saved there. Both rows now carry one figure and the grep
+  that produces it; the 12 the row carried on 2026-12-22 stated no definition and does not
+  reproduce, which is why it is replaced rather than cited.
+- **`LONG-TERM-PLAN.md`'s "Current Delivery Checkpoint" is a dated record now.** Written
+  2026-12-02, it still called v1.8.13 the latest delivery, counted 21 registrations and held
+  Windows-WAN on v1.8.7, and listed roles as remaining v1.9.0 scope — roles shipped in v1.8.14 four
+  days later, and the roster is 20. The section keeps its body, because that is what the day said,
+  and gains a retitling and a pointer to OPEN-WORK, which is the only live list.
+- **Two rows asked the owner to decide about two paths that do not exist.** D7 and the operations
+  row wanted `topology/` and `docs/OC424-MTPROTO.md` committed or deleted. Neither is in the
+  working tree, and neither was ever committed — `git log -- topology` and `git ls-files` are both
+  empty — so there was nothing left to choose between. Both rows are gone. If the MTProto document
+  still exists outside a checkout it should return as its own commit, with the secret scan its
+  author ran.
+- **A tool's dropped screenshot sat in the repository root.** `.pebrel-drop-*/` held a 720 KB PNG,
+  untracked and unignored: the `git status` pollution `.accuracy-smoke` is already ignored for. The
+  file is deleted and the pattern ignored.
+- Folded in from the nine commits that landed after the v1.8.27 tag with no note: the `gofmt` CI
+  gate and the formatting it had never enforced (`f705471f`), the production `npm audit --omit=dev`
+  step with the three advisories it found taken (`541b9d81`), two helpers nothing called
+  (`1d9e173d`), and a sorted i18n source catalog (`95d4d102`).
+
 ## [1.8.27] — 2026-12-21 (the billing-cycle total reaches the panel)
 
 Two changes on the wire and one read-path change: the Agent now says *explicitly* whether its

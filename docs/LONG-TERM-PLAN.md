@@ -125,7 +125,14 @@ for confirmed third-party defects, and its interaction checks remain open.
 - Quarterly panel rollback drill (< 5 min) and monthly restore check
   (RPO ≤ 24 h, RTO ≤ 30 min).
 
-## Current Delivery Checkpoint (2026-12-02)
+## Delivery checkpoint (2026-12-02, historical)
+
+**This is a dated record, not the live state.** What is current is
+[`OPEN-WORK.md`](./OPEN-WORK.md); the checkpoints below are kept for their evidence, and four
+of this one's facts were overtaken within days of writing it: the latest OC424 delivery is
+v1.8.27, the roster is 20 registrations rather than 21, Windows-WAN left its v1.8.7 hold on
+2026-12-18, and roles — listed below as remaining v1.9.0 scope — shipped in v1.8.14 on
+2026-12-06.
 
 **Latest OC424 delivery: v1.8.13 panel** (`b5cd5f4`, release ID `463187276`),
 switched 2026-12-01 UTC; see
