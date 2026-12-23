@@ -23,7 +23,7 @@ func openEventTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("get sql.DB: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&models.Client{}, &models.Event{}); err != nil {
+	if err := db.AutoMigrate(&models.Client{}, &models.Event{}, &models.TrafficCycle{}); err != nil {
 		t.Fatalf("AutoMigrate: %v", err)
 	}
 	if err := db.Create(&models.Client{UUID: "node-a", Token: "token-a", IPv4: "1.1.1.1"}).Error; err != nil {
@@ -103,6 +103,60 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 1 {
 		t.Fatalf("an empty identity must not record a reboot, got %d events", got)
+	}
+}
+
+// The shadow accumulates only where the panel defines the period. Every existing deployment is in
+// "agent" mode, and there the function must do nothing at all rather than invent a window.
+func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {
+	db := openEventTestDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	report := v2.Report{
+		UUID: "node-a", UpdatedAt: at, BootIDHash: "aaaaaaaaaaaaaaaa", CounterEpoch: "eeee",
+		Network: v2.NetworkReport{TotalUp: 1000, TotalDown: 2000, CycleUp: 900, CycleDown: 1900},
+	}
+
+	if err := recordCycleShadow(ctx, db, "node-a", report); err != nil {
+		t.Fatalf("agent mode: %v", err)
+	}
+	var count int64
+	if err := db.Model(&models.TrafficCycle{}).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("agent mode wrote %d rows; the panel must not define a period it was not given", count)
+	}
+
+	if err := db.Model(&models.Client{}).Where("uuid = ?", "node-a").Updates(map[string]any{
+		"cycle_mode": "monthly", "cycle_reset_day": 11, "cycle_timezone": "UTC",
+	}).Error; err != nil {
+		t.Fatalf("configure: %v", err)
+	}
+
+	if err := recordCycleShadow(ctx, db, "node-a", report); err != nil {
+		t.Fatalf("first report: %v", err)
+	}
+	var row models.TrafficCycle
+	if err := db.Where("client_uuid = ?", "node-a").Take(&row).Error; err != nil {
+		t.Fatalf("load row: %v", err)
+	}
+	if row.Period != "2026-12-11" || row.In != 0 {
+		t.Fatalf("first row = %+v, want period 2026-12-11 with a baseline only", row)
+	}
+
+	next := report
+	next.UpdatedAt = at.Add(time.Minute)
+	next.Network.TotalUp, next.Network.TotalDown = 1600, 2600
+	next.Network.CycleUp, next.Network.CycleDown = 1500, 2500
+	if err := recordCycleShadow(ctx, db, "node-a", next); err != nil {
+		t.Fatalf("second report: %v", err)
+	}
+	if err := db.Where("client_uuid = ?", "node-a").Take(&row).Error; err != nil {
+		t.Fatalf("reload row: %v", err)
+	}
+	if row.In != 600 || row.Out != 600 || row.AgentIn != 1500 || row.AgentOut != 2500 {
+		t.Fatalf("row = %+v, want panel 600/600 beside agent 1500/2500", row)
 	}
 }
 

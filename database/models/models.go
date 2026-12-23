@@ -53,20 +53,31 @@ type Client struct {
 	// "none", or "" when an older agent has not said. The empty value means
 	// *unknown*, and the UI must render it as unknown rather than as a denial --
 	// an agent that has never reported is not a node that cannot probe.
-	ICMPCapability   string     `json:"icmp_capability,omitempty" gorm:"type:varchar(10)"`
-	Weight           int        `json:"weight" gorm:"type:int"`
-	Price            float64    `json:"price"`
-	BillingCycle     int        `json:"billing_cycle"`
-	AutoRenewal      bool       `json:"auto_renewal" gorm:"default:false"` // 是否自动续费
-	Currency         string     `json:"currency" gorm:"type:varchar(20);default:'$'"`
-	ExpiredAt        *time.Time `json:"expired_at" gorm:"type:timestamp"`
-	Group            string     `json:"group" gorm:"type:varchar(100)"`
-	Tags             string     `json:"tags" gorm:"type:text"` // split by ';'
-	Hidden           bool       `json:"hidden" gorm:"default:false"`
-	TrafficLimit     int64      `json:"traffic_limit" gorm:"type:bigint"`
-	TrafficLimitType string     `json:"traffic_limit_type" gorm:"type:varchar(10);default:'max'"` // 流量阈值类型：sum max min up down
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ICMPCapability string     `json:"icmp_capability,omitempty" gorm:"type:varchar(10)"`
+	Weight         int        `json:"weight" gorm:"type:int"`
+	Price          float64    `json:"price"`
+	BillingCycle   int        `json:"billing_cycle"`
+	AutoRenewal    bool       `json:"auto_renewal" gorm:"default:false"` // 是否自动续费
+	Currency       string     `json:"currency" gorm:"type:varchar(20);default:'$'"`
+	ExpiredAt      *time.Time `json:"expired_at" gorm:"type:timestamp"`
+	Group          string     `json:"group" gorm:"type:varchar(100)"`
+	Tags           string     `json:"tags" gorm:"type:text"` // split by ';'
+	Hidden         bool       `json:"hidden" gorm:"default:false"`
+	// The billing period as the panel defines it, when it defines it at all. Mode defaults to
+	// "agent", which means the node's own --month-rotate decides and the panel computes nothing --
+	// the old behaviour, and the only value an upgrade can land on. See internal/cycle for the modes
+	// and the rules; a node's own agent is in its host's timezone, which is why Timezone is here at
+	// all and not inherited from the panel.
+	CycleMode         string     `json:"cycle_mode,omitempty" gorm:"type:varchar(16);not null;default:'agent'"`
+	CycleResetDay     int        `json:"cycle_reset_day,omitempty" gorm:"type:int;not null;default:0"`
+	CycleResetTime    string     `json:"cycle_reset_time,omitempty" gorm:"type:varchar(8);not null;default:''"`
+	CycleIntervalDays int        `json:"cycle_interval_days,omitempty" gorm:"type:int;not null;default:0"`
+	CycleAnchorAt     *time.Time `json:"cycle_anchor_at,omitempty" gorm:"type:timestamp"`
+	CycleTimezone     string     `json:"cycle_timezone,omitempty" gorm:"type:varchar(64);not null;default:''"`
+	TrafficLimit      int64      `json:"traffic_limit" gorm:"type:bigint"`
+	TrafficLimitType  string     `json:"traffic_limit_type" gorm:"type:varchar(10);default:'max'"` // 流量阈值类型：sum max min up down
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 // UserRole is the account's permission tier. The empty string is the legacy

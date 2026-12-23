@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,8 +10,10 @@ import (
 	"github.com/Aone2233/nekomari/database/clients"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/cycle"
 	"github.com/Aone2233/nekomari/internal/eventlog"
 	"github.com/Aone2233/nekomari/internal/metricstore"
+	"github.com/Aone2233/nekomari/internal/trafficcycle"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
@@ -38,6 +41,12 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 	// inside its in-memory batch, which a panel restart forgets.
 	if err := recordBootEvent(ctx, uuid, report); err != nil {
 		logger.Warnf("client-api", "Failed to record boot event for client %s: %v", uuid, err)
+	}
+	// A second, independent billing-period total that publishes nothing yet: it is compared against
+	// what the node reports so a disagreement can be seen before anything is switched over. See
+	// internal/trafficcycle.
+	if err := recordCycleShadow(ctx, dbcore.GetDBInstance(), uuid, report); err != nil {
+		logger.Warnf("client-api", "Failed to accumulate the cycle shadow for client %s: %v", uuid, err)
 	}
 	clamped, err := clients.NormalizeReportResources(&report)
 	if err != nil {
@@ -139,6 +148,60 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 	}
 	return db.Model(&models.Client{}).Where("uuid = ?", uuid).Update("last_boot_id_hash", report.BootIDHash).Error
 }
+
+// recordCycleShadow folds this report into the panel's own period total and reports a drift
+// against the node's number.
+//
+// One primary-key read for the node's cycle columns. Kept separate from recordBootEvent so neither
+// can break the other: the boot event is a fact, the shadow is a measurement, and a bug in one must
+// not take the other with it.
+func recordCycleShadow(ctx context.Context, db *gorm.DB, uuid string, report v2.Report) error {
+	var client models.Client
+	err := db.WithContext(ctx).
+		Select("cycle_mode", "cycle_reset_day", "cycle_reset_time", "cycle_interval_days", "cycle_anchor_at", "cycle_timezone").
+		Where("uuid = ?", uuid).Take(&client).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cfg := cycle.Config{
+		Mode:         cycle.Mode(client.CycleMode),
+		ResetDay:     client.CycleResetDay,
+		ResetTime:    client.CycleResetTime,
+		IntervalDays: client.CycleIntervalDays,
+		Anchor:       client.CycleAnchorAt,
+		Timezone:     client.CycleTimezone,
+	}
+	if cfg.Mode == "" || cfg.Mode == cycle.ModeAgent {
+		// Nothing to compare: the panel does not define this node's period. The published total stays
+		// exactly what the agent said, which is the behaviour every existing deployment has.
+		return nil
+	}
+	res, err := trafficcycle.Apply(ctx, db, cfg, trafficcycle.Sample{
+		ClientUUID:   uuid,
+		At:           report.UpdatedAt,
+		TotalUp:      report.Network.TotalUp,
+		TotalDown:    report.Network.TotalDown,
+		BootIDHash:   report.BootIDHash,
+		CounterEpoch: report.CounterEpoch,
+		AgentUp:      report.Network.CycleUp,
+		AgentDown:    report.Network.CycleDown,
+	})
+	if err != nil {
+		return err
+	}
+	if res.Drifted(cycleShadowDriftPercent) {
+		logger.Warnf("client-api", "Cycle total disagrees for %s in period %s: panel in=%d agent in=%d (out %d vs %d)",
+			uuid, res.Period, res.In, res.AgentIn, res.Out, res.AgentOut)
+	}
+	return nil
+}
+
+// cycleShadowDriftPercent is how far apart the two totals may be before it is worth a log line. Five
+// percent is above the rounding of a sample interval and below any real disagreement.
+const cycleShadowDriftPercent = 5.0
 
 // ingestBasicInfo 保存客户端基础信息。fallbackIP 在上报未携带 IP 时用作兜底。
 func ingestBasicInfo(uuid string, info map[string]interface{}, fallbackIP string) error {

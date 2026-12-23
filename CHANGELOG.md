@@ -30,6 +30,35 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   values is the same rule the traffic accounting already applies (`bootChanged`), restated where an
   operator can see the result. An agent that stops sending an identity therefore keeps the stored one
   instead of erasing it.
+- **A node's billing period can now be defined by the panel, and the panel keeps its own total
+  beside the agent's.** Nothing is published from it; default mode is `agent`, which means the panel
+  defines nothing and every existing deployment behaves exactly as it did. `internal/cycle` gains a
+  `Config` with four modes — `agent`, `monthly` (reset day + `HH:MM:SS` + IANA timezone),
+  `fixed_days` (interval from an anchor) and `manual` (operator-declared start, bounded by an
+  interval) — and `BoundsFor`; `agent` returns `ErrNoPanelCycle` rather than a plausible-looking
+  window, because a caller that guesses is how the wrong window happened.
+- **Why the panel needed one, measured on this deployment (2026-12-23).** The node's agent resets on
+  the 11th in CET, so its cycle began `2026-12-10 23:00 UTC`; the panel's forecast for *every* node
+  uses one global `traffic_month_rotate` (1) in `time.Local`, so it was comparing that node against a
+  window ten days away. The same host also showed why the panel cannot simply difference counters: it
+  rebooted inside the cycle, so the kernel counter read 12.61 GB while the cycle total was 39.59 GB —
+  a naive "current minus the counter at period start" would under-report by 27 GB, and the
+  start-of-period counter does not exist at all. The agent's ledger agrees with its own 31-day sample
+  history to within 1% (3.20 vs 3.24 GB/day), so the number is sound; the definition is what was
+  missing.
+- **So the panel accumulates deltas into a shadow row, with the rules the measurement implies.**
+  `models.TrafficCycle` holds one row per node-period with the panel's `in`/`out` beside the agent's
+  `agent_in`/`agent_out`, and keeps `last_in`/`last_out`/`last_boot_id`/`last_epoch` in the row
+  rather than in memory — a panel restart must not lose the baseline, which is the same lesson the
+  reboot event log learned. Per report: a changed `counter_epoch` rebases and adds nothing (the agent
+  said it rebased), a changed boot identity adds the counters as they now stand (they restart with the
+  host, which is the 27 GB case), any other regression rebases and adds nothing (the measurement
+  changed, which is not negative traffic), and otherwise the delta is the difference. The first report
+  of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
+  it would be worse.
+- `admin:setClientCycle` validates through `cycle.Config.Normalize` before writing and audits the
+  change; `admin:getTrafficCycle` reads the row back with `drift_in`/`drift_out`, or says in a
+  sentence why there is none. A disagreement above 5% is logged with the period and both numbers.
 - **The panel can be operated over MCP, off by default.** `web/mcp` bridges the RPC registry to
   Model Context Protocol clients with three tools — `rpc_search`, `rpc_describe`, `rpc_call` — and
   every call ends in `jsonrpc.Dispatch`, the same gate `/api/rpc2` uses. So an MCP client holds

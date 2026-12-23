@@ -821,6 +821,7 @@ func doInitialize() error {
 		&models.MaintenanceWindow{},
 		&models.CertificateAlert{},
 		&models.Event{},
+		&models.TrafficCycle{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create tables: %w", err)
