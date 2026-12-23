@@ -148,6 +148,16 @@ an open row, the filter path, and that the RPC method is actually registered.
 - **A tool's dropped screenshot sat in the repository root.** `.pebrel-drop-*/` held a 720 KB PNG,
   untracked and unignored: the `git status` pollution `.accuracy-smoke` is already ignored for. The
   file is deleted and the pattern ignored.
+- **The advisory gate caught a high-severity one on its first release, and it is taken here.**
+  `npm audit --omit=dev --audit-level=high` landed the day before this tag; on this release it failed
+  on `es-toolkit@1.52.0` (GHSA-mc5p-3gj7-h877, high: `compat`/`template` compile attacker-controlled
+  options into executable source). It arrives through `recharts`'s `^1.39.3`, so a lockfile bump is
+  enough — 1.54.0, one entry, no `package.json` change. The `i18next` moderate
+  (GHSA-6jcc-5g8w-32mx) is left deliberately: its fix is i18next 27, a breaking major, and the
+  advisory's path is `deepExtend` over attacker-supplied *options*, which this app never builds from
+  input. So `--audit-level=high` does what it says — exit 0 with one moderate present — which was
+  verified locally rather than assumed, because that is the whole value of the gate. The dependency
+  moved, so `defaultTheme/dist.tar.zst` is rebuilt again in this release.
 - Folded in from the nine commits that landed after the v1.8.27 tag with no note: the `gofmt` CI
   gate and the formatting it had never enforced (`f705471f`), the production `npm audit --omit=dev`
   step with the three advisories it found taken (`541b9d81`), two helpers nothing called
