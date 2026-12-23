@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           case "$RELEASE_TAG" in
             v1.7.30|v1.8.0|v1.8.1) prefix=manual- ;;
-            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27) prefix='' ;;
+            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28) prefix='' ;;
             *) echo '::error::manual-only Agent publication requires explicit review for this tag'; exit 1 ;;
           esac
           shopt -s nullglob
@@ -522,7 +522,7 @@ jobs:
           name: ${{ needs.resolve.outputs.tag }}
           draft: true
           make_latest: false
-          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' }}
+          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' || needs.resolve.outputs.tag == 'v1.8.28' }}
           overwrite_files: false
           fail_on_unmatched_files: true
           generate_release_notes: true
@@ -712,6 +712,29 @@ jobs:
             for provenance, and `docs/TESTING.md` for which tests need a privileged or
             IPv6-capable host.
 
+            v1.8.28 is a panel release with one schema addition: an `events` table that records a
+            reboot and a public-address change as rows, written from the report path against a boot
+            identity persisted on the node row and pruned after 90 days. It answers "when", which the
+            cumulative restart counter never could, and it no longer forgets across a panel restart:
+            that counter's evidence lived in an in-memory report batch.
+
+            The same release gives the panel its own billing-period accounting, off by default. A
+            node's cycle can now be defined by the panel (`monthly` with a reset day, time and IANA
+            zone; `fixed_days` from an anchor; `manual`; or `agent`, the default, which means the
+            panel defines nothing and behaviour is unchanged). The panel accumulates its own period
+            total beside the node's and publishes neither: the forecast page shows both, and the
+            difference is the evidence a later switch-over would need. Measured on this deployment:
+            two independent paths already agree to 0.2 percent on one node, while the fleet-wide reset
+            day the forecast had been using was correct for 2 of 20 nodes.
+
+            Also: `admin:getEvents`, `admin:setClientCycle` and `admin:getTrafficCycle`; an MCP
+            endpoint (off unless `NEKOMARI_MCP=1`, no terminal tool, API keys refused until a scope
+            is decided); the `gofmt` and production-advisory CI gates the previous tag carried
+            unrecorded; and the node dialog's billing-cycle block in five locales.
+
+            No wire format change: a v1.8.27 Agent talks to this panel unchanged, and the Agent is
+            unchanged. `latest` and `1.8` do not move.
+
       - name: Validate and publish opt-in release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -734,7 +757,7 @@ jobs:
               "manual-komari-agent-windows-amd64.exe", "manual-komari-agent-darwin-amd64",
               "manual-komari-agent-darwin-arm64", "SHA256SUMS.txt", "sbom.spdx.json",
           }
-          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27"}
+          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27", "v1.8.28"}
           if staged:
               expected = {name.removeprefix("manual-") for name in expected}
           if release["tag_name"] != sys.argv[2] or not release["draft"] or release["prerelease"] != staged:
@@ -744,7 +767,7 @@ jobs:
           PY
           id=$(python3 -c 'import json; print(json.load(open("/tmp/draft-release.json"))["id"])')
           staged=false
-          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27) staged=true ;; esac
+          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28) staged=true ;; esac
           gh api --method PATCH "repos/${RELEASE_REPO}/releases/${id}" -F draft=false -f make_latest=false -F prerelease="$staged" >/dev/null
           gh api "repos/${RELEASE_REPO}/releases/tags/${RELEASE_TAG}" --jq '[.draft,.prerelease,.tag_name] | @tsv'
 
@@ -794,5 +817,5 @@ jobs:
           # script a user would: no source tree, no local build, only the assets.
           sleep 20
           tag="${{ needs.resolve.outputs.tag }}"
-          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
+          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
           bash deploy/deploy-verify.sh "" 25799 "$tag" "${{ matrix.arch }}"

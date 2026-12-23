@@ -6,10 +6,9 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.28] — 2026-12-23 (a reboot is a row, and the panel can define a billing period)
 
-Record keeping, and one schema addition: an `events` table that makes a reboot a row instead of a
-number. Nothing on the wire changes — no protocol field, no new task, no config key.
+One schema addition and one new accounting path, both panel-only. Nothing on the wire changes — no protocol field, no new task, no config key.
 
 - **A reboot was a counter, so "how many" was answerable and "when" was not — and a panel restart
   lost the next one.** `system.restarts` decides a reboot by comparing boot identities inside the
