@@ -56,6 +56,14 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   changed, which is not negative traffic), and otherwise the delta is the difference. The first report
   of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
   it would be worse.
+- **A node configured mid-cycle reads low until its next reset, by construction.** The shadow can only
+  count what it saw, and a node switched to a panel-defined period today has no record of the traffic
+  before that moment — the node's own ledger does. An end-to-end test now replays the scenario measured
+  on this deployment (pre-reboot counters of 39 GB, a reboot, then 12.6 GB in the kernel counter) and
+  asserts the panel adds the counters as they now stand rather than publishing a negative or a zero,
+  while also asserting that this is *below* the node's 39.6 GB: the first period of any newly configured
+  node is not comparable, and the fleet experiment is only readable after one full period boundary.
+  That is a property of the design, not a defect, and it is written down where the test can be found.
 - **The forecast page shows the panel's own period total beside the node's.** Each row now carries
   `cycle_start`/`cycle_end`/`cycle_own` (which window it was projected over, and whether that window
   is the node's own) plus the shadow when one exists: `cycle_panel_*` computed from the kernel
