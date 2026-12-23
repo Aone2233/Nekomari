@@ -79,6 +79,21 @@ func RegisterWithMeta(method string, h Handler, meta *MethodMeta) error {
 	return nil
 }
 
+// MetaOf returns a copy of the metadata registered for method, or nil when none was attached.
+// A copy, because callers build external schemas from it (web/mcp's tools/list) and must not be
+// able to mutate the registry by accident.
+func MetaOf(method string) *MethodMeta {
+	muMetas.RLock()
+	defer muMetas.RUnlock()
+	m := methodMetas[method]
+	if m == nil {
+		return nil
+	}
+	copied := *m
+	copied.Params = append([]ParamMeta(nil), m.Params...)
+	return &copied
+}
+
 // listMetas 获取所有方法（按给定过滤器）简要元数据的副本。
 func listMetas(includeInternal bool) []*MethodMeta {
 	muHandlers.RLock()

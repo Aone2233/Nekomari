@@ -8,6 +8,7 @@ import (
 	public_api "github.com/Aone2233/nekomari/web/api/public"
 	"github.com/Aone2233/nekomari/web/api/terminal"
 	"github.com/Aone2233/nekomari/web/filemanager"
+	"github.com/Aone2233/nekomari/web/mcp"
 	"github.com/Aone2233/nekomari/web/public"
 	jsonRpc "github.com/Aone2233/nekomari/web/rpc/jsonrpc"
 	"github.com/gin-gonic/gin"
@@ -79,6 +80,10 @@ func registerPublicRoutes(r *gin.Engine) {
 	// JSON-RPC 直连入口。
 	r.GET("/api/rpc2", jsonRpc.OnRpcRequest)
 	r.POST("/api/rpc2", jsonRpc.OnRpcRequest)
+
+	// MCP（Model Context Protocol）入口：把 RPC 注册表桥给 MCP 客户端，鉴权与权限完全复用
+	// IdentityMiddleware + jsonrpc.Dispatch。默认关闭（NEKOMARI_MCP=1 才响应），见 web/mcp。
+	r.POST("/mcp", mcp.Handle)
 }
 
 // registerAgentRoutes agent（客户端）上报与拉取路由。

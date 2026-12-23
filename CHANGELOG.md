@@ -30,6 +30,18 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   values is the same rule the traffic accounting already applies (`bootChanged`), restated where an
   operator can see the result. An agent that stops sending an identity therefore keeps the stored one
   instead of erasing it.
+- **The panel can be operated over MCP, off by default.** `web/mcp` bridges the RPC registry to
+  Model Context Protocol clients with three tools — `rpc_search`, `rpc_describe`, `rpc_call` — and
+  every call ends in `jsonrpc.Dispatch`, the same gate `/api/rpc2` uses. So an MCP client holds
+  exactly the principal's permissions, the private-site rule still applies, and the query budget
+  still counts; nothing here re-implements a check. Input schemas come from the `ParamMeta` the
+  methods already carry, so a newly registered method is reachable without a second definition to
+  drift from. It answers only when `NEKOMARI_MCP=1`, because a new network surface must not appear
+  on an existing panel because it shipped in an upgrade, and an API key cannot reach it at all:
+  `APIKeyHTTPAllowed` fails closed on a route it has no reviewed mapping for, and the mapping is a
+  permission decision recorded as open rather than assumed. No terminal tool, deliberately — exec
+  and terminal already have their own step-up gate, and a new entry point to a shell is not
+  something to add as a side effect of adding a protocol.
 - Rows keep 90 days, pruned on the scheduler (`events:prune`, every 6h), and an open interval is
   never aged out by its start. Shape after `ruanun/simple-server-status` (极简探针): one table for
   every kind, instant events carrying `ended_at == started_at`, a per-kind detail blob. Its
@@ -37,7 +49,7 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   reports and a second push path is a second thing to keep consistent. The reasoning is in the
   package comment.
 
-Verified: `go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'` → 69 packages ok, no
+Verified: `go test ./... -count=1 -skip '^TestIpInfo$|^TestIpApi$|^TestGeojs$'` → 70 packages ok, no
 failures; `gofmt -l $(git ls-files '*.go')` clean and `go vet ./...` silent. The new tests cover the two decisions (a transition between two
 known identities is an event; a missing one is not), the persisted column, the pruner's treatment of
 an open row, the filter path, and that the RPC method is actually registered.
