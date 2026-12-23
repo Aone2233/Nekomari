@@ -102,6 +102,35 @@ saw — the same statement the end-to-end test in `web/api/client/cycle_integrat
 Read the pair with `deploy/panel-cycle-report.sh` or `admin:getTrafficCycle`; nothing in the UI
 publishes it, which is deliberate.
 
+**The boundary is a gate, not a table.** `deploy/cycle-boundary-check.sh --expect <uuid>=<YYYY-MM-DD>`
+fails when a node's latest shadow period is still the previous window — the one failure a printed
+table hides, because the row keeps a plausible number and only its window is wrong. Drift is a WARN
+there and not a FAIL: a period's first report only sets the baseline, so the panel is short by up to
+one sample interval, which on a bursty node is several percent of a total that is hours old. Both
+branches were run against the live panel on 2026-12-23 before the boundary: `2 passed, 1 failed` with
+`latest period is 2026-11-23, expected 2026-12-23` for the boundary expectation, and `3 passed, 0
+failed` plus a `-99.87%` drift WARN when the expectation named the previous period. The log window is
+counted per node, not for the fleet, because a node configured mid-period warns on every report — 53
+lines per five minutes for BERO alone, 190 for the three of them — and a fleet-wide count would scroll
+the node this run is about off the screen.
+
+**Two systemd timers on BERO fire it for these dates**, because remembering at 01:00 UTC is not a
+mechanism:
+
+| timer | fires | asserts |
+|---|---|---|
+| `nekomari-cycle-check-bero.timer` | `2026-12-24 01:00 UTC` | BERO's period is `2026-12-23` |
+| `nekomari-cycle-check-day1.timer` | `2026-12-31 18:00 UTC` | MAC Server and Windows-WAN are on `2026-12-31`, BERO still at or past `2026-12-23` |
+
+They call `/root/nekomari-cycle-check/run.sh`, which runs the checked script over `ssh OC424` from a
+**snapshot** beside it rather than from this repository — what fires at 01:00 UTC is the version
+reviewed with the timer, not whatever a later commit did to `deploy/cycle-boundary-check.sh`. Output
+lands in `/root/nekomari-cycle-check/<UTC stamp>.log` and `latest.log`, and exit 1 marks the unit
+failed, so `systemctl --failed` answers "did the boundary open" without opening a log. Two hours after
+a boundary both totals cover the same window, so the percentage from that run is the first one that
+means something; the number that settles the question is the one at the end of a full period, i.e.
+BERO's next boundary on `2027-01-23 23:00 UTC`.
+
 ## v1.8.27 cutover (2026-12-21, UTC)
 
 Panel-only in effect until the Agents move: v1.8.27's Agent change is what makes a node's
