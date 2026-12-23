@@ -3,6 +3,105 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.28 cutover and the billing-period experiment (2026-12-23, UTC)
+
+Panel-only: v1.8.28 leaves the Agent wire format alone, so nothing in the fleet had to move. Release
+commit `629790e`, tag `v1.8.28`, ten of ten release jobs green, image
+`ghcr.io/aone2233/nekomari:v1.8.28@sha256:9be2399801a68bb9e69c8070d080cfee9db34cf8b89f742567e3de036a5b04cf`
+(the amd64 platform digest beneath it is `sha256:3f6e9521…`), published as a pre-release, so GitHub
+Latest is still `v1.8.2`. Pre-upgrade archive
+`data/komari.db.pre-v1.8.28-20261223T101145Z.bak`, 217,309,184 B through the SQLite backup API,
+`quick_check` ok, 20 registrations; compose pinned to the digest above with
+`docker-compose.yml.pre-v1.8.28` beside it.
+
+The check: `EXPECTED_VERSION=v1.8.28 EXPECTED_HASH=629790e` → **9 passed, 0 failed, 0 skipped**,
+0 restarts, 0 ERROR lines, `quick_check` ok, and the server wrote
+`data/backup/upgrade-20261223-101200.zip` on first boot. The standing WARN is smaller than v1.8.27's
+because the archives had been pruned: `data/backup` holds 963.8 MB across two.
+
+Schema after the cutover, all from AutoMigrate: `traffic_cycles` and `events` tables plus seven
+`clients` columns (six `cycle_*` and `last_boot_id_hash`). `cycle_mode` defaults to `agent` for every
+existing row, which is the release's stated behaviour: the panel defines no period until someone
+defines one.
+
+### The lost update: a sqlite3 CLI write while the panel was running
+
+**What happened.** The three experiment nodes below were configured by running
+`sqlite3 data/komari.db` from the host, because the audited writer (`admin:setClientCycle`) needs an
+admin session and this host holds no panel credentials. The rows read back correctly from the same
+command. Ten minutes later the shadow was still empty and the panel logged no warning, which the
+code cannot do silently — `recordCycleShadow` returns early only for `agent`/`""`, and any error would
+have printed `Failed to accumulate the cycle shadow`.
+
+**What was actually wrong** was not the code. `ls -l /proc/1/fd` inside the container showed
+
+    lrwx------ 7 -> /app/data/komari.db
+    lrwx------ 8 -> /app/data/komari.db-wal (deleted)
+    lrwx------ 9 -> /app/data/komari.db-shm (deleted)
+
+The panel was holding a WAL and a shared-memory index that had been **unlinked**. Its reads therefore
+came from a snapshot that did not contain the UPDATE, and the writes it made afterwards went into an
+anonymous inode nothing else could see. `metrics.db` was healthy in the same check (`-wal` and `-shm`
+present, 4 MiB WAL), which is what made the difference visible rather than mysterious.
+
+**Why a restart did not save it, and made the loss permanent.** `docker compose restart` brought the
+panel back with correct WAL files — and the three rows read `agent` again. On clean shutdown the panel
+checkpointed its private (deleted) WAL over the main database, and the page image it wrote predated the
+CLI's committed UPDATE. That is a lost update in the textbook shape: two connections, one of them
+holding a WAL that had been detached from the file name.
+
+**How it was fixed.** Stop the panel, apply the same SQL, start it:
+`docker compose stop nekomari && sqlite3 data/komari.db < cycle-config.sql && docker compose start nekomari`.
+Healthy in 3 s, `/api/version` still `v1.8.28`/`629790e`, and the |fd| listing shows real
+`komari.db-wal`/`-shm`. Shadow rows appeared within one report interval. Nothing else in the database
+was affected: the events table was empty before and after, and no node lost its registration.
+
+**The rule this produced.** Never open the live `komari.db` with the `sqlite3` CLI while the panel is
+running — not to read either, because the unlink happened around a read-only check as well. Read
+through a copy (`deploy/panel-cycle-report.sh`), and write either through the API or with the panel
+stopped. The audited path is still `admin:setClientCycle`; the SQL is used here only because there is
+no admin session on this host, and it is recorded below so it can be reversed field by field.
+
+### The shadow, live on three nodes
+
+Configured with the panel stopped, then the panel started: the ingest path re-reads the six columns on
+every report, so no node restart was needed.
+
+| node | panel period | matched against | agent's total at configuration |
+|---|---|---|---|
+| `MAC Server \| 微服务器` `646e7117…` | `monthly`, day 1, `00:00:00`, `Asia/Shanghai` | its `--month-rotate 1` + CST (reverse-inferred from where its `traffic.up` resets) | 47.01 GB in / 174.05 GB out, period `2026-11-30` |
+| `Windows-WAN \| 工位机` `6b8733e0…` | same | same | 2.08 GB / 38.47 GB, period `2026-11-30` |
+| `BERO HOST \| 建站机` `b3179085…` | `monthly`, day 24, `00:00:00`, `Europe/Berlin` | `--month-rotate` changed 11 → 24 with `deploy/set-month-rotate.sh 24` | 31.38 GB / 95.13 GB, period `2026-11-23` |
+
+The SQL, for the record and for reversal (delete the two UPDATEs' effect by setting
+`cycle_mode='agent'`):
+
+```sql
+UPDATE clients SET cycle_mode='monthly', cycle_reset_day=1, cycle_reset_time='00:00:00',
+       cycle_interval_days=0, cycle_anchor_at=NULL, cycle_timezone='Asia/Shanghai'
+ WHERE uuid IN ('646e7117-b7fe-48d7-8bc1-9aef55fcf90e','6b8733e0-043b-4093-98ef-d9868db6537c');
+UPDATE clients SET cycle_mode='monthly', cycle_reset_day=24, cycle_reset_time='00:00:00',
+       cycle_interval_days=0, cycle_anchor_at=NULL, cycle_timezone='Europe/Berlin'
+ WHERE uuid='b3179085-648d-4909-9514-b5123f1f6e2a';
+```
+
+`cycle_interval_days` is `NOT NULL` and unused by `monthly`; `NULL` is rejected by the column, which is
+how the first attempt failed.
+
+**BERO's own number proves the reverse inference.** Before the flag change its ledger said
+9.24 GB / 39.96 GB for a period starting the 11th, the day its `--month-rotate 11` implies; after
+`set-month-rotate.sh 24` it says 31.38 GB / 95.13 GB for a period starting the 24th. The rotation day
+is visible in the total, so the panel's own guess for the other twenty nodes rests on the same evidence
+rather than on a label.
+
+**When a drift reading means anything.** Both totals have to start at the same instant, so the first
+comparable reading is the first full period after configuration: `BERO` at `2026-12-23 23:00 UTC`
+(`24 Dec 00:00 CET`, hours away), `MAC Server` and `Windows-WAN` at `2026-12-31 16:00 UTC`
+(`1 Jan 00:00 CST`). Until then the panel reads low by construction, because it can only count what it
+saw — the same statement the end-to-end test in `web/api/client/cycle_integration_test.go` asserts.
+Read the pair with `deploy/panel-cycle-report.sh` or `admin:getTrafficCycle`; nothing in the UI
+publishes it, which is deliberate.
+
 ## v1.8.27 cutover (2026-12-21, UTC)
 
 Panel-only in effect until the Agents move: v1.8.27's Agent change is what makes a node's
