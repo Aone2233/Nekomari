@@ -160,20 +160,14 @@ func recordCycleShadow(ctx context.Context, db *gorm.DB, uuid string, report v2.
 	err := db.WithContext(ctx).
 		Select("cycle_mode", "cycle_reset_day", "cycle_reset_time", "cycle_interval_days", "cycle_anchor_at", "cycle_timezone").
 		Where("uuid = ?", uuid).Take(&client).Error
+	// The columns are enough for the config; nothing else about the node is read here.
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	cfg := cycle.Config{
-		Mode:         cycle.Mode(client.CycleMode),
-		ResetDay:     client.CycleResetDay,
-		ResetTime:    client.CycleResetTime,
-		IntervalDays: client.CycleIntervalDays,
-		Anchor:       client.CycleAnchorAt,
-		Timezone:     client.CycleTimezone,
-	}
+	cfg := trafficcycle.ConfigOf(client)
 	if cfg.Mode == "" || cfg.Mode == cycle.ModeAgent {
 		// Nothing to compare: the panel does not define this node's period. The published total stays
 		// exactly what the agent said, which is the behaviour every existing deployment has.

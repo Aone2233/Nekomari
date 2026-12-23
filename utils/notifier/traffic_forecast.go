@@ -18,6 +18,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/cycle"
 	"github.com/Aone2233/nekomari/internal/forecast"
 	metricstore "github.com/Aone2233/nekomari/internal/metricstore"
+	"github.com/Aone2233/nekomari/internal/trafficcycle"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/utils/messageSender"
@@ -153,7 +154,7 @@ func CheckTrafficForecast() {
 		if !forecastEnabledFor(client.UUID) {
 			continue
 		}
-		projection, cycleStart, err := projectClient(now, client, day)
+		projection, window, err := projectClient(now, client, day)
 		if err != nil {
 			forecastFailures.failure(client.UUID, err)
 			continue
@@ -166,11 +167,11 @@ func CheckTrafficForecast() {
 		// Once per cycle: the stored value is the cycle this warning was sent for.
 		key := "trafficforecast:" + client.UUID
 		if sent, found := forecastCache.Get(key); found {
-			if sentCycle, ok := sent.(time.Time); ok && sentCycle.Equal(cycleStart) {
+			if sentCycle, ok := sent.(time.Time); ok && sentCycle.Equal(window.Start) {
 				continue
 			}
 		}
-		forecastCache.SetDefault(key, cycleStart)
+		forecastCache.SetDefault(key, window.Start)
 
 		message := projection.Warning.Message
 		if prediction := describeProjection(projection); prediction != "" {
@@ -242,6 +243,24 @@ func configuredForecastThreshold() float64 {
 	return percentage / 100
 }
 
+// cycleWindowFor resolves the period one node is in.
+//
+// The node's own definition wins when it has one. Otherwise the caller's fallback day applies, in the
+// panel's zone -- which is what every forecast used before per-node cycles existed, and what a node in
+// "agent" mode still gets. A config that is present but unusable is returned as an error rather than
+// silently replaced by the fallback: an operator who configured a period wants to hear that it is
+// wrong, not to see last month's answer.
+func cycleWindowFor(client models.Client, fallbackDay int, now time.Time) (cycle.Cycle, error) {
+	window, err := cycle.BoundsFor(trafficcycle.ConfigOf(client), now)
+	if err == nil {
+		return window, nil
+	}
+	if !errors.Is(err, cycle.ErrNoPanelCycle) {
+		return cycle.Cycle{}, err
+	}
+	return cycle.Bounds(fallbackDay, time.Local, now)
+}
+
 // projectClient reads a node's cycle samples and forecasts them.
 //
 // Returns the cycle start alongside the projection so the caller can use it as the once-per-cycle key
@@ -251,17 +270,26 @@ func ProjectClient(now time.Time, client models.Client, day int) (forecast.Forec
 	return projection, err
 }
 
+// ProjectClientWindow is ProjectClient plus the window it projected over.
+//
+// The window used to be a fleet-wide constant, so a caller could compute it once and show it beside
+// every row. Now a node with its own cycle definition has its own window, and a row that displayed the
+// fleet's while projecting the node's would be answering two questions with one number.
+func ProjectClientWindow(now time.Time, client models.Client, day int) (forecast.Forecast, cycle.Cycle, error) {
+	return projectClient(now, client, day)
+}
+
 // projectClient is the internal form: it also returns the cycle start the caller needs as its
 // once-per-cycle key.
-func projectClient(now time.Time, client models.Client, day int) (forecast.Forecast, time.Time, error) {
-	window, err := cycle.Bounds(day, time.Local, now)
+func projectClient(now time.Time, client models.Client, fallbackDay int) (forecast.Forecast, cycle.Cycle, error) {
+	window, err := cycleWindowFor(client, fallbackDay, now)
 	if err != nil {
-		return forecast.Forecast{}, time.Time{}, err
+		return forecast.Forecast{}, cycle.Cycle{}, err
 	}
 
 	samples, err := cycleTrafficSamples(now, client, window)
 	if err != nil {
-		return forecast.Forecast{}, window.Start, err
+		return forecast.Forecast{}, window, err
 	}
 
 	projection := forecast.Compute(now, forecast.Request{
@@ -271,7 +299,7 @@ func projectClient(now time.Time, client models.Client, day int) (forecast.Forec
 		LimitBytes: client.TrafficLimit,
 		Threshold:  configuredForecastThreshold(),
 	})
-	return projection, window.Start, nil
+	return projection, window, nil
 }
 
 // cycleTrafficSamples reads the node's cycle-to-date traffic over its cycle as a time series.

@@ -184,3 +184,20 @@ func Current(ctx context.Context, db *gorm.DB, cfg cycle.Config, clientUUID stri
 	err = db.WithContext(ctx).Where("client_uuid = ? AND period = ?", clientUUID, period).Take(&row).Error
 	return row, err
 }
+
+// ConfigOf reads a node's billing-period definition out of its row.
+//
+// The default matters: a row that predates these columns, or one an operator never configured, has
+// mode "agent", which means the panel defines nothing and callers must fall back to whatever they did
+// before. That is the only value an upgrade can land on, and it keeps every existing node's forecast
+// pointing at the same window it always did.
+func ConfigOf(client models.Client) cycle.Config {
+	return cycle.Config{
+		Mode:         cycle.Mode(client.CycleMode),
+		ResetDay:     client.CycleResetDay,
+		ResetTime:    client.CycleResetTime,
+		IntervalDays: client.CycleIntervalDays,
+		Anchor:       client.CycleAnchorAt,
+		Timezone:     client.CycleTimezone,
+	}
+}

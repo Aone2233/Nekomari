@@ -76,6 +76,12 @@ type forecastRow struct {
 	CrossesInDays  float64 `json:"crosses_in_days,omitempty"`
 	CrossesInCycle bool    `json:"crosses_in_cycle"`
 
+	// The window this row was projected over. Per node since a node can define its own cycle; equal to
+	// the page's `cycle` for a node in "agent" mode, which is most of a fleet today.
+	CycleStart string `json:"cycle_start,omitempty"`
+	CycleEnd   string `json:"cycle_end,omitempty"`
+	CycleOwn   bool   `json:"cycle_own"`
+
 	Basis forecast.Basis `json:"basis"`
 	// Warnings is how many forecast warnings this node has been sent this cycle, so an operator can see
 	// that a notification went out rather than having to check the log.
@@ -98,6 +104,9 @@ func adminGetTrafficForecast(_ context.Context, req *rpc.JsonRpcRequest) (any, *
 		return nil, rpc.MakeError(rpc.InvalidParams, "reset_day must be between 1 and 31", nil)
 	}
 
+	// The page-level window is the preview/fallback context: what the numbers below would look like for
+	// a node in "agent" mode with this reset day. A node with its own definition is projected over its
+	// own window, and its row says so (cycle_own).
 	window, err := cycle.Bounds(day, time.Local, time.Now())
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InvalidParams, err.Error(), nil)
@@ -145,7 +154,7 @@ func forecastRowFor(client models.Client, window cycle.Cycle, day int) forecastR
 		LimitType:  client.TrafficLimitType,
 		LimitSet:   client.TrafficLimit > 0,
 	}
-	projection, err := notifier.ProjectClient(time.Now(), client, day)
+	projection, nodeWindow, err := notifier.ProjectClientWindow(time.Now(), client, day)
 	if err != nil {
 		// A read failure is reported per row rather than failing the whole page: one node whose series
 		// cannot be read should not hide the nine that can.
@@ -155,6 +164,9 @@ func forecastRowFor(client models.Client, window cycle.Cycle, day int) forecastR
 	}
 	row.Method = string(projection.Method)
 	row.Reason = projection.Reason
+	row.CycleStart = nodeWindow.Start.Format(time.RFC3339)
+	row.CycleEnd = nodeWindow.End.Format(time.RFC3339)
+	row.CycleOwn = nodeWindow.Start != window.Start || nodeWindow.Location != window.Location
 	row.UsedBytes = projection.UsedBytes
 	row.UsedBytesKnown = projection.Basis.Samples > 0 && projection.UsedBytes >= 0
 	row.ProjectedBytes = projection.ProjectedBytes

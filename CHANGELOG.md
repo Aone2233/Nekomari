@@ -56,6 +56,15 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   changed, which is not negative traffic), and otherwise the delta is the difference. The first report
   of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
   it would be worse.
+- **The forecast now projects each node over its own period.** `notifier.cycleWindowFor` prefers the
+  node's definition and falls back to the fleet-wide reset day in the panel's zone, which is what every
+  forecast used before and what a node in `agent` mode still gets. A config that is present but
+  unusable (a mode with no day, an unknown zone) is returned as an error rather than silently replaced
+  by the fallback: an operator who configured a period wants to hear that it is wrong, not to see last
+  month's answer computed against a window nobody chose. Both consumers moved together —
+  `admin:getTrafficForecast` and `notifier.CheckTrafficForecast` — because two definitions feeding the
+  same warning is one more place to disagree; the once-per-cycle dedupe key follows the node's window
+  too, so a forecast re-based by a config change is not mistaken for a warning already sent.
 - `admin:setClientCycle` validates through `cycle.Config.Normalize` before writing and audits the
   change; `admin:getTrafficCycle` reads the row back with `drift_in`/`drift_out`, or says in a
   sentence why there is none. A disagreement above 5% is logged with the period and both numbers.
