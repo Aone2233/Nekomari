@@ -7,7 +7,7 @@ Nekomari is a **fork of Komari**. This file records exactly where it came from a
 | | |
 |---|---|
 | Upstream project | **[komari-monitor/komari](https://github.com/komari-monitor/komari)** |
-| Upstream status | **Archived** (`archived: true`, last push 2026-09-14) |
+| Upstream status | **Active again.** The archive was lifted and upstream has been publishing since — measured 2026-12-22: `archived: false`, last push 2026-12-22, releases up to `1.7.0` (2026-12-19). It was archived when this fork was cut from it |
 | **Base tag / version** | **`1.5.0-fix1`** |
 | **Base commit** | **`0ca87aa`** ("移除流量通知", 2026-09-14) |
 | Upstream license | MIT — Copyright (c) 2025 Komari Moniter |
@@ -15,6 +15,14 @@ Nekomari is a **fork of Komari**. This file records exactly where it came from a
 | Fork maintainer | [@Aone2233](https://github.com/Aone2233) |
 
 `1.5.0-fix1` was the **last release published before the upstream repository was archived**, which is why it was chosen as the base. (The fork's `main` branch pointed at the same commit when it was created: `main == 1.5.0-fix1 == 0ca87aa`.)
+
+**This fork does not track upstream.** The archive was lifted and upstream resumed, and that changes
+nothing about the intent here: Nekomari is a second development that owns its own code and data, not a
+downstream following upstream's `HEAD`. Upstream is read for design — the MCP tool surface and the traffic
+cycle model now recorded in [`docs/OPEN-WORK.md`](./docs/OPEN-WORK.md) both came from reading it — and the
+implementation is written here. Merging its tree would mean re-litigating every decision in
+[`docs/REJECTED.md`](./docs/REJECTED.md) and inheriting a protocol and a schema this fork has already
+changed.
 
 ## Components and their upstream sources
 
@@ -75,14 +83,20 @@ From **`1.6.0`** the fork numbers releases **as a continuation of the upstream l
 | | |
 |---|---|
 | Upstream base | `1.5.0-fix1` |
-| Last upstream release | `1.5.1` |
-| Upstream's next entry | `1.6.0-pre1` (prerelease, never finalised) |
-| **Nekomari from here** | **`1.6.0`, `1.6.1`, …** |
+| Upstream's own line since then | `1.6.0` (2026-10-16), `1.6.1`, `1.6.2`, `1.7.0` (2026-12-19) |
+| **Nekomari from here** | **`1.6.0`, `1.6.1`, … `1.8.27`** |
 
-This is a choice about what the number is *for*. It is not a claim that an upstream `1.6.0` exists to compare
-against — it does not. It is the mechanism by which the inherited plugin ecosystem recognises this server as
-one it can run on, and it is honest in the direction that matters: this fork's feature set exceeds upstream
-`1.5.1` (SLA reporting, bulk operations, maintenance windows, configuration import/export, traffic
+This is a choice about what the number is *for*. When it was made, upstream had published nothing past
+`1.5.1`, so the fork's `1.6.0` was a statement about which lineage the number belongs to, not about a tree
+that existed. **Upstream has since published its own `1.6.0`–`1.7.0`, so the two lines overlap**: one version
+string can now name two different trees. Nothing is broken today — Nekomari is at `1.8.27`, ahead of
+upstream's `1.7.0`, and the plugin gate compares numbers rather than trees — but a bug report or a Docker
+tag that says `1.7.0` no longer identifies which one it means, so anything load-bearing has to name the
+repository as well as the number.
+
+What the number buys is the mechanism by which the inherited plugin ecosystem recognises this server as one
+it can run on, and it is honest in the direction that matters: this fork's feature set exceeds the base it
+was cut from (SLA reporting, bulk operations, maintenance windows, configuration import/export, traffic
 forecasting, a bundleable admin interface, panel-triggered agent updates).
 
 **The residual risk, stated plainly:** a plugin whose manifest requires `>=1.6.0` may use an API that upstream
