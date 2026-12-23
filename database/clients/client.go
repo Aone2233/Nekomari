@@ -379,7 +379,10 @@ func cycleConfigFromUpdate(current models.Client, updates map[string]interface{}
 			if typed == "" {
 				cfg.Anchor = nil
 			} else {
-				anchor, err := time.Parse(time.RFC3339, typed)
+				// RFC3339Nano, because the value the panel hands back to its own form is a Go
+				// time.Time marshalled with sub-second precision when the operator picked one: refusing
+				// it would make an unchanged form fail to save.
+				anchor, err := time.Parse(time.RFC3339Nano, typed)
 				if err != nil {
 					return cfg, fmt.Errorf("cycle_anchor_at must be RFC3339")
 				}

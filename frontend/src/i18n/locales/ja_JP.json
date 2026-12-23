@@ -74,6 +74,17 @@
       }
     },
     "nodeEdit": {
+      "cycle": "請求期間",
+      "cycleAnchor": "起点",
+      "cycleIntervalDays": "期間日数",
+      "cycleMode": "請求期間の定義",
+      "cycleMode_agent": "ノード（agent）に従う",
+      "cycleMode_fixed_days": "固定日数",
+      "cycleMode_manual": "手動",
+      "cycleMode_monthly": "毎月",
+      "cycleResetDay": "リセット日",
+      "cycleResetTime": "リセット時刻",
+      "cycleTimezone": "タイムゾーン",
       "editInfo": "情報を編集",
       "hidden": "ノードを隠す",
       "hidden_description": "未ログインの状態でこのノードを隠す",
@@ -89,13 +100,13 @@
       "token": "トークン",
       "tokenPlaceholder": "トークンを入力してください",
       "trafficLimit": "トラフィック制限",
-      "trafficLimit_description": "ホームページのトラフィック進捗バーに使用され、0 Bに設定すると無効になります。",
       "trafficLimitType": "統計方法",
       "trafficLimitType_down": "ダウンロードのみ",
       "trafficLimitType_max": "最大値を取る",
       "trafficLimitType_min": "最小値を取る",
       "trafficLimitType_sum": "合計",
       "trafficLimitType_up": "アップロードのみ",
+      "trafficLimit_description": "ホームページのトラフィック進捗バーに使用され、0 Bに設定すると無効になります。",
       "waiting": "待機中..."
     },
     "nodeTable": {

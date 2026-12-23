@@ -45,6 +45,16 @@ export type NodeBasicInfo = {
   traffic_limit: number;
   /** 流量阈值类型 */
   traffic_limit_type: undefined | "sum" | "max" | "min" | "up" | "down";
+  /**
+   * 账期定义。agent（默认）表示面板不定义周期，由节点自己的 --month-rotate 决定；
+   * 其余三种由面板算，时区是节点的而不是面板的——这两处不同正是账期错开十天的来源。
+   */
+  cycle_mode?: "agent" | "monthly" | "fixed_days" | "manual";
+  cycle_reset_day?: number;
+  cycle_reset_time?: string;
+  cycle_interval_days?: number;
+  cycle_anchor_at?: string;
+  cycle_timezone?: string;
   /** 过期时间 */
   expired_at: string;
   /** 创建时间 */

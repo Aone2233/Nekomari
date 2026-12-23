@@ -74,6 +74,17 @@
       "uuid": "UUID"
     },
     "nodeEdit": {
+      "cycle": "账期",
+      "cycleAnchor": "起点时间",
+      "cycleIntervalDays": "周期天数",
+      "cycleMode": "账期定义",
+      "cycleMode_agent": "跟随节点（agent）",
+      "cycleMode_fixed_days": "固定天数",
+      "cycleMode_manual": "手动",
+      "cycleMode_monthly": "每月固定日",
+      "cycleResetDay": "重置日",
+      "cycleResetTime": "重置时刻",
+      "cycleTimezone": "时区",
       "editInfo": "编辑信息",
       "hidden": "隐藏节点",
       "hidden_description": "在未登陆的情况下隐藏该节点",
@@ -89,13 +100,13 @@
       "token": "Token 令牌",
       "tokenPlaceholder": "请输入 Token",
       "trafficLimit": "流量阈值",
-      "trafficLimit_description": "用于首页流量进度条，设置为 0 B 禁用。",
       "trafficLimitType": "统计方式",
       "trafficLimitType_down": "仅下载",
       "trafficLimitType_max": "取最大",
       "trafficLimitType_min": "取最小",
       "trafficLimitType_sum": "总和",
       "trafficLimitType_up": "仅上传",
+      "trafficLimit_description": "用于首页流量进度条，设置为 0 B 禁用。",
       "waiting": "等待..."
     },
     "nodeTable": {

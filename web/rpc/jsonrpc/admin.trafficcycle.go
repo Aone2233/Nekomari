@@ -67,7 +67,7 @@ func adminSetClientCycle(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rp
 		Timezone:     params.Timezone,
 	}
 	if params.AnchorAt != "" {
-		anchor, err := time.Parse(time.RFC3339, params.AnchorAt)
+		anchor, err := time.Parse(time.RFC3339Nano, params.AnchorAt)
 		if err != nil {
 			return nil, rpc.MakeError(rpc.InvalidParams, "anchor_at must be RFC3339", nil)
 		}

@@ -74,6 +74,17 @@
       "uuid": "UUID"
     },
     "nodeEdit": {
+      "cycle": "Billing cycle",
+      "cycleAnchor": "Anchor",
+      "cycleIntervalDays": "Period days",
+      "cycleMode": "Billing cycle source",
+      "cycleMode_agent": "Follow the node (agent)",
+      "cycleMode_fixed_days": "Fixed days",
+      "cycleMode_manual": "Manual",
+      "cycleMode_monthly": "Monthly",
+      "cycleResetDay": "Reset day",
+      "cycleResetTime": "Reset time",
+      "cycleTimezone": "Time zone",
       "editInfo": "Edit information",
       "hidden": "Hide Node",
       "hidden_description": "Hide this node when not logged in",
@@ -89,13 +100,13 @@
       "token": "Token",
       "tokenPlaceholder": "Please enter Token",
       "trafficLimit": "Traffic Threshold",
-      "trafficLimit_description": "Used for the homepage traffic progress bar, set to 0 B to disable.",
       "trafficLimitType": "Traffic Limit Type",
       "trafficLimitType_down": "Download Only",
       "trafficLimitType_max": "Max",
       "trafficLimitType_min": "Min",
       "trafficLimitType_sum": "Sum",
       "trafficLimitType_up": "Upload Only",
+      "trafficLimit_description": "Used for the homepage traffic progress bar, set to 0 B to disable.",
       "waiting": "wait..."
     },
     "nodeTable": {

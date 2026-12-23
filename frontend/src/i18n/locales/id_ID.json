@@ -74,6 +74,17 @@
       }
     },
     "nodeEdit": {
+      "cycle": "Siklus tagihan",
+      "cycleAnchor": "Titik awal",
+      "cycleIntervalDays": "Hari periode",
+      "cycleMode": "Sumber siklus tagihan",
+      "cycleMode_agent": "Ikuti node (agent)",
+      "cycleMode_fixed_days": "Hari tetap",
+      "cycleMode_manual": "Manual",
+      "cycleMode_monthly": "Bulanan",
+      "cycleResetDay": "Hari reset",
+      "cycleResetTime": "Waktu reset",
+      "cycleTimezone": "Zona waktu",
       "editInfo": "Ubah Informasi",
       "hidden": "Sembunyikan Node",
       "hidden_description": "Sembunyikan node ini jika belum masuk",
@@ -89,13 +100,13 @@
       "token": "Token",
       "tokenPlaceholder": "Masukkan token",
       "trafficLimit": "Batas Lalu Lintas",
-      "trafficLimit_description": "Digunakan untuk menampilkan progres lalu lintas di beranda. Atur ke 0 B untuk menonaktifkan.",
       "trafficLimitType": "Jenis Batas Lalu Lintas",
       "trafficLimitType_down": "Unduh Saja",
       "trafficLimitType_max": "Maksimum",
       "trafficLimitType_min": "Minimum",
       "trafficLimitType_sum": "Total",
       "trafficLimitType_up": "Unggah Saja",
+      "trafficLimit_description": "Digunakan untuk menampilkan progres lalu lintas di beranda. Atur ke 0 B untuk menonaktifkan.",
       "waiting": "Menunggu..."
     },
     "nodeTable": {

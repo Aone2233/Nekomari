@@ -56,6 +56,15 @@ number. Nothing on the wire changes — no protocol field, no new task, no confi
   changed, which is not negative traffic), and otherwise the delta is the difference. The first report
   of a period only establishes a baseline; the loss is bounded by one sample interval, and inventing
   it would be worse.
+- **The node dialog can set a node's billing period.** A "billing cycle" block beside the existing
+  allowance block: the four modes, and only the fields the chosen mode uses (reset day and time for
+  `monthly`, interval and anchor for `fixed_days`/`manual`, timezone for all three). The default stays
+  "follow the node", so opening and saving the dialog on every existing node sends exactly what it sent
+  before and stores the same value. The six fields are compared as one snapshot rather than six: a node
+  whose timezone changed but whose day did not would otherwise read as "no change" and keep a stale
+  form. Translating five catalogs, and `node.cycle_anchor_at` is now parsed as RFC3339**Nano** on both
+  write paths — the value the panel hands back to this form carries sub-second precision, and refusing
+  it would make an unchanged form fail to save.
 - **The cycle columns are validated on the second way in.** `admin:editClient` takes a free map and
   `clients.SaveClient` writes any column it is handed, so a client could store a mode the panel cannot
   resolve (every later report of that node would log a failure) or a reset day of 0 (the panel would

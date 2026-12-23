@@ -291,6 +291,25 @@ export function EditContent({ node, onSaved }: FormProps) {
   const [saving, setSaving] = useState(false);
   const [traffic_limit, setTrafficLimit] = useState(0);
   const [traffic_limit_type, setTrafficLimitType] = useState("sum");
+  // 账期：面板是否定义这个节点的周期。默认 agent 表示面板不定义，由节点自己的
+  // --month-rotate 决定——升级后所有节点都在这个值上，行为不变。
+  const [cycleMode, setCycleMode] = useState<
+    "agent" | "monthly" | "fixed_days" | "manual"
+  >("agent");
+  const [cycleResetDay, setCycleResetDay] = useState("");
+  const [cycleResetTime, setCycleResetTime] = useState("");
+  const [cycleIntervalDays, setCycleIntervalDays] = useState("");
+  const [cycleAnchor, setCycleAnchor] = useState("");
+  const [cycleTimezone, setCycleTimezone] = useState("");
+  const cycleSnapshot = [
+    node.cycle_mode ?? "agent",
+    node.cycle_reset_day ?? 0,
+    node.cycle_reset_time ?? "",
+    node.cycle_interval_days ?? 0,
+    node.cycle_anchor_at ?? "",
+    node.cycle_timezone ?? "",
+  ].join("|");
+  const [syncedCycle, setSyncedCycle] = useState<string | null>(null);
   // 编辑态由 node 派生：node 的对应字段变化时在渲染期间同步一次，
   // 避免在 effect 中同步 setState（同一渲染批次内完成，不再多画一帧旧值）。
   // 哨兵必须从 null 起步：下面三个 state 的初值是 false/0/"sum" 而非 node 的字段值，
@@ -317,6 +336,20 @@ export function EditContent({ node, onSaved }: FormProps) {
     setTrafficLimitType(node.traffic_limit_type || "sum");
   }
 
+  // 账期用一个快照串比较：六个字段要么一起同步、要么一起不同步，
+  // 拆成六个比较会把"运营商改了时区但没改日期"这种半更新当成没变化。
+  if (syncedCycle !== cycleSnapshot) {
+    setSyncedCycle(cycleSnapshot);
+    setCycleMode(node.cycle_mode ?? "agent");
+    setCycleResetDay(node.cycle_reset_day ? String(node.cycle_reset_day) : "");
+    setCycleResetTime(node.cycle_reset_time ?? "");
+    setCycleIntervalDays(
+      node.cycle_interval_days ? String(node.cycle_interval_days) : ""
+    );
+    setCycleAnchor(node.cycle_anchor_at ?? "");
+    setCycleTimezone(node.cycle_timezone ?? "");
+  }
+
   const save = async () => {
     try {
       setSaving(true);
@@ -331,6 +364,14 @@ export function EditContent({ node, onSaved }: FormProps) {
           hidden,
           traffic_limit,
           traffic_limit_type,
+          cycle_mode: cycleMode,
+          // 空串按 0/null 送：服务端按"更新叠加到已存行"校验合并后的配置，
+          // 所以只改模式时其余字段原样带回去不会清掉它们（agent 模式下更是全部忽略）。
+          cycle_reset_day: Number(cycleResetDay || 0),
+          cycle_reset_time: cycleResetTime,
+          cycle_interval_days: Number(cycleIntervalDays || 0),
+          cycle_anchor_at: cycleAnchor || null,
+          cycle_timezone: cycleTimezone,
         }),
         headers: {
           "Content-Type": "application/json",
@@ -469,6 +510,92 @@ export function EditContent({ node, onSaved }: FormProps) {
                 e.currentTarget.value = formatBytes(traffic_limit);
               }}
             ></SettingCardShortTextInput>
+          </SettingCardCollapse>
+          <SettingCardCollapse title={t("admin.nodeEdit.cycle")}>
+            <SettingCardSelect
+              bordless
+              title={t("admin.nodeEdit.cycleMode")}
+              defaultValue={node.cycle_mode || "agent"}
+              options={[
+                {
+                  label: t("admin.nodeEdit.cycleMode_agent"),
+                  value: "agent",
+                },
+                {
+                  label: t("admin.nodeEdit.cycleMode_monthly"),
+                  value: "monthly",
+                },
+                {
+                  label: t("admin.nodeEdit.cycleMode_fixed_days"),
+                  value: "fixed_days",
+                },
+                {
+                  label: t("admin.nodeEdit.cycleMode_manual"),
+                  value: "manual",
+                },
+              ]}
+              OnSave={(value) => {
+                setCycleMode(
+                  value as "agent" | "monthly" | "fixed_days" | "manual"
+                );
+              }}
+            />
+            {cycleMode !== "agent" && (
+              <>
+                {cycleMode === "monthly" && (
+                  <>
+                    <SettingCardShortTextInput
+                      bordless
+                      title={t("admin.nodeEdit.cycleResetDay")}
+                      defaultValue={node.cycle_reset_day?.toString() ?? ""}
+                      placeholder="1-31"
+                      showSaveButton={false}
+                      onChange={(e) => setCycleResetDay(e.currentTarget.value)}
+                    />
+                    <SettingCardShortTextInput
+                      bordless
+                      title={t("admin.nodeEdit.cycleResetTime")}
+                      defaultValue={node.cycle_reset_time ?? ""}
+                      placeholder="HH:MM:SS"
+                      showSaveButton={false}
+                      onChange={(e) => setCycleResetTime(e.currentTarget.value)}
+                    />
+                  </>
+                )}
+                {(cycleMode === "fixed_days" || cycleMode === "manual") && (
+                  <>
+                    <SettingCardShortTextInput
+                      bordless
+                      title={t("admin.nodeEdit.cycleIntervalDays")}
+                      defaultValue={
+                        node.cycle_interval_days?.toString() ?? ""
+                      }
+                      placeholder="30"
+                      showSaveButton={false}
+                      onChange={(e) =>
+                        setCycleIntervalDays(e.currentTarget.value)
+                      }
+                    />
+                    <SettingCardShortTextInput
+                      bordless
+                      title={t("admin.nodeEdit.cycleAnchor")}
+                      defaultValue={node.cycle_anchor_at ?? ""}
+                      placeholder="2026-12-12T00:00:00Z"
+                      showSaveButton={false}
+                      onChange={(e) => setCycleAnchor(e.currentTarget.value)}
+                    />
+                  </>
+                )}
+                <SettingCardShortTextInput
+                  bordless
+                  title={t("admin.nodeEdit.cycleTimezone")}
+                  defaultValue={node.cycle_timezone ?? ""}
+                  placeholder="Europe/Berlin"
+                  showSaveButton={false}
+                  onChange={(e) => setCycleTimezone(e.currentTarget.value)}
+                />
+              </>
+            )}
           </SettingCardCollapse>
         </div>
         <Flex gap="2" justify={"end"} className="mt-4">

@@ -74,6 +74,17 @@
       }
     },
     "nodeEdit": {
+      "cycle": "帳期",
+      "cycleAnchor": "起點時間",
+      "cycleIntervalDays": "週期天數",
+      "cycleMode": "帳期定義",
+      "cycleMode_agent": "跟隨節點（agent）",
+      "cycleMode_fixed_days": "固定天數",
+      "cycleMode_manual": "手動",
+      "cycleMode_monthly": "每月固定日",
+      "cycleResetDay": "重置日",
+      "cycleResetTime": "重置時刻",
+      "cycleTimezone": "時區",
       "editInfo": "編輯資訊",
       "hidden": "隱藏節點",
       "hidden_description": "在未登入的情況下隱藏該節點",
@@ -89,13 +100,13 @@
       "token": "Token 令牌",
       "tokenPlaceholder": "請輸入 Token",
       "trafficLimit": "流量閾值",
-      "trafficLimit_description": "用於首頁流量進度條，設定為 0 B 禁用。",
       "trafficLimitType": "統計方式",
       "trafficLimitType_down": "僅下載",
       "trafficLimitType_max": "取最大",
       "trafficLimitType_min": "取最小",
       "trafficLimitType_sum": "總和",
       "trafficLimitType_up": "僅上傳",
+      "trafficLimit_description": "用於首頁流量進度條，設定為 0 B 禁用。",
       "waiting": "等待..."
     },
     "nodeTable": {
