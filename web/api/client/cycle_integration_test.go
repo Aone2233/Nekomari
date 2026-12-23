@@ -2,14 +2,13 @@ package client
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/cycle"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
@@ -23,24 +22,27 @@ import (
 // node's" is only worth measuring if this path works, and it is cheaper to find out here than on a node
 // whose cycle total an operator is looking at.
 func TestIngestFeedsTheCycleShadow(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(filepath.Join("data"), 0o755); err != nil {
-		t.Fatalf("create data directory: %v", err)
-	}
-
+	// In-memory databases rather than files, following the rest of this package
+	// (pinned_real_agent_e2e_test.go, uploadBasicInfo_test.go). Both the main database and the metric
+	// store hold a file handle for the life of the test, and on Windows a handle that outlives the test
+	// makes the cleanup fail with "The process cannot access the file because it is being used by
+	// another process" -- a red result that says nothing about the code under test. Named shared-cache
+	// databases keep the same isolation with nothing to unlink.
 	oldType, oldFile := flags.DatabaseType, flags.DatabaseFile
 	t.Cleanup(func() { flags.DatabaseType, flags.DatabaseFile = oldType, oldFile })
 	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:" + filepath.ToSlash(filepath.Join("data", "komari.db"))
-	if err := dbcore.Initialize(); err != nil {
-		t.Fatalf("initialise the test database: %v", err)
+	flags.DatabaseFile = "file:cycle_shadow?mode=memory&cache=shared"
+
+	// The metric store reads its DSN from the config store, so the main database has to exist first.
+	db := dbcore.GetDBInstance()
+	if err := config.Set(metricstore.MetricDBDSNKey, "file:cycle_shadow_metrics?mode=memory&cache=shared"); err != nil {
+		t.Fatalf("point the metric store at memory: %v", err)
 	}
 	if err := metricstore.InitializeStore(); err != nil {
 		t.Fatalf("initialise the test metric store: %v", err)
 	}
 	// A fresh context for the close: t.Context() is cancelled by the time cleanups run, and a close
-	// that gives up leaves metrics.db open, which on Windows fails the TempDir removal and reports a
-	// failure that has nothing to do with what this test checks.
+	// that gives up leaves the store open for whatever runs next in this package.
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -49,7 +51,6 @@ func TestIngestFeedsTheCycleShadow(t *testing.T) {
 		}
 	})
 
-	db := dbcore.GetDBInstance()
 	const uuid = "node-cycle-shadow"
 	if err := db.Create(&models.Client{
 		UUID: uuid, Token: "token-cycle-shadow", Name: "shadow",

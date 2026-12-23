@@ -21,12 +21,18 @@ var configOnce sync.Once
 
 // Configure config once for the package: jsonrpc.Dispatch reads the private-site setting before it
 // checks anything else, so a dispatcher without a config store is a nil dereference rather than a
-// "not configured" answer. A throwaway SQLite file is enough; the panel's real store is the same
+// "not configured" answer. A throwaway SQLite database is enough; the panel's real store is the same
 // shape.
+//
+// In memory rather than a file under t.TempDir(): the handle is held for the whole package by
+// configOnce, because every test shares one store, so on Windows the first test's TempDir cleanup
+// failed with "The process cannot access the file because it is being used by another process" -- a
+// failure that says nothing about the code under test. A named shared-cache database has the same
+// lifetime and no file to remove.
 func ensureConfig(t *testing.T) {
 	t.Helper()
 	configOnce.Do(func() {
-		db, err := gorm.Open(sqlite.Open(t.TempDir()+"/config.db"), &gorm.Config{})
+		db, err := gorm.Open(sqlite.Open("file:mcp_config?mode=memory&cache=shared"), &gorm.Config{})
 		if err != nil {
 			t.Fatalf("open config db: %v", err)
 		}
