@@ -6,6 +6,34 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [1.8.29] — 2026-12-24 (the cycle methods were unreachable by every API key)
+
+Panel-only. No schema change, no wire change, the Agent is untouched, and `latest`/ `1.8` do not move.
+
+- **`admin:getTrafficCycle` and `admin:setClientCycle` were unreachable by every API key, including
+  one holding all eight scopes.** `pkg/rpc/apikey_scopes.go` is an exact allowlist of reviewed
+  methods: a new method is denied until someone classifies it, which is the property that stops a
+  credential from inheriting privilege by accident. v1.8.28 added the pair and not the entries, so the
+  only credential the panel issues could not read the number it exists to verify — measured against
+  production on 2026-12-24: `/api/rpc2` answered `200` (the private-site gate was not the problem),
+  `admin:listClients` returned the fleet, and both cycle methods answered `Permission denied`.
+  They now map to `nodes:read` and `nodes:write`, the same scopes `getClient`/`editClient` carry:
+  the config is the row `editClient` already writes and the shadow reads the table `getClient` reads.
+- **The two refusals stopped looking identical.** Dispatch now answers "This method has no API-key
+  scope; use an administrator session" when the method was never classified — only code fixes that —
+  and names the required scope when the key is short of one, which a checkbox fixes. The previous
+  single "Permission denied" sent the caller to the wrong half; `rpc.APIKeyScopeFor` exposes the
+  difference and the allowlist branch moved into `apiKeyPublicMethod` so it is shared, not copied.
+- **`TestEveryAPIKeyScopeNamesARegisteredMethod`** covers the direction that fails silently: a
+  renamed method leaves a dead entry behind, the table still compiles, and the key quietly loses the
+  method. The opposite direction — a registered method nobody classified — would need a list of every
+  method meant to stay admin-only, larger than the table it guards, so it is handled where it is felt,
+  by the message above.
+
+With this release the billing-period shadow is read and a node's cycle is written through the API,
+which retires the two workarounds the v1.8.28 cutover needed: stopping the panel to write cycle
+columns with the SQLite CLI, and reading the shadow from a copy of the database on the host.
+
 ## [1.8.28] — 2026-12-23 (a reboot is a row, and the panel can define a billing period)
 
 One schema addition and one new accounting path, both panel-only. Nothing on the wire changes — no protocol field, no new task, no config key.
