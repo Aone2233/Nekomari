@@ -56,9 +56,34 @@ mis-scoped method reports now, and the old workarounds are retired: no more stop
 write `cycle_*` with the SQLite CLI, no more reading the shadow from a copy of the database to answer
 a question the API can answer.
 
+**Two more shapes, measured the same night (2026-12-24, 02:46–02:56 UTC).** The cutover above covered a
+panel restart; these cover the other two, so that the January verdict rests on measurements rather than on
+unit tests alone.
+
+*An agent restart inside a period.* `systemctl restart nekomari-agent` at `03:46:58 CET`; the shadow read
+`123,253,856 / 197,333,357` (panel) against `123,207,775 / 197,470,487` (agent) before, and
+`125,789,732 / 198,718,124` against `125,656,181 / 199,488,767` ninety seconds after. The period did not
+change, the total continued, and no delta was counted twice. Two details worth keeping: the counters did
+**not** reset, because they live in the Agent's `net_static.json` — so what this proves is that a restart is
+benign, not that a lost counter file rebases correctly; and `counter_epoch` did change
+(`954859acef101e7f` → `23c948fd76bea078`), which is the signal the accumulator uses for exactly that case.
+Drift on `out` widened from −0.07% to −0.39% across the restart, which is the ~25 s of reports the panel
+was not connected for, at that node's rate.
+
+*A boundary crossed with the panel down.* `甲骨文 OC424` was moved to `fixed_days` with a one-day interval
+and an anchor four minutes out, accumulating `2,057,171 / 1,885,587` in the first period; the container was
+stopped at `02:51:10Z` and started again at `02:55:15Z`, three minutes after the boundary. The old period
+row froze at the stop second (`updated_at` `02:51:07.727`) holding `2,159,348 / 2,104,931`, and the new
+period opened on `2026-12-24` from a baseline set by the first report after the restart — nothing carried
+forward, nothing lost that was ever counted. The node was then set back to `agent`, which answered
+`defined: false` with the reason, and the fleet was reporting again within 7 seconds of the panel coming
+up (20 nodes, median status age 3 s, `panel-upgrade-check.sh` still 9/9, 0 ERROR lines). The excursion's
+period row is left in place on purpose: it is the evidence, and with the node back in `agent` mode nothing
+accumulates into it.
 **Still unmeasured:** an Agent restart inside a period (rebasing mid-window), and a boundary crossed
-while the panel is down. Both are shapes the unit tests assert and production has not produced; the
-gate for the switch-over is the full period on `2027-01-23 23:00 UTC`.
+smaller total — where the accumulator must rebase rather than add a negative delta. It is the only
+shape still backed by unit tests alone, and the gate for the switch-over remains the full period on
+`2027-01-23 23:00 UTC`. The acceptance list is in [OPEN-WORK](./OPEN-WORK.md#numbers-and-correctness).
 
 ## v1.8.28 cutover and the billing-period experiment (2026-12-23, UTC)
 

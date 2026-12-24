@@ -29,7 +29,11 @@
 #   MAX_RESTARTS      default   0     container restarts allowed
 #   LOG_WINDOW        default   5m    docker logs --since value
 #   HTTP_TIMEOUT      default   10    curl --max-time, seconds
-#   BACKUP_WARN_MB    default   512   warn (not fail) above this total in data/backup
+#   BACKUP_WARN_MB    default   1200  warn (not fail) above this total in data/backup. Was 512 when an
+#                                      upgrade archive was 60-100 MB; the panel database now produces
+#                                      ~500 MB each (measured 2026-12-24: 562 MB and 509 MB), so 512
+#                                      meant "one archive" and the check warned on every healthy host
+#                                      until the threshold said something again: two archives plus room.
 #   DOCKER_BIN        default   docker      the docker CLI to read container state and logs with
 #   SQLITE_BIN        default   sqlite3     the sqlite3 CLI used for PRAGMA quick_check
 #   (DOCKER_BIN / SQLITE_BIN exist so the offline test can point at a stub, or at a path that
@@ -52,7 +56,7 @@ MAX_ERRORS="${MAX_ERRORS:-0}"
 MAX_RESTARTS="${MAX_RESTARTS:-0}"
 LOG_WINDOW="${LOG_WINDOW:-5m}"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-10}"
-BACKUP_WARN_MB="${BACKUP_WARN_MB:-512}"
+BACKUP_WARN_MB="${BACKUP_WARN_MB:-1200}"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
 SQLITE_BIN="${SQLITE_BIN:-sqlite3}"
 
@@ -291,7 +295,7 @@ else
                      | sort -rn | head -1 | cut -d' ' -f2-)
     ok "upgrade archives: $archive_count file(s), $archive_mb MB, newest $archive_newest"
     if [ "$archive_mb" != "?" ] && awk -v mb="$archive_mb" -v limit="$BACKUP_WARN_MB" 'BEGIN { exit !(mb + 0 > limit + 0) }'; then
-      warn "data/backup is $archive_mb MB (above $BACKUP_WARN_MB MB); deploy/prune-upgrade-backups.sh keeps the newest 3"
+      warn "data/backup is $archive_mb MB (above $BACKUP_WARN_MB MB); deploy/prune-upgrade-backups.sh --keep 2 holds it near 1.1 GB"
     fi
   fi
 fi
