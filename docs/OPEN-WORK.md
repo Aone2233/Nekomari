@@ -27,12 +27,15 @@ routes and what each needed are in
 
 **The billing-cycle total is published only for an explicit marker.**
 
-- **Open until the fleet moves: every node still reports `traffic_up: null`.** The panel publishes
-  `traffic_up`/`traffic_down` only for `quality["traffic_cycle"] == "ok"`, and until v1.8.27 the
-  Agent never sent that value — it deletes the key on success. A node's cycle total therefore
-  appears on the panel only after that node runs **v1.8.27**, so the panel goes first and the
-  twenty registrations follow. This is today's behaviour, not a regression the release introduces.
-  The evidence and the defect record are in [TRAFFIC-ACCOUNTING](./TRAFFIC-ACCOUNTING.md#the-same-shape-a-third-time-one-key-two-conventions-2026-12-21).
+- **Closed 2026-12-24: 19 of 20 nodes publish a cycle total, and the twentieth is `disabled`.** The
+  panel publishes `traffic_up`/`traffic_down` only for `quality["traffic_cycle"] == "ok"`, and until
+  v1.8.27 the Agent never sent that value — it deletes the key on success — so this item read "every
+  node still reports `traffic_up: null`" for as long as any node was behind. All twenty moved to
+  v1.8.27 on 2026-12-21, and `common:getNodesLatestStatus` now reports the field for nineteen of them;
+  the one null is `HKHKT | shlii` with `"disabled"`, which is configuration. Measured through the
+  API rather than from a database copy, because a key could not reach the methods until v1.8.29.
+  The defect record it came from is in
+  [TRAFFIC-ACCOUNTING](./TRAFFIC-ACCOUNTING.md#the-same-shape-a-third-time-one-key-two-conventions-2026-12-21).
 - **Answered: `HKHKT | shlii` is `"disabled"` on v1.8.27, so it has no `--month-rotate` and no
   billing cycle to publish.** Its `traffic_up` stays `null` by configuration, not by failure — the
   distinction the new marker exists to make. If any node ever reports `"unknown"` from here, that
