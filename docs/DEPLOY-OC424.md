@@ -159,6 +159,26 @@ it waits for a full period rather than for this reading: `2027-01-23 23:00 UTC` 
 `2027-01-31 16:00 UTC` for the day-1 pair. The `nekomari-cycle-check-day1.timer` is still armed for
 `2026-12-31 19:00 CET` and answers the other half.
 
+**The API-key route, measured 2026-12-24.** The panel being a private site is not what stops an
+API key: a key created in the panel reaches `/api/rpc2` and answers `200` where an anonymous caller
+gets `401 Private site is enabled`, and `admin:listClients` returns the node list. Two things that
+look like failures are not. The key carries an IP allowlist (`5.231.26.107/32` and its IPv6), so a
+call from OC424's own loopback is refused — correctly, but it reads as a bad key. And
+`admin:getSettings` stays `Permission denied` with every scope granted, by design: settings, SQL,
+sessions and key management are never available to keys.
+
+What *was* a real failure: `admin:getTrafficCycle` and `admin:setClientCycle` answered
+`Permission denied` to a key holding all eight scopes, because `pkg/rpc/apikey_scopes.go` is an exact
+allowlist of reviewed methods and v1.8.28 added the two methods without adding them to it. The table
+is exact on purpose — a new method is denied until someone classifies it — but nothing reported the
+omission, and the message could not be told apart from a missing scope. Both are fixed in the next
+release: the pair maps to `nodes:read` and `nodes:write`, the refusal now says "This method has no
+API-key scope; use an administrator session" when that is the reason and names the scope when the key
+is the problem, and `TestEveryAPIKeyScopeNamesARegisteredMethod` fails when a mapped name stops
+matching a registered method. Until that release the shadow is read from a copy of the database on
+the host, and the cycle columns are written with the panel stopped — the two workarounds this was
+supposed to retire.
+
 ## v1.8.27 cutover (2026-12-21, UTC)
 
 Panel-only in effect until the Agents move: v1.8.27's Agent change is what makes a node's

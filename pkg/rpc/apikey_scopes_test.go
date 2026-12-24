@@ -2,6 +2,31 @@ package rpc
 
 import "testing"
 
+// TestAPIKeyScopeForSeparatesTheTwoRefusals pins what Dispatch's message depends on: a
+// method with no entry (unknown) and a method whose entry this key's scopes do not cover
+// are different answers, because only one of them is fixable from the panel.
+func TestAPIKeyScopeForSeparatesTheTwoRefusals(t *testing.T) {
+	if scope, known := APIKeyScopeFor("admin:getSettings"); known || scope != "" {
+		t.Fatalf("admin:getSettings must stay unclassified, got %q known=%v", scope, known)
+	}
+	if scope, known := APIKeyScopeFor("admin:newUnreviewedMethod"); known {
+		t.Fatalf("an unregistered method must be unknown, got %q", scope)
+	}
+	if scope, known := APIKeyScopeFor("admin:getTrafficCycle"); !known || scope != ScopeNodesRead {
+		t.Fatalf("admin:getTrafficCycle must map to %s, got %q known=%v", ScopeNodesRead, scope, known)
+	}
+	if scope, known := APIKeyScopeFor("admin:setClientCycle"); !known || scope != ScopeNodesWrite {
+		t.Fatalf("admin:setClientCycle must map to %s, got %q known=%v", ScopeNodesWrite, scope, known)
+	}
+	// The public allowlist is reachable but asks for no scope of its own.
+	if scope, known := APIKeyScopeFor("common:getNodes"); !known || scope != "" {
+		t.Fatalf("common:getNodes must be known with no required scope, got %q known=%v", scope, known)
+	}
+	if scope, known := APIKeyScopeFor("getNodes"); !known || scope != "" {
+		t.Fatalf("a bare method name must normalise like the allowlist does, got %q known=%v", scope, known)
+	}
+}
+
 func TestAPIKeyScopesNeverProvideAnAdministratorEscape(t *testing.T) {
 	all := NewScopedAPIKeyPrincipal("key-id", APIKeyScopes())
 	for _, method := range []string{"admin:createAPIKey", "admin:rotateAPIKey", "admin:revokeAPIKey", "admin:listAPIKeys",

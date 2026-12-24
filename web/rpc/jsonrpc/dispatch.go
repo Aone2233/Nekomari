@@ -50,7 +50,20 @@ func Dispatch(ctx context.Context, meta *rpc.ContextMeta, req *rpc.JsonRpcReques
 
 	// 命名空间权限校验:基于 Principal 的能力集(集合成员语义)。
 	if !rpc.CheckPrincipal(meta.Principal, req.Method) {
-
+		// Two refusals wear the same face here and need different fixes: the method has no
+		// API-key scope at all (only code can change that), or this key lacks the scope it
+		// requires (a checkbox in the panel fixes it). Saying only "Permission denied" sends
+		// the caller to the wrong one — measured 2026-12-24, hours lost to a key with all
+		// eight scopes being told nothing about a method that had never been classified.
+		if meta.Principal != nil && meta.Principal.Type == rpc.PrincipalAPIKey {
+			if scope, known := rpc.APIKeyScopeFor(req.Method); !known {
+				return rpc.ErrorResponse(req.ID, rpc.PermissionDenied,
+					"This method has no API-key scope; use an administrator session", nil)
+			} else if scope != "" {
+				return rpc.ErrorResponse(req.ID, rpc.PermissionDenied,
+					"API key lacks the scope this method requires: "+scope, nil)
+			}
+		}
 		return rpc.ErrorResponse(req.ID, rpc.PermissionDenied, "Permission denied", nil)
 	}
 
