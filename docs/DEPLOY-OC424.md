@@ -131,6 +131,34 @@ a boundary both totals cover the same window, so the percentage from that run is
 means something; the number that settles the question is the one at the end of a full period, i.e.
 BERO's next boundary on `2027-01-23 23:00 UTC`.
 
+**The first reading: 2026-12-24 01:00 UTC, fired by the timer and not by a person.** The unit started
+at `02:00:03 CET`, exited 0 and reported `3 passed, 0 failed`:
+
+| | panel | agent | drift |
+|---|---|---|---|
+| in | 15,177,696 | 15,215,332 | −0.25% |
+| out | 99,496,597 | 99,586,020 | −0.09% |
+
+The period key is `2026-12-23`, and it replaced `2026-11-23` whose agent pair was 31.38 / 95.13 GB.
+So the Agent's own `--month-rotate 24` and the panel's boundary moved at the same instant — the one
+thing the experiment had to show before any later number could mean anything. Two hours in, the panel
+is low by 37,636 B up and 89,423 B down, which is the short-by-one-sample-interval shape the end-to-end
+test asserts, not a counting error, and it is why drift is a WARN.
+
+**The `Cycle total disagrees` lines stopped.** 53 of them in five minutes before the boundary; zero in
+the window after it. That settles what the panel's 5% check had been asking for two days: neither
+counter was wrong, they were counting different windows — the Agent's total began on 11 November (its
+rotate day, before the switch to 24) while the panel's began on 23 November 23:00 UTC. A panel-lower
+number in that state is indistinguishable from a counting bug, which is exactly why the window had to
+be checked before the arithmetic was.
+
+**The published pair is the agent's, still.** `latest_status.go:109` copies `Network.CycleUp`/`CycleDown`
+into `traffic_up`/`traffic_down` when `quality["traffic_cycle"] == "ok"`, so the table's agent column
+*is* what the panel publishes today. Making the panel's own column the source is the switch-over, and
+it waits for a full period rather than for this reading: `2027-01-23 23:00 UTC` for BERO,
+`2027-01-31 16:00 UTC` for the day-1 pair. The `nekomari-cycle-check-day1.timer` is still armed for
+`2026-12-31 19:00 CET` and answers the other half.
+
 ## v1.8.27 cutover (2026-12-21, UTC)
 
 Panel-only in effect until the Agents move: v1.8.27's Agent change is what makes a node's
