@@ -3,6 +3,63 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.29 cutover (2026-12-24, UTC)
+
+Panel-only: the Agent wire format and the Agent are untouched, and all 20 registrations stayed on
+v1.8.27 throughout. Release commit `cfc538a`, tag `v1.8.29`, **ten of ten release jobs green**
+including `verify the release deploys` on amd64 and arm64, image
+`ghcr.io/aone2233/nekomari:v1.8.29@sha256:52227ad2c4493b2ed325957d8483378386dc5f778f12d01f23d2c66e923d8b63`
+(published as a pre-release, so GitHub Latest is still `v1.8.2`).
+
+**The tag moved, and both refusals were correct.** The first tag landed on `2562e84` four minutes
+after the push. `ci` failed there in `workflow contracts`, not in a test:
+`deploy/docker-workflow-check.py` derives the expected exclusion chain from
+`OPT_IN_TAGS = range(1, 29)`, and `deploy/manual-agent-release-contract.py` holds the same list plus
+the "tag after the newest in the allowlist" negative case — so extending `docker.yml` by hand made the
+workflow disagree with the check that pins it. Both steps are in `docs/RELEASING.md`, recorded for
+v1.8.25; neither was run before tagging. The release run then refused the tag at `require green ci on
+the release commit` — the gate that exists because v1.8.25 was published from a commit `ci` had not
+passed — and `gh run rerun` re-reads the workflow from the tagged commit, so the only path was to move
+the tag onto `cfc538a`, whose `ci` is green. Nothing had been published under the old position: no
+Release, no image.
+
+Pre-upgrade archive `data/komari.db.pre-v1.8.29-20261224T021517Z.bak`, 219,029,504 B through the
+SQLite backup API, `quick_check` ok, 20 registrations; compose pinned to the digest above with
+`docker-compose.yml.pre-v1.8.29` beside it. The check,
+`EXPECTED_VERSION=v1.8.29 EXPECTED_HASH=cfc538a` → **9 passed, 0 failed, 0 skipped**, 0 restarts,
+0 ERROR lines, and the server wrote `data/backup/upgrade-20261224-021531.zip` on first boot. The
+standing WARN grew rather than changed shape: `data/backup` holds 1525.0 MB across three archives, and
+the pruning policy already keeps the newest three.
+
+**The cutover was also the first panel restart inside a live period**, which is the shape the shadow
+existed to survive and had never been through:
+
+| reading | panel in / out | agent in / out | drift |
+|---|---|---|---|
+| `02:14:59` (old process) | 101,639,847 / 170,641,668 | 100,398,900 / 170,629,574 | +1.24% / +0.007% |
+| `02:16:52` (new process) | 106,939,688 / 172,686,255 | 106,880,949 / 172,794,905 | +0.055% / −0.063% |
+
+The period stayed `2026-12-23` and the total continued from where it was: no reset to zero, no
+re-baseline to the agent's number, and no double count of the interval spanning the restart — the
+drift *shrank* across it, which is the panel losing the reports it was not running for. That is the
+documented cost of a restart (the panel can only count what it saw), and it is small: roughly 640 KB
+of a 2.3 MB interval. What it is not is a silent reset, which would have shown as a total far below
+the agent's with the same timestamp.
+
+**And this is the release that lets a key do the reading.** Against the running panel, a key granted
+all eight scopes now answers `admin:getTrafficCycle` (period `2026-12-23`, panel 107,761,203 /
+172,963,003 against the agent's 106,880,949 / 172,794,905) and accepts `admin:setClientCycle` with
+BERO's own values, after which the period and the accumulation were unchanged — an idempotent write,
+which is what makes the round trip testable without touching state. `admin:getSettings` still answers
+`This method has no API-key scope; use an administrator session`, so that message is what a
+mis-scoped method reports now, and the old workarounds are retired: no more stopping the panel to
+write `cycle_*` with the SQLite CLI, no more reading the shadow from a copy of the database to answer
+a question the API can answer.
+
+**Still unmeasured:** an Agent restart inside a period (rebasing mid-window), and a boundary crossed
+while the panel is down. Both are shapes the unit tests assert and production has not produced; the
+gate for the switch-over is the full period on `2027-01-23 23:00 UTC`.
+
 ## v1.8.28 cutover and the billing-period experiment (2026-12-23, UTC)
 
 Panel-only: v1.8.28 leaves the Agent wire format alone, so nothing in the fleet had to move. Release
