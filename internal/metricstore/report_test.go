@@ -178,7 +178,7 @@ func TestReportAcceptedMaintenanceFailureIsNotRequeued(t *testing.T) {
 	if _, err := s.ExecContext(ctx, `CREATE TRIGGER reject_metric_insert BEFORE INSERT ON metric_rollups BEGIN SELECT RAISE(ABORT, 'injected rollup failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	pending := []v2.Report{{UUID: "accepted-report", UpdatedAt: base.Add(5 * time.Second), CPU: v2.CPUReport{Usage: 42}, Network: v2.NetworkReport{TotalUp: 100, TotalDown: 200}}}
+	pending := []IngestReport{{Report: v2.Report{UUID: "accepted-report", UpdatedAt: base.Add(5 * time.Second), CPU: v2.CPUReport{Usage: 42}, Network: v2.NetworkReport{TotalUp: 100, TotalDown: 200}}}}
 	if err := writePendingReports(ctx, &pending); err != nil || len(pending) != 0 {
 		t.Fatalf("accepted report remains retryable: pending=%d err=%v", len(pending), err)
 	}
@@ -268,13 +268,13 @@ func TestAmbiguousReportDoesNotBlockOtherNodesOrSkipSameNode(t *testing.T) {
 		store = s
 		storeMu.Unlock()
 	})
-	pending := []v2.Report{
-		{UUID: "blocked", UpdatedAt: base.Add(10 * time.Second), CPU: v2.CPUReport{Usage: 1}},
-		{UUID: "healthy", UpdatedAt: base.Add(10 * time.Second), CPU: v2.CPUReport{Usage: 2}},
-		{UUID: "blocked", UpdatedAt: base.Add(30 * time.Second), CPU: v2.CPUReport{Usage: 3}},
+	pending := []IngestReport{
+		{Report: v2.Report{UUID: "blocked", UpdatedAt: base.Add(10 * time.Second), CPU: v2.CPUReport{Usage: 1}}},
+		{Report: v2.Report{UUID: "healthy", UpdatedAt: base.Add(10 * time.Second), CPU: v2.CPUReport{Usage: 2}}},
+		{Report: v2.Report{UUID: "blocked", UpdatedAt: base.Add(30 * time.Second), CPU: v2.CPUReport{Usage: 3}}},
 	}
 	err = writePendingReports(ctx, &pending)
-	if !errors.Is(err, metric.ErrRawHistoryUnavailable) || len(pending) != 2 || pending[0].UUID != "blocked" || pending[1].UUID != "blocked" {
+	if !errors.Is(err, metric.ErrRawHistoryUnavailable) || len(pending) != 2 || pending[0].Report.UUID != "blocked" || pending[1].Report.UUID != "blocked" {
 		t.Fatalf("ambiguous queue outcome: pending=%+v err=%v", pending, err)
 	}
 	points, err := other.Query(ctx, metric.Query{MetricName: MetricCPU, EntityID: "healthy", Start: base, End: base.Add(time.Minute)})
@@ -805,11 +805,11 @@ func TestReportBatchDiscardsDuplicateTimestamp(t *testing.T) {
 	ctx := context.Background()
 	s := useReportTestStore(t, nil)
 	base := time.Now().UTC().Truncate(time.Second)
-	pending := []v2.Report{
-		{UUID: "node-a", UpdatedAt: base, CPU: v2.CPUReport{Usage: 10}, Network: v2.NetworkReport{TotalUp: 100}},
-		{UUID: "node-a", UpdatedAt: base, CPU: v2.CPUReport{Usage: 20}, Network: v2.NetworkReport{TotalUp: 150}},
-		{UUID: "node-b", UpdatedAt: base, CPU: v2.CPUReport{Usage: 30}, Network: v2.NetworkReport{TotalUp: 200}},
-		{UUID: "node-b", UpdatedAt: base.Add(time.Second), CPU: v2.CPUReport{Usage: 40}, Network: v2.NetworkReport{TotalUp: 260}},
+	pending := []IngestReport{
+		{Report: v2.Report{UUID: "node-a", UpdatedAt: base, CPU: v2.CPUReport{Usage: 10}, Network: v2.NetworkReport{TotalUp: 100}}},
+		{Report: v2.Report{UUID: "node-a", UpdatedAt: base, CPU: v2.CPUReport{Usage: 20}, Network: v2.NetworkReport{TotalUp: 150}}},
+		{Report: v2.Report{UUID: "node-b", UpdatedAt: base, CPU: v2.CPUReport{Usage: 30}, Network: v2.NetworkReport{TotalUp: 200}}},
+		{Report: v2.Report{UUID: "node-b", UpdatedAt: base.Add(time.Second), CPU: v2.CPUReport{Usage: 40}, Network: v2.NetworkReport{TotalUp: 260}}},
 	}
 
 	if err := writePendingReports(ctx, &pending); err != nil {
@@ -826,11 +826,11 @@ func TestReportQueueFullReturnsError(t *testing.T) {
 	ctx := context.Background()
 	useReportTestStore(t, nil)
 	worker := &reportBatchWorker{
-		queue:    make(chan v2.Report, 1),
+		queue:    make(chan IngestReport, 1),
 		requests: make(chan reportBatchRequest, 1),
 		done:     make(chan struct{}),
 	}
-	worker.queue <- v2.Report{UUID: "already-queued"}
+	worker.queue <- IngestReport{Report: v2.Report{UUID: "already-queued"}}
 	reportBatcherMu.Lock()
 	reportBatcher = worker
 	reportBatcherMu.Unlock()

@@ -38,9 +38,19 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 	normalizeReportFingerprints(&report)
 	// Recorded here rather than in the metric store because this is the only place that both sees
 	// the report and can read the identity the panel stored: the metric store compares boot ids
-	// inside its in-memory batch, which a panel restart forgets.
-	if err := recordBootEvent(ctx, uuid, report); err != nil {
-		logger.Warnf("client-api", "Failed to record boot event for client %s: %v", uuid, err)
+	// inside an in-memory batch, which a panel restart forgets. The reboot is decided once, here,
+	// and the metric publishes this function's durable total instead of counting a second time.
+	restarts, bootErr := recordBootEvent(ctx, uuid, report)
+	if bootErr != nil {
+		logger.Warnf("client-api", "Failed to record boot event for client %s: %v", uuid, bootErr)
+	}
+	// The durable total travels with the report so system.restarts publishes the number the client
+	// row holds. A report with no boot identity supplies none: nothing is persisted to compare
+	// against, and the batch keeps its uptime inference for those nodes.
+	var restartTotal *float64
+	if bootErr == nil && report.BootIDHash != "" {
+		total := float64(restarts)
+		restartTotal = &total
 	}
 	// A second, independent billing-period total that publishes nothing yet: it is compared against
 	// what the node reports so a disagreement can be seen before anything is switched over. See
@@ -52,7 +62,7 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 	if err != nil {
 		return err
 	}
-	savedReport, err := metricstore.WriteReport(ctx, report)
+	savedReport, err := metricstore.WriteIngestReport(ctx, metricstore.IngestReport{Report: report, Restarts: restartTotal})
 	if err != nil {
 		return err
 	}
@@ -113,7 +123,12 @@ func normalizeReportTimestamp(report *v2.Report, receivedAt time.Time) error {
 	return nil
 }
 
-// recordBootEvent persists the node's boot identity and records a reboot event when it changed.
+// recordBootEvent persists the node's boot identity and records a reboot when it changed,
+// returning the node's durable restart total.
+//
+// The total is only meaningful for a report that carries an identity: with none there is nothing
+// durable to compare, so the result is 0 and the caller must not publish it. Ingest applies exactly
+// that rule, and the batch falls back to the uptime inference for those nodes.
 //
 // One primary-key read per report, and a write only when the value differs from the stored one.
 // The read is deliberately not cached in memory: the point of the column is that the panel can
@@ -121,32 +136,55 @@ func normalizeReportTimestamp(report *v2.Report, receivedAt time.Time) error {
 //
 // An empty boot_id_hash is *unknown*, not a value: agents that predate the field send none, and a
 // transition from no evidence to evidence is not a reboot (same rule as eventlog.Rebooted).
-func recordBootEvent(ctx context.Context, uuid string, report v2.Report) error {
+func recordBootEvent(ctx context.Context, uuid string, report v2.Report) (int64, error) {
 	return recordBootEventOn(ctx, dbcore.GetDBInstance(), uuid, report)
 }
 
 // recordBootEventOn is the part that can be tested without the panel's global database handle.
-func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.Report) error {
+//
+// The event row and the count are written in one transaction. They are the same fact -- this node
+// rebooted -- and a crash between them would leave a timeline entry that the metric never
+// publishes, which is exactly the divergence this replaced.
+func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.Report) (int64, error) {
 	if report.BootIDHash == "" {
-		return nil
+		return 0, nil
 	}
 	db = db.WithContext(ctx)
-	var previous string
-	if err := db.Model(&models.Client{}).Where("uuid = ?", uuid).Pluck("last_boot_id_hash", &previous).Error; err != nil {
-		return err
+	var stored models.Client
+	err := db.Model(&models.Client{}).Where("uuid = ?", uuid).
+		Select("last_boot_id_hash", "restart_count").Take(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// No client row: nothing durable to compare, and the caller treats this as no evidence
+		// rather than as a reboot.
+		return 0, nil
 	}
-	if eventlog.Rebooted(previous, report.BootIDHash) {
-		if err := eventlog.Record(ctx, db, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
+	if err != nil {
+		return 0, err
+	}
+	if stored.LastBootIDHash == report.BootIDHash {
+		return stored.RestartCount, nil
+	}
+	if !eventlog.Rebooted(stored.LastBootIDHash, report.BootIDHash) {
+		// First identity the panel has stored for this node: evidence appearing is not a reboot.
+		return stored.RestartCount, db.Model(&models.Client{}).Where("uuid = ?", uuid).
+			Update("last_boot_id_hash", report.BootIDHash).Error
+	}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := eventlog.Record(ctx, tx, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
 			"boot_id_hash":          report.BootIDHash,
-			"previous_boot_id_hash": previous,
+			"previous_boot_id_hash": stored.LastBootIDHash,
 		}); err != nil {
 			return err
 		}
+		return tx.Model(&models.Client{}).Where("uuid = ?", uuid).Updates(map[string]any{
+			"last_boot_id_hash": report.BootIDHash,
+			"restart_count":     gorm.Expr("restart_count + 1"),
+		}).Error
+	})
+	if err != nil {
+		return stored.RestartCount, err
 	}
-	if previous == report.BootIDHash {
-		return nil
-	}
-	return db.Model(&models.Client{}).Where("uuid = ?", uuid).Update("last_boot_id_hash", report.BootIDHash).Error
+	return stored.RestartCount + 1, nil
 }
 
 // recordCycleShadow folds this report into the panel's own period total and reports a drift

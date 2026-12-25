@@ -9,24 +9,64 @@ import (
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 )
 
-func TestRestartDetectionUsesBootIDEvenWhenUptimeLooksSane(t *testing.T) {
+// TestRestartIdentityChangeAlonePublishesNothing pins the responsibility this batch gave up. A
+// changed boot id is evidence for the ingest path, which can read the identity persisted on the
+// client row; the batch no longer counts one by itself, because it cannot keep what it would need
+// to decide (the batch's copy died with a panel restart, and the metric's own history was kept one
+// day).
+func TestRestartIdentityChangeAlonePublishesNothing(t *testing.T) {
 	ctx := context.Background()
 	s := useReportTestStore(t, nil)
-	uuid := fmt.Sprintf("restart-bootid-%d", time.Now().UnixNano())
+	uuid := fmt.Sprintf("restart-bootid-only-%d", time.Now().UnixNano())
 	base := time.Now().UTC().Truncate(time.Second)
-	reports := []v2.Report{
-		{UUID: uuid, UpdatedAt: base, Uptime: 100000, BootIDHash: "a", Quality: map[string]string{"uptime": "ok"}},
-		{UUID: uuid, UpdatedAt: base.Add(time.Second), Uptime: 100001, BootIDHash: "a", Quality: map[string]string{"uptime": "ok"}},
-		// A new boot id is a restart even though uptime did not regress.
-		{UUID: uuid, UpdatedAt: base.Add(2 * time.Second), Uptime: 5, BootIDHash: "b", Quality: map[string]string{"uptime": "ok"}},
-	}
-	for _, report := range reports {
+	for i, bootID := range []string{"a", "a", "b"} {
+		report := v2.Report{
+			UUID: uuid, UpdatedAt: base.Add(time.Duration(i) * time.Second), Uptime: 100000 + int64(i)*60,
+			BootIDHash: bootID, Quality: map[string]string{"uptime": "ok"},
+		}
 		if _, err := WriteReport(ctx, report); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := FlushReportBatch(ctx); err != nil {
-		t.Fatal(err)
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(5*time.Second), nil)
+}
+
+// TestRestartPublishesTheDurableTotalAndSurvivesAPanelRestart is the property the in-memory
+// counter could not have: the published value comes from the client row, so it is the same number
+// before and after the panel forgets everything, a reboot recorded while the panel was down is
+// published as soon as the node reports again, and the number never goes backwards.
+func TestRestartPublishesTheDurableTotalAndSurvivesAPanelRestart(t *testing.T) {
+	ctx := context.Background()
+	s := useReportTestStore(t, nil)
+	uuid := fmt.Sprintf("restart-durable-%d", time.Now().UnixNano())
+	base := time.Now().UTC().Truncate(time.Second)
+	write := func(offset int, bootID string, total float64) {
+		t.Helper()
+		report := v2.Report{
+			UUID: uuid, UpdatedAt: base.Add(time.Duration(offset) * time.Second), Uptime: int64(1000 + offset*60),
+			BootIDHash: bootID, Quality: map[string]string{"uptime": "ok"},
+		}
+		if _, err := WriteIngestReport(ctx, IngestReport{Report: report, Restarts: &total}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(3*time.Second), []float64{1})
+
+	// The first report of a node that has already rebooted twice publishes 2, not 0: the count is
+	// the row's, and the row outlives this process.
+	write(0, "a", 2)
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(time.Second), []float64{2})
+
+	// One reboot reaches the row, and the same total arrives again on the next report: one point.
+	write(1, "b", 3)
+	write(2, "b", 3)
+
+	// A panel restart forgets every in-memory value; it cannot reach the row, so the same total
+	// publishes nothing and the number does not restart at zero.
+	clearReportTrafficStates()
+	write(3, "b", 3)
+
+	// A reboot that happened while the panel was down arrives with the node's next report.
+	write(4, "c", 4)
+
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(6*time.Second), []float64{2, 3, 4})
 }

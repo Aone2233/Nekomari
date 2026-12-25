@@ -35,6 +35,15 @@ type Client struct {
 	// durable copy that the event log reads. Never serialised: it is panel bookkeeping, and an
 	// operator has no use for a truncated hash.
 	LastBootIDHash string `json:"-" gorm:"type:varchar(16);not null;default:''"`
+	// RestartCount is how many reboots the panel has recorded for this node, and it is the number
+	// the system.restarts metric publishes. The metric used to derive its own count inside an
+	// in-memory report batch, whose evidence a panel restart erased and whose history was kept one
+	// day, so the count restarted at zero and disagreed with the event timeline for exactly the
+	// reboots that happened while the panel was down. Incremented in the same transaction that
+	// records the reboot event, so a row and a count cannot diverge.
+	//
+	// Not serialised: it is panel bookkeeping, and the metric is how a reader sees it.
+	RestartCount int64 `json:"-" gorm:"not null;default:0"`
 	// TargetVersion is the release the panel pinned this node to, or empty when
 	// the node should track releases again. It lives in the panel's database, not
 	// only in the agent's memory, so a rollout survives a panel restart: the panel

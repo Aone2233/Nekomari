@@ -51,8 +51,12 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: at}
 	}
 
-	if err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa")); err != nil {
+	total, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa"))
+	if err != nil {
 		t.Fatalf("first report: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("a first identity must report no restarts, got %d", total)
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 0 {
 		t.Fatalf("the first boot identity is not a reboot, got %d events", got)
@@ -66,15 +70,23 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	}
 
 	// The same identity again is not an event either, and must not write the column twice.
-	if err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa")); err != nil {
+	total, err = recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa"))
+	if err != nil {
 		t.Fatalf("repeat report: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("a repeated identity must report no restarts, got %d", total)
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 0 {
 		t.Fatalf("a repeated identity is not a reboot, got %d events", got)
 	}
 
-	if err := recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb")); err != nil {
+	total, err = recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb"))
+	if err != nil {
 		t.Fatalf("changed identity: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("a changed identity must report one restart, got %d", total)
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 1 {
 		t.Fatalf("a changed identity must record exactly one reboot, got %d", got)
@@ -92,14 +104,23 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 
 	// An agent that stops sending an identity is not a reboot, and must not erase what was stored:
 	// the next report that carries one has to compare against this node's real previous boot.
-	if err := recordBootEventOn(ctx, db, "node-a", report("")); err != nil {
+	total, err = recordBootEventOn(ctx, db, "node-a", report(""))
+	if err != nil {
 		t.Fatalf("report without identity: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("a report without an identity reports no total, got %d", total)
 	}
 	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
 		t.Fatalf("load client: %v", err)
 	}
 	if stored.LastBootIDHash != "bbbbbbbbbbbbbbbb" {
 		t.Fatalf("an empty identity overwrote the stored one: %q", stored.LastBootIDHash)
+	}
+	// The row and the number are one fact: the count is what the metric publishes, so a row without
+	// a count (or the reverse) is the divergence this replaced.
+	if stored.RestartCount != 1 {
+		t.Fatalf("client restart_count = %d, want the 1 event this test recorded", stored.RestartCount)
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 1 {
 		t.Fatalf("an empty identity must not record a reboot, got %d events", got)

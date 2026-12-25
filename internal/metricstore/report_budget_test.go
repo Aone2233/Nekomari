@@ -16,7 +16,7 @@ func TestFailedFlushRetainsBoundedReportsAndRecovers(t *testing.T) {
 	store = nil
 	storeMu.Unlock()
 	defer func() { storeMu.Lock(); store = healthy; storeMu.Unlock() }()
-	w := &reportBatchWorker{queue: make(chan v2.Report, reportBatchQueueSize), pingQueue: make(chan models.PingRecord, reportBatchQueueSize), requests: make(chan reportBatchRequest), done: make(chan struct{})}
+	w := &reportBatchWorker{queue: make(chan IngestReport, reportBatchQueueSize), pingQueue: make(chan models.PingRecord, reportBatchQueueSize), requests: make(chan reportBatchRequest), done: make(chan struct{})}
 	go w.run()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -26,7 +26,7 @@ func TestFailedFlushRetainsBoundedReportsAndRecovers(t *testing.T) {
 		return <-done
 	}
 	defer func() { _ = flush(true); <-w.done }()
-	report := v2.Report{UUID: "bounded-worker", UpdatedAt: time.Now().UTC()}
+	report := IngestReport{Report: v2.Report{UUID: "bounded-worker", UpdatedAt: time.Now().UTC()}}
 	for i := 0; i < reportBatchQueueSize; i++ {
 		if err := w.enqueue(ctx, report); err != nil {
 			t.Fatal(err)

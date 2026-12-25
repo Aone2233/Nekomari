@@ -72,7 +72,7 @@ type reportBatchRequest struct {
 
 type reportBatchWorker struct {
 	mu        sync.Mutex
-	queue     chan v2.Report
+	queue     chan IngestReport
 	pingQueue chan models.PingRecord
 	requests  chan reportBatchRequest
 	done      chan struct{}
@@ -94,7 +94,7 @@ func StartReportBatcher() error {
 		return nil
 	}
 	worker := &reportBatchWorker{
-		queue:     make(chan v2.Report, reportBatchQueueSize),
+		queue:     make(chan IngestReport, reportBatchQueueSize),
 		pingQueue: make(chan models.PingRecord, reportBatchQueueSize),
 		requests:  make(chan reportBatchRequest, 1),
 		done:      make(chan struct{}),
@@ -200,10 +200,32 @@ func FlushReportBatch(ctx context.Context) error {
 	}
 }
 
+// IngestReport is one report plus what the panel's own database decided about the node's
+// restarts.
+//
+// Only the ingest path can supply Restarts: the durable boot identity lives on the client row, in
+// the panel's database, and this store cannot read it. A caller with no such evidence -- a report
+// carrying no boot identity, or a test writing straight into the batch -- leaves it nil, and the
+// batch falls back to the uptime inference it has always used for those nodes.
+type IngestReport struct {
+	Report v2.Report
+	// Restarts is the node's durable restart total (clients.restart_count): the absolute value the
+	// system.restarts metric publishes, not an increment.
+	Restarts *float64
+}
+
 // WriteReport persists one agent report and adds it to in-memory minute
 // summaries using the same server receive time. Traffic deltas remain summable
 // after rollup.
 func WriteReport(ctx context.Context, report v2.Report) (v2.Report, error) {
+	return WriteIngestReport(ctx, IngestReport{Report: report})
+}
+
+// WriteIngestReport is WriteReport for a report the panel has already judged: it carries the
+// node's durable restart total, so the metric publishes that number instead of deriving a second
+// one from evidence the panel cannot keep.
+func WriteIngestReport(ctx context.Context, in IngestReport) (v2.Report, error) {
+	report := in.Report
 	if ctx == nil {
 		return v2.Report{}, fmt.Errorf("report write requires a context")
 	}
@@ -229,6 +251,9 @@ func WriteReport(ctx context.Context, report v2.Report) (v2.Report, error) {
 		return v2.Report{}, fmt.Errorf("report receive time is required")
 	}
 	report.UpdatedAt = report.UpdatedAt.UTC()
+	// The queue carries the envelope, not the local copy: an un-normalised receive time must not
+	// reach the batcher just because the validation happened on a copy.
+	in.Report = report
 	if GetStore() == nil {
 		return v2.Report{}, fmt.Errorf("metric store not enabled")
 	}
@@ -237,13 +262,13 @@ func WriteReport(ctx context.Context, report v2.Report) (v2.Report, error) {
 	worker := reportBatcher
 	reportBatcherMu.Unlock()
 	if worker != nil {
-		if err := worker.enqueue(ctx, report); err != nil {
+		if err := worker.enqueue(ctx, in); err != nil {
 			return v2.Report{}, err
 		}
 		return report, nil
 	}
 
-	saved, err := writeReportBatch(ctx, []v2.Report{report})
+	saved, err := writeIngestReportBatch(ctx, []IngestReport{in})
 	if err != nil {
 		return v2.Report{}, err
 	}
@@ -253,7 +278,7 @@ func WriteReport(ctx context.Context, report v2.Report) (v2.Report, error) {
 	return saved[0], nil
 }
 
-func (w *reportBatchWorker) enqueue(ctx context.Context, report v2.Report) error {
+func (w *reportBatchWorker) enqueue(ctx context.Context, in IngestReport) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.stopping {
@@ -266,7 +291,7 @@ func (w *reportBatchWorker) enqueue(ctx context.Context, report v2.Report) error
 		return ErrReportBatchQueueFull
 	}
 	select {
-	case w.queue <- report:
+	case w.queue <- in:
 		w.reportCount++
 		return nil
 	default:
@@ -278,7 +303,7 @@ func (w *reportBatchWorker) run() {
 	ticker := time.NewTicker(reportBatchInterval)
 	defer ticker.Stop()
 
-	var pending []v2.Report
+	var pending []IngestReport
 	var pendingPings []models.PingRecord
 	var retryAt time.Time
 	retryDelay := reportBatchInterval
@@ -355,7 +380,7 @@ func (w *reportBatchWorker) enqueuePing(ctx context.Context, record models.PingR
 	}
 }
 
-func drainReportQueue(queue <-chan v2.Report, limit int) []v2.Report {
+func drainReportQueue(queue <-chan IngestReport, limit int) []IngestReport {
 	if limit <= 0 {
 		return nil
 	}
@@ -366,7 +391,7 @@ func drainReportQueue(queue <-chan v2.Report, limit int) []v2.Report {
 	if capacity == 0 {
 		return nil
 	}
-	reports := make([]v2.Report, 0, capacity)
+	reports := make([]IngestReport, 0, capacity)
 	for len(reports) < limit {
 		select {
 		case report := <-queue:
@@ -401,7 +426,7 @@ func drainPingQueue(queue <-chan models.PingRecord, limit int) []models.PingReco
 	return records
 }
 
-func writePendingReports(ctx context.Context, pending *[]v2.Report) error {
+func writePendingReports(ctx context.Context, pending *[]IngestReport) error {
 	if len(*pending) == 0 {
 		return nil
 	}
@@ -411,7 +436,7 @@ func writePendingReports(ctx context.Context, pending *[]v2.Report) error {
 			batchSize = len(*pending)
 		}
 		writeCtx, cancel := context.WithTimeout(ctx, reportBatchWriteTimeout)
-		_, err := writeReportBatch(writeCtx, (*pending)[:batchSize])
+		_, err := writeIngestReportBatch(writeCtx, (*pending)[:batchSize])
 		cancel()
 		if err != nil {
 			if errors.Is(err, metric.ErrRawHistoryUnavailable) {
@@ -428,24 +453,24 @@ func writePendingReports(ctx context.Context, pending *[]v2.Report) error {
 // A single ambiguous historical identity must not indefinitely block unrelated
 // nodes. Keep it and later reports for the same node, preserving their order;
 // neither the accepted record nor its traffic baseline may be silently skipped.
-func isolatePendingReports(ctx context.Context, pending *[]v2.Report) error {
+func isolatePendingReports(ctx context.Context, pending *[]IngestReport) error {
 	input := *pending
-	kept := make([]v2.Report, 0, len(input))
+	kept := make([]IngestReport, 0, len(input))
 	blocked := make(map[string]struct{})
 	var first error
 	for i, report := range input {
-		if _, found := blocked[report.UUID]; found {
+		if _, found := blocked[report.Report.UUID]; found {
 			kept = append(kept, report)
 			continue
 		}
 		writeCtx, cancel := context.WithTimeout(ctx, reportBatchWriteTimeout)
-		_, err := writeReportBatch(writeCtx, []v2.Report{report})
+		_, err := writeIngestReportBatch(writeCtx, []IngestReport{report})
 		cancel()
 		if errors.Is(err, metric.ErrRawHistoryUnavailable) {
 			if first == nil {
 				first = err
 			}
-			blocked[report.UUID] = struct{}{}
+			blocked[report.Report.UUID] = struct{}{}
 			kept = append(kept, report)
 			continue
 		}
@@ -526,8 +551,19 @@ func isolatePendingPingRecords(ctx context.Context, pending *[]models.PingRecord
 	return nil
 }
 
+// writeReportBatch writes reports that carry no external judgement about restarts: it is the
+// shape the synchronous path and the tests use, and it keeps the uptime inference as the only
+// restart evidence. The ingest path calls writeIngestReportBatch with the durable total.
 func writeReportBatch(ctx context.Context, reports []v2.Report) ([]v2.Report, error) {
-	if len(reports) == 0 {
+	in := make([]IngestReport, len(reports))
+	for i, report := range reports {
+		in[i] = IngestReport{Report: report}
+	}
+	return writeIngestReportBatch(ctx, in)
+}
+
+func writeIngestReportBatch(ctx context.Context, in []IngestReport) ([]v2.Report, error) {
+	if len(in) == 0 {
 		return nil, nil
 	}
 	if err := storeOperations.AcquireShared(ctx); err != nil {
@@ -543,10 +579,11 @@ func writeReportBatch(ctx context.Context, reports []v2.Report) ([]v2.Report, er
 		return nil, fmt.Errorf("metric store not enabled")
 	}
 
-	prepared := make([]v2.Report, 0, len(reports))
-	points := make([]metric.Point, 0, len(reports)*20)
+	prepared := make([]v2.Report, 0, len(in))
+	points := make([]metric.Point, 0, len(in)*20)
 	pendingStates := make(map[*reportTrafficState]reportTrafficValues)
-	for _, report := range reports {
+	for _, envelope := range in {
+		report := envelope.Report
 		stateValue, _ := reportTrafficStates.LoadOrStore(report.UUID, &reportTrafficState{})
 		state := stateValue.(*reportTrafficState)
 		values, ok := pendingStates[state]
@@ -607,35 +644,38 @@ func writeReportBatch(ctx context.Context, reports []v2.Report) ([]v2.Report, er
 		//   * `traffic.*`   —— 周期累计，直接存，读取方取最后值即可；求和或求差都是误用
 		points = appendReportMetricPoints(points, report)
 		points = appendIntervalPoints(points, report, values)
-		// A large, durable uptime regression means the OS rebooted. Count it
-		// once per detected event and rebase so the post-reboot climb does not
-		// re-trigger. Skipped/out-of-order samples never reach this point.
-		restartDetected := values.bootChanged(report.BootIDHash)
-		hadBootEvidence := values.bootIDHash != ""
+		// Restarts have two shapes of evidence and one published number.
+		//
+		// A node that reports a boot identity has that identity persisted on its client row, so the
+		// panel's own database decides when a reboot happened and hands this batch the durable total.
+		// The value below is absolute rather than an increment, which is what makes it survive a
+		// panel restart: nothing here derives the count from its own history any more, and the total
+		// only moves when the client row does. Skipped and out-of-order samples never reach this point.
+		//
+		// A node that reports no identity has nothing durable to compare against, so its uptime
+		// regression stays the only evidence there is and is inferred here as before.
+		restartDetected := false
 		if report.BootIDHash != "" {
 			values.bootIDHash = report.BootIDHash
+			if envelope.Restarts != nil && *envelope.Restarts != values.restarts {
+				restartDetected = true
+				values.restarts = *envelope.Restarts
+			}
 		}
 		if validReportUptime(report) {
 			uptime := float64(report.Uptime)
-			if !restartDetected && !hadBootEvidence && values.hasUptime && uptime < values.uptimeLast-restartDetectDecreaseSeconds {
+			if !restartDetected && report.BootIDHash == "" && values.hasUptime &&
+				uptime < values.uptimeLast-restartDetectDecreaseSeconds {
 				// Fallback only when boot-id evidence is unavailable.
 				restartDetected = true
-			}
-			if restartDetected {
 				values.restarts++
-				points = append(points, metric.Point{
-					MetricName: MetricRestarts,
-					EntityID:   report.UUID,
-					Timestamp:  report.UpdatedAt,
-					Value:      values.restarts,
-				})
 			}
 			if !values.hasUptime || uptime > values.uptimeLast || restartDetected {
 				values.uptimeLast = uptime
 			}
 			values.hasUptime = true
-		} else if restartDetected {
-			values.restarts++
+		}
+		if restartDetected {
 			points = append(points, metric.Point{
 				MetricName: MetricRestarts,
 				EntityID:   report.UUID,
