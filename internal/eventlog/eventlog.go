@@ -46,6 +46,29 @@ func Rebooted(previous, current string) bool {
 	return previous != "" && current != "" && previous != current
 }
 
+// RebootConfirmed reports whether an identity change may be recorded as a reboot, given how long
+// the identity being replaced had been held.
+//
+// Rebooted alone says both values are known and different, which is necessary and not sufficient: two
+// reporters behind one node UUID alternate identities every few seconds, and an unbounded rule turns
+// that into a reboot per report -- measured on 2026-12-24, 32 rows in eleven minutes for one node,
+// off identities two and three seconds old. held is how long previous had been the stored identity; a
+// replacement counts only once the identity it replaces has been stable for hold.
+//
+// A negative held means the panel never recorded when the stored identity began, which happens only
+// for rows written before it kept one. Those are treated as satisfied: admitting one flap at upgrade
+// is cheaper than silently dropping a real reboot, and every identity compared afterwards has a
+// recorded duration.
+func RebootConfirmed(previous, current string, held, hold time.Duration) bool {
+	if !Rebooted(previous, current) {
+		return false
+	}
+	if held < 0 || hold <= 0 {
+		return true
+	}
+	return held >= hold
+}
+
 // Link is a node's public addresses at one moment. An empty field means the family was not
 // probed that round, which is why it is never compared.
 type Link struct {

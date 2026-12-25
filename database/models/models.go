@@ -44,6 +44,15 @@ type Client struct {
 	//
 	// Not serialised: it is panel bookkeeping, and the metric is how a reader sees it.
 	RestartCount int64 `json:"-" gorm:"not null;default:0"`
+	// LastBootIDSince is when the stored boot identity was first seen, and the reason it exists is
+	// the opposite of an optimisation: an identity change is only a reboot when the identity it
+	// replaces had been stable. Two reporters behind one node UUID alternate identities every few
+	// seconds, and without this the timeline records a reboot per report (32 rows in eleven minutes
+	// for one node on 2026-12-24). Null means the panel never recorded one, which only applies to
+	// rows written before this column existed.
+	//
+	// Not serialised: panel bookkeeping.
+	LastBootIDSince *time.Time `json:"-"`
 	// TargetVersion is the release the panel pinned this node to, or empty when
 	// the node should track releases again. It lives in the panel's database, not
 	// only in the agent's memory, so a rollout survives a panel restart: the panel

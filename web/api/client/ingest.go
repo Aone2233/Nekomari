@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -140,6 +141,27 @@ func recordBootEvent(ctx context.Context, uuid string, report v2.Report) (int64,
 	return recordBootEventOn(ctx, dbcore.GetDBInstance(), uuid, report)
 }
 
+// bootHoldRequirement is how long a boot identity must have been held before its replacement
+// counts as a reboot: two sample intervals, which is the shortest gap in which the reports on
+// either side of a real reboot can still be adjacent. The interval is clamped the same way an
+// interval point is, so an agent that omits or garbles it falls back to the fleet's one minute.
+func bootHoldRequirement(report v2.Report) time.Duration {
+	interval := report.SampleIntervalSeconds
+	if math.IsNaN(interval) || math.IsInf(interval, 0) || interval < 1 || interval > 300 {
+		interval = 60
+	}
+	return time.Duration(2*interval) * time.Second
+}
+
+// heldFor is how long an identity has been the stored one; negative when the panel never recorded
+// a start, which eventlog.RebootConfirmed treats as satisfied.
+func heldFor(since *time.Time, at time.Time) time.Duration {
+	if since == nil {
+		return -1
+	}
+	return at.Sub(*since)
+}
+
 // recordBootEventOn is the part that can be tested without the panel's global database handle.
 //
 // The event row and the count are written in one transaction. They are the same fact -- this node
@@ -152,7 +174,7 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 	db = db.WithContext(ctx)
 	var stored models.Client
 	err := db.Model(&models.Client{}).Where("uuid = ?", uuid).
-		Select("last_boot_id_hash", "restart_count").Take(&stored).Error
+		Select("last_boot_id_hash", "restart_count", "last_boot_id_since").Take(&stored).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// No client row: nothing durable to compare, and the caller treats this as no evidence
 		// rather than as a reboot.
@@ -164,10 +186,13 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 	if stored.LastBootIDHash == report.BootIDHash {
 		return stored.RestartCount, nil
 	}
-	if !eventlog.Rebooted(stored.LastBootIDHash, report.BootIDHash) {
-		// First identity the panel has stored for this node: evidence appearing is not a reboot.
+	if !eventlog.RebootConfirmed(stored.LastBootIDHash, report.BootIDHash, heldFor(stored.LastBootIDSince, report.UpdatedAt), bootHoldRequirement(report)) {
+		// Two cases, one outcome. The panel had no identity for this node, in which case evidence
+		// appearing is not a reboot; or the identity being replaced had not been stable long enough
+		// to be a host's boot, which is two reporters behind one UUID. Store the identity so the next
+		// comparison starts from it, and count nothing.
 		return stored.RestartCount, db.Model(&models.Client{}).Where("uuid = ?", uuid).
-			Update("last_boot_id_hash", report.BootIDHash).Error
+			Updates(map[string]any{"last_boot_id_hash": report.BootIDHash, "last_boot_id_since": report.UpdatedAt}).Error
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := eventlog.Record(ctx, tx, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
@@ -177,8 +202,9 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 			return err
 		}
 		return tx.Model(&models.Client{}).Where("uuid = ?", uuid).Updates(map[string]any{
-			"last_boot_id_hash": report.BootIDHash,
-			"restart_count":     gorm.Expr("restart_count + 1"),
+			"last_boot_id_hash":  report.BootIDHash,
+			"last_boot_id_since": report.UpdatedAt,
+			"restart_count":      gorm.Expr("restart_count + 1"),
 		}).Error
 	})
 	if err != nil {

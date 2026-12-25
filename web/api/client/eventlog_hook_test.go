@@ -47,11 +47,14 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	db := openEventTestDB(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
-	report := func(hash string) v2.Report {
-		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: at}
+	// A reboot needs the identity it replaces to have been stable first, so the change below is
+	// ten minutes after the identity it replaces was first seen.
+	rebootAt := at.Add(10 * time.Minute)
+	report := func(hash string, when time.Time) v2.Report {
+		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: when}
 	}
 
-	total, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa"))
+	total, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at))
 	if err != nil {
 		t.Fatalf("first report: %v", err)
 	}
@@ -70,7 +73,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	}
 
 	// The same identity again is not an event either, and must not write the column twice.
-	total, err = recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa"))
+	total, err = recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at.Add(time.Minute)))
 	if err != nil {
 		t.Fatalf("repeat report: %v", err)
 	}
@@ -81,7 +84,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 		t.Fatalf("a repeated identity is not a reboot, got %d events", got)
 	}
 
-	total, err = recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb"))
+	total, err = recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", rebootAt))
 	if err != nil {
 		t.Fatalf("changed identity: %v", err)
 	}
@@ -95,7 +98,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	if err := db.Where("kind = ?", eventlog.KindReboot).Take(&event).Error; err != nil {
 		t.Fatalf("load event: %v", err)
 	}
-	if event.ClientUUID != "node-a" || !event.StartedAt.Equal(at) {
+	if event.ClientUUID != "node-a" || !event.StartedAt.Equal(rebootAt) {
 		t.Fatalf("unexpected event: %+v", event)
 	}
 	if event.Detail != `{"boot_id_hash":"bbbbbbbbbbbbbbbb","previous_boot_id_hash":"aaaaaaaaaaaaaaaa"}` {
@@ -104,7 +107,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 
 	// An agent that stops sending an identity is not a reboot, and must not erase what was stored:
 	// the next report that carries one has to compare against this node's real previous boot.
-	total, err = recordBootEventOn(ctx, db, "node-a", report(""))
+	total, err = recordBootEventOn(ctx, db, "node-a", report("", rebootAt.Add(time.Minute)))
 	if err != nil {
 		t.Fatalf("report without identity: %v", err)
 	}
@@ -124,6 +127,48 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	}
 	if got := countEvents(t, db, eventlog.KindReboot); got != 1 {
 		t.Fatalf("an empty identity must not record a reboot, got %d events", got)
+	}
+}
+
+// TestRecordBootEventIgnoresAnIdentityThatKeepsChanging reproduces the production measurement of
+// 2026-12-24: one node reported two boot identities alternately, three seconds apart, and the
+// unbounded rule wrote 32 reboot rows in eleven minutes. Those identities were seconds old, which
+// is not a host reboot, and nothing may be counted for them.
+func TestRecordBootEventIgnoresAnIdentityThatKeepsChanging(t *testing.T) {
+	db := openEventTestDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 24, 3, 54, 19, 0, time.UTC)
+	// The identity in the row is three seconds old: it arrived with the previous report, which is
+	// exactly the shape of a second reporter behind one UUID.
+	if err := db.Model(&models.Client{}).Where("uuid = ?", "node-a").
+		Updates(map[string]any{"last_boot_id_hash": "416a57557a8f30ae", "last_boot_id_since": at.Add(-3 * time.Second)}).Error; err != nil {
+		t.Fatalf("seed identity: %v", err)
+	}
+	for i, hash := range []string{"4343e90ec88d2cac", "416a57557a8f30ae", "4343e90ec88d2cac", "416a57557a8f30ae"} {
+		total, err := recordBootEventOn(ctx, db, "node-a", v2.Report{
+			UUID: "node-a", BootIDHash: hash, UpdatedAt: at.Add(time.Duration(i) * 3 * time.Second),
+			SampleIntervalSeconds: 60,
+		})
+		if err != nil {
+			t.Fatalf("report %d: %v", i, err)
+		}
+		if total != 0 {
+			t.Fatalf("report %d counted a restart: total = %d", i, total)
+		}
+	}
+	if got := countEvents(t, db, eventlog.KindReboot); got != 0 {
+		t.Fatalf("a flapping identity wrote %d reboot rows, want 0", got)
+	}
+	var stored models.Client
+	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
+		t.Fatalf("load client: %v", err)
+	}
+	// The newest identity is adopted, so the comparison moves on instead of re-evaluating the same
+	// flap on every report. That is what makes the sequence converge: each rejected change restarts
+	// the clock, so the next comparison is measured from the previous report and not from the
+	// original identity.
+	if stored.LastBootIDHash != "416a57557a8f30ae" || stored.LastBootIDSince == nil {
+		t.Fatalf("identity not adopted: hash=%q since=%v", stored.LastBootIDHash, stored.LastBootIDSince)
 	}
 }
 

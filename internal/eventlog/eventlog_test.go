@@ -52,6 +52,39 @@ func TestRebootedNeedsTwoKnownIdentities(t *testing.T) {
 	}
 }
 
+// TestRebootConfirmedRequiresAStableIdentity is the rule that stops a second reporter behind one
+// node UUID from writing a reboot per report: an identity two seconds old cannot be a host's boot.
+func TestRebootConfirmedRequiresAStableIdentity(t *testing.T) {
+	const hold = 2 * time.Minute
+	cases := []struct {
+		name     string
+		previous string
+		current  string
+		held     time.Duration
+		want     bool
+	}{
+		{"replaced after hours", "aaa", "bbb", 6 * time.Hour, true},
+		{"replaced after exactly the hold", "aaa", "bbb", hold, true},
+		{"replaced three seconds in (a flap)", "aaa", "bbb", 3 * time.Second, false},
+		{"replaced one second short of the hold", "aaa", "bbb", hold - time.Second, false},
+		{"same identity", "aaa", "aaa", 6 * time.Hour, false},
+		{"no previous identity", "", "bbb", 6 * time.Hour, false},
+		{"no current identity", "aaa", "", 6 * time.Hour, false},
+		{"unknown held, recorded before this column existed", "aaa", "bbb", -1, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RebootConfirmed(tc.previous, tc.current, tc.held, hold); got != tc.want {
+				t.Fatalf("RebootConfirmed(%q, %q, %s) = %v, want %v", tc.previous, tc.current, tc.held, got, tc.want)
+			}
+		})
+	}
+	// An unknown held is the one case that ignores the hold entirely, so it must not depend on it.
+	if !RebootConfirmed("aaa", "bbb", -1, 0) {
+		t.Fatal("an unknown duration with no hold must still be confirmed")
+	}
+}
+
 func TestIPChangesIgnoresMissingFamilies(t *testing.T) {
 	cases := []struct {
 		name     string
