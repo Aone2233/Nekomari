@@ -783,6 +783,63 @@ func (s *Store) ListMetrics(ctx context.Context) ([]Definition, error) {
 	return out, nil
 }
 
+// StateMarker reports whether the one-off maintenance step recorded under key has already run.
+//
+// The store's bookkeeping table exists for exactly this: a correction that has to happen once
+// against an existing database and never again. A key that is absent means the step has not
+// run, so a caller that fails between the step and the marker simply repeats the step, which is
+// why the steps that use this are idempotent.
+//
+// StateMarker 报告 key 记录的一次性维护步骤是否已经执行过。键不存在表示还没执行。
+func (s *Store) StateMarker(ctx context.Context, key string) (bool, error) {
+	if err := s.ensureOpen(); err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(key) == "" {
+		return false, fmt.Errorf("%w: state key is required", ErrInvalidArgument)
+	}
+	var count int
+	err := s.reader().QueryRowContext(ctx, fmt.Sprintf(
+		`SELECT COUNT(*) FROM %s WHERE state_key = %s`, s.tables.state, s.dialect.placeholder(1)), key).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("read state marker %q: %w", key, err)
+	}
+	return count > 0, nil
+}
+
+// SetStateMarker records that the one-off maintenance step recorded under key has run.
+//
+// Delete-then-insert rather than an upsert: the state table is reached by every backend the
+// store supports, and the two-statement form has no dialect-specific syntax to get wrong.
+//
+// SetStateMarker 记录 key 对应的一次性维护步骤已经执行过。先删后插，避免各后端 upsert 语法差异。
+func (s *Store) SetStateMarker(ctx context.Context, key string) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(key) == "" {
+		return fmt.Errorf("%w: state key is required", ErrInvalidArgument)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin state marker %q: %w", key, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+		`DELETE FROM %s WHERE state_key = %s`, s.tables.state, s.dialect.placeholder(1)), key); err != nil {
+		return fmt.Errorf("clear state marker %q: %w", key, err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+		`INSERT INTO %s (state_key, phase, upper_rowid, cursor_rowid, updated_at_milli) VALUES (%s, 'done', 0, 0, %s)`,
+		s.tables.state, s.dialect.placeholder(1), s.dialect.placeholder(2)), key, timeMillis(time.Now())); err != nil {
+		return fmt.Errorf("write state marker %q: %w", key, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit state marker %q: %w", key, err)
+	}
+	return nil
+}
+
 // DeleteMetric deletes a metric definition and all of its raw and rollup data.
 //
 // DeleteMetric 删除指标定义及其所有 rollup 数据。

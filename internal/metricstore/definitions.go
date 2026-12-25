@@ -124,11 +124,65 @@ func createMetricDefinitionsWithDefaultRetention(ctx context.Context, s *metric.
 			return fmt.Errorf("failed to create metric %s: %w", def.Name, err)
 		}
 	}
+	// The legacy monitoring import creates the definitions it does not have yet with the span of
+	// the data it is copying, and that span floors at one day. Two node metrics were born that
+	// way and nothing has revised them since, because an existing definition keeps its stored
+	// retention on purpose. Correct that once; see repairLegacyImportRetention.
+	if err := repairLegacyImportRetention(ctx, s); err != nil {
+		return err
+	}
 	// Warm the immutable snapshot before a nonblocking admitted write can use
 	// it. Later definition edits invalidate it as usual; ordinary reads/writes
 	// repopulate it without making a fenced result wait on SQL.
 	_, err := s.ListMetrics(ctx)
 	return err
+}
+
+// legacyImportRetentionMarker records that repairLegacyImportRetention has run.
+const legacyImportRetentionMarker = "definition_retention_repair_v1"
+
+// legacyImportSpanDays is the span the legacy monitoring import floors its own span at
+// (internal/migrations/legacy_monitoring.go), and therefore the retention a definition it created
+// stored.
+const legacyImportSpanDays = 1
+
+// repairLegacyImportRetention gives system.uptime_seconds and system.restarts the node default
+// retention, once per store.
+//
+// The problem it fixes is measured, not hypothetical: on 2026-12-25 a production store kept both
+// at retention_days = 1 while every other node metric was 90 — the uptime series held 904 points
+// spanning exactly 24 h against 1,846 cpu.usage points spanning 30 days. system.restarts is a
+// counter, and a counter whose points live one day cannot be resumed after a panel restart: the
+// restore reads the latest point before the report and finds nothing, so the count starts again
+// from zero and a published counter goes backwards. system.uptime_seconds is what the node's
+// uptime page reads, so all of its windows collapsed to one day.
+//
+// It is deliberately narrow. Only a definition whose stored retention is exactly the legacy span
+// is moved: any other value is an operator's choice, and rewriting it here would make a preset
+// unsettable. It runs once, guarded by a marker, because after the correction the condition is
+// simply false and a second pass would do nothing anyway — the marker is what keeps an operator
+// who sets one day on purpose from being overruled on every start.
+func repairLegacyImportRetention(ctx context.Context, s *metric.Store) error {
+	done, err := s.StateMarker(ctx, legacyImportRetentionMarker)
+	if err != nil || done {
+		return err
+	}
+	for _, name := range []string{MetricUptime, MetricRestarts} {
+		def, err := s.GetMetric(ctx, name)
+		if errors.Is(err, metric.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read %s before repairing its retention: %w", name, err)
+		}
+		if def.RetentionDays != legacyImportSpanDays {
+			continue
+		}
+		if _, err := s.UpdateMetricRetention(ctx, name, defaultNodeMetricRetentionDays); err != nil {
+			return fmt.Errorf("repair retention for %s: %w", name, err)
+		}
+	}
+	return s.SetStateMarker(ctx, legacyImportRetentionMarker)
 }
 
 // BuiltinDefinitions returns this build's built-in metric definitions: the
