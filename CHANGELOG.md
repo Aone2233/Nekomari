@@ -34,6 +34,16 @@ Nekomari's own.
   once a report has supplied the durable total, which leaves it doing exactly what it is for: the
   nodes that never send an identity.
 
+- **The restart figure's own note described the rule v1.8.30 replaced.** Five locales said the number
+  is a "cumulative restart count inferred from large uptime regressions (300 s floor)", which was
+  true before the release and is now false for every node that sends a boot identity — the count is
+  what the panel recorded from a change in that identity, and the uptime regression is the fallback
+  for agents that send none. A note that misdescribes a number is the kind of plausible-looking text
+  this project treats as a defect, so it now says which evidence the figure comes from and that its
+  history follows the metric's retention. The figure itself still reads the last published point
+  inside the selected window, so a node whose last reboot is older than that window renders `-`; that
+  is recorded as open in [OPEN-WORK](./docs/OPEN-WORK.md).
+
 ## [1.8.30] — 2026-12-25 (one reboot, one row, one number)
 
 - **A report flush cost about a quarter more than it needed to, because the SQLite driver re-plans

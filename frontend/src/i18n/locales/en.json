@@ -1189,7 +1189,7 @@
     "loading": "Loading uptime history...",
     "retention": "Metric retention: {{days}} days; older history uses coarser buckets.",
     "restarts": "Restarts detected: {{count}}",
-    "restartsNote": "Cumulative restart count inferred from large uptime regressions (300 s floor); retention-limited."
+    "restartsNote": "Reboots recorded from a change in the node’s boot identity. A node whose agent sends no identity falls back to a large uptime regression (300 s floor). History follows the metric’s retention."
   },
   "rpc2": {
     "automatic_connection_failed": "Automatic connection failed:",

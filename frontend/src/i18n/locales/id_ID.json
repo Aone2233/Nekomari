@@ -1189,7 +1189,7 @@
     "loading": "Memuat riwayat waktu aktif…",
     "retention": "Retensi metrik: {{days}} hari; riwayat lama memakai interval yang lebih besar.",
     "restarts": "Restart terdeteksi: {{count}}",
-    "restartsNote": "Jumlah restart kumulatif dari penurunan uptime besar (ambang 300 d); dibatasi retensi."
+    "restartsNote": "Jumlah restart yang dicatat panel dari perubahan identitas boot node. Node yang tidak mengirim identitas boot memakai perkiraan dari penurunan uptime besar (ambang 300 dtk). Panjang riwayat mengikuti retensi metrik ini."
   },
   "rpc2": {
     "automatic_connection_failed": "Koneksi otomatis gagal:",
