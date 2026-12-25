@@ -2,6 +2,25 @@
 
 ## Cut a release
 
+**v1.8.31 (2026-12-25, 10:38 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.31)
+from `84ab4e5`, ten assets with the standard `komari-agent-<os>-<arch>` names plus `SHA256SUMS.txt` and
+the SPDX SBOM, `prerelease: true` and `make_latest: false`, so GitHub Latest and the `latest`/`1.8` image
+tags did not move (`sha256:119f7aab...`). Release run **10/10** including `verify the release deploys`
+on **amd64 and arm64**; image publication 2/2, panel index
+`sha256:ffcb090ee4e79a65ab04d92d7910b71aa38fb20f970aa229ae33835c3dcbe4f8`.
+
+The gate passed on the first attempt again, and the allowlists were extended in the release commit
+itself (`84ab4e5` adds v1.8.31 to the five lists in `release.yml` and the four in `docker.yml`, moves
+`manual-agent-release-contract.py` to `range(2, 32)` with its negative case at v1.8.32, and
+`docker-workflow-check.py` to `range(1, 32)`), with both contract scripts and a YAML parse run before the
+push. Main's ci was green on that commit before the tag was created.
+
+Cut over the same day; the [panel record](./DEPLOY-OC424.md#v1831-cutover-2026-12-25-utc) shows
+`panel-upgrade-check.sh` **9 passed, 0 failed, 0 skipped**, zero restarts and zero ERROR lines, and it
+carries the release's real acceptance: a node whose identity changed after three hours of stability
+wrote one event row, advanced `restart_count` to 1 and published `system.restarts` 1.0 at the same
+second — and the panel restart ten minutes later changed none of the three.
+
 **v1.8.30 (2026-12-25, 08:15 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.30)
 from `56ceb47b`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
 `SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false`, so GitHub

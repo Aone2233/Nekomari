@@ -3,6 +3,56 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.31 cutover (2026-12-25, UTC)
+
+Panel-only, and the release that closes the last three ways the restart count could go backwards.
+Release commit `84ab4e5`, tag `v1.8.31`, **ten of ten release jobs green** including
+`verify the release deploys` on amd64 and arm64, image
+`ghcr.io/aone2233/nekomari:v1.8.31@sha256:ffcb090ee4e79a65ab04d92d7910b71aa38fb20f970aa229ae33835c3dcbe4f8`
+(pre-release; GitHub Latest, `latest` and `1.8` unmoved at `sha256:119f7aab...`).
+
+**The backup caught the acceptance this release existed for.** Taken at `10:46:20Z`,
+`data/komari.db.pre-v1.8.31-20261225T104620Z.bak` (220,643,328 B, SQLite backup API,
+`quick_check` ok, 19 registrations) already read **1 event row, `restart_count` summing to 1, and 18
+NULL `last_boot_id_since`** — where six minutes earlier the same three readings were 0, 0 and 19.
+
+The reboot was node KFC at `10:25:51Z`: identity `1b8d5551aef7899f` → `efeca6a2f8280889`, and that
+identity had been the stored one since at least `07:19Z` — three hours stable, which is the condition
+the flap guard asks for. Three things moved together and none of them before:
+
+| source | before the reboot | at `10:25:51Z` |
+|---|---|---|
+| `events` | 0 rows | **1 row**, id 33, detail carries both identities |
+| `clients.restart_count` | 0 | **1** |
+| `system.restarts` points | 0 | **1.0**, as two rows — resolutions 60000 and 300000, the same sample written to two levels, not a duplicate |
+
+That is the durable publish path measured in production rather than argued: the number came from the
+client row, the row and the timeline were written in one transaction, and the metric published what
+the row held.
+
+**The cutover itself added nothing, which is the point.** Container recreated at `10:46:56Z`; no event
+row, no restart point, no count change. A panel restart no longer looks like a reboot to anything —
+the identity is durable in `komari.db` and the total is durable on the row, so the batch found both
+unchanged and published nothing. Before this line of work it would have resumed the counter at zero.
+
+Check line: `EXPECTED_VERSION=v1.8.31 EXPECTED_HASH=84ab4e5` → **9 passed, 0 failed, 0 skipped**, 0
+restarts, 0 ERROR lines, first boot wrote `data/backup/upgrade-20261225-104656.zip`. The hash is seven
+characters — `git rev-parse --short` — which cost a false failure at the v1.8.30 cutover and did not
+this time. Standing WARN: `data/backup` is now 2012.9 MB across three archives, and the policy is
+`deploy/prune-upgrade-backups.sh --keep 2`.
+
+**The identity clock now starts at the first observation**, and the count shows it: **17 of 19 rows
+stamped within three minutes** of the restart. The two that stayed NULL are the two nodes that send
+**no boot identity at all** (`last_boot_id_hash = ''`, `Windows-WAN | 工位机` and `AONE | 9800X3D`, both
+on the Agent v1.8.27): there is nothing to observe, so they keep the uptime inference and their count
+comes from that path — correct by construction, not a gap in the stamping. Both were reporting during
+the window (their `updated_at` moved), so this is the platform field's absence, not a silent node.
+
+**Still open**: those two platform-limited nodes (an Agent that cannot report a boot identity, which
+is why the fallback has to exist), and the node page's restart figure still reading the last published
+point inside the selected window rather than the durable column, so a node whose last reboot falls
+outside that window renders `-`.
+
 ## v1.8.30 cutover (2026-12-25, UTC)
 
 Panel-only, and the first release that changes what a reboot *is*: the counter publishes the
