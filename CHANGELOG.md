@@ -6,7 +6,7 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.31] — 2026-12-25 (four ways a counter could go backwards)
 
 - **Every node's first identity change after the upgrade would have counted as a reboot.** The rule
   treats an unknown duration as satisfied, which is right for a row the panel has never seen change,
