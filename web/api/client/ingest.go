@@ -184,6 +184,15 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 		return 0, err
 	}
 	if stored.LastBootIDHash == report.BootIDHash {
+		// Start the clock the first time this identity is observed. A row written before the column
+		// existed has no start time, and treating that as unknown would confirm the *next* change
+		// whatever its duration -- one false row per node at upgrade, which is the shape this rule
+		// exists to stop. Stamping it here keeps the judgement honest: the panel knows the identity
+		// has been the stored one at least since now.
+		if stored.LastBootIDSince == nil {
+			return stored.RestartCount, db.Model(&models.Client{}).Where("uuid = ?", uuid).
+				Update("last_boot_id_since", report.UpdatedAt).Error
+		}
 		return stored.RestartCount, nil
 	}
 	if !eventlog.RebootConfirmed(stored.LastBootIDHash, report.BootIDHash, heldFor(stored.LastBootIDSince, report.UpdatedAt), bootHoldRequirement(report)) {

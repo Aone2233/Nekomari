@@ -172,6 +172,51 @@ func TestRecordBootEventIgnoresAnIdentityThatKeepsChanging(t *testing.T) {
 	}
 }
 
+// TestRecordBootEventStampsTheClockOnFirstObservation closes the upgrade-shaped hole. Every row
+// written before last_boot_id_since existed has no start time, and treating that as "unknown, so
+// satisfied" would confirm the next change whatever its duration -- one false row per node. The
+// first report that matches the stored identity starts the clock instead, so a replacement three
+// seconds later is still judged a flap.
+func TestRecordBootEventStampsTheClockOnFirstObservation(t *testing.T) {
+	db := openEventTestDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 25, 8, 30, 0, 0, time.UTC)
+	if err := db.Model(&models.Client{}).Where("uuid = ?", "node-a").
+		Updates(map[string]any{"last_boot_id_hash": "aaaaaaaaaaaaaaaa", "last_boot_id_since": nil}).Error; err != nil {
+		t.Fatalf("seed identity: %v", err)
+	}
+	report := func(hash string, when time.Time) v2.Report {
+		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: when, SampleIntervalSeconds: 60}
+	}
+	if _, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at)); err != nil {
+		t.Fatalf("first observation: %v", err)
+	}
+	var stored models.Client
+	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
+		t.Fatalf("load client: %v", err)
+	}
+	if stored.LastBootIDSince == nil || !stored.LastBootIDSince.Equal(at) {
+		t.Fatalf("the clock was not stamped on first observation: %v", stored.LastBootIDSince)
+	}
+	total, err := recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", at.Add(3*time.Second)))
+	if err != nil {
+		t.Fatalf("flap: %v", err)
+	}
+	if total != 0 || countEvents(t, db, eventlog.KindReboot) != 0 {
+		t.Fatalf("a three-second-old identity was counted: total=%d events=%d", total, countEvents(t, db, eventlog.KindReboot))
+	}
+	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
+		t.Fatalf("load client: %v", err)
+	}
+	total, err = recordBootEventOn(ctx, db, "node-a", report("cccccccccccccccc", at.Add(3*time.Second).Add(10*time.Minute)))
+	if err != nil {
+		t.Fatalf("settled change: %v", err)
+	}
+	if total != 1 || countEvents(t, db, eventlog.KindReboot) != 1 {
+		t.Fatalf("a settled identity change was not counted: total=%d events=%d", total, countEvents(t, db, eventlog.KindReboot))
+	}
+}
+
 // The shadow accumulates only where the panel defines the period. Every existing deployment is in
 // "agent" mode, and there the function must do nothing at all rather than invent a window.
 func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {

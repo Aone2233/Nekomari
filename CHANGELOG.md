@@ -6,6 +6,18 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+- **Every node's first identity change after the upgrade would have counted as a reboot.** The rule
+  treats an unknown duration as satisfied, which is right for a row the panel has never seen change,
+  and every `clients.last_boot_id_since` was NULL when v1.8.30 first started: so one false row per
+  node was available to the next change whatever its timing — and for the node whose flap wrote 32
+  rows on 2026-12-24, a revived flap would have written its first row before the rule applied. The
+  report path now stamps the clock on the first report whose identity matches the stored one, so a
+  replacement three seconds later is still judged a flap while a real reboot is judged on the time
+  the panel has actually been watching. Found by the v1.8.30 cutover, not by a test; the record is in
+  [DEPLOY-OC424](./docs/DEPLOY-OC424.md#v1830-cutover-2026-12-25-utc).
+
 ## [1.8.30] — 2026-12-25 (one reboot, one row, one number)
 
 - **A report flush cost about a quarter more than it needed to, because the SQLite driver re-plans

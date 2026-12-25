@@ -48,8 +48,8 @@ type Client struct {
 	// the opposite of an optimisation: an identity change is only a reboot when the identity it
 	// replaces had been stable. Two reporters behind one node UUID alternate identities every few
 	// seconds, and without this the timeline records a reboot per report (32 rows in eleven minutes
-	// for one node on 2026-12-24). Null means the panel never recorded one, which only applies to
-	// rows written before this column existed.
+	// for one node on 2026-12-24). The report path stamps it the first time it observes the stored
+	// identity, so this is NULL only for a row written before the column existed and not yet seen.
 	//
 	// Not serialised: panel bookkeeping.
 	LastBootIDSince *time.Time `json:"-"`
