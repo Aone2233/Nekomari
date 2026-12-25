@@ -31,6 +31,39 @@ func TestRestartIdentityChangeAlonePublishesNothing(t *testing.T) {
 	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(5*time.Second), nil)
 }
 
+// TestRestartNeverPublishesATotalBehindThePublishedOne covers the migration shape: an install whose
+// last published point says 5 and whose client row starts at 0 (the column is new, or was restored
+// from an older backup). The metric is a counter, so the lower number is not published; the row
+// catches up on the next reboot.
+func TestRestartNeverPublishesATotalBehindThePublishedOne(t *testing.T) {
+	ctx := context.Background()
+	s := useReportTestStore(t, nil)
+	uuid := fmt.Sprintf("restart-monotone-%d", time.Now().UnixNano())
+	base := time.Now().UTC().Truncate(time.Minute).Add(-4 * time.Minute)
+	write := func(offset int, bootID string, total float64) {
+		t.Helper()
+		if _, err := WriteIngestReport(ctx, IngestReport{
+			Report: v2.Report{
+				UUID: uuid, UpdatedAt: base.Add(time.Duration(offset) * time.Minute),
+				Uptime: int64(1000 + offset*60), BootIDHash: bootID,
+				Quality: map[string]string{"uptime": "ok"},
+			},
+			Restarts: &total,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(0, "a", 5)
+	// A panel restart loses the in-memory comparison, and the row is behind the published point.
+	clearReportTrafficStates()
+	write(1, "a", 0)
+	write(2, "a", 3)
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Minute), base.Add(3*time.Minute), []float64{5})
+	// The next real reboot publishes the row's new total, which is now ahead again.
+	write(3, "b", 6)
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Minute), base.Add(4*time.Minute), []float64{5, 6})
+}
+
 // TestRestartUptimeFallbackDoesNotMoveADurableCount covers the mixed shape a rolling upgrade can
 // produce: a node whose reports carry a boot identity, so the client row owns the count, and then a
 // report that carries none. The uptime inference must not add to a number the row did not move --

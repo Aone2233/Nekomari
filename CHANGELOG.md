@@ -44,6 +44,14 @@ Nekomari's own.
   inside the selected window, so a node whose last reboot is older than that window renders `-`; that
   is recorded as open in [OPEN-WORK](./docs/OPEN-WORK.md).
 
+- **A client row behind the published point would have published a decrease.** The column starts at
+  0 on every install, so a node whose last published point said 5 — an install upgrading with a
+  restart inside the metric's retention, or a row restored from an older backup — would publish 0
+  over 5 on its first report after the upgrade. The metric now publishes a durable total only when it
+  is ahead of the last published value; a row that is genuinely behind catches up on the next reboot,
+  which publishes its new total. Counter semantics settle the argument: monotone is the contract, and
+  a stale-high value is a smaller lie than one that goes backwards.
+
 ## [1.8.30] — 2026-12-25 (one reboot, one row, one number)
 
 - **A report flush cost about a quarter more than it needed to, because the SQLite driver re-plans

@@ -665,7 +665,12 @@ func writeIngestReportBatch(ctx context.Context, in []IngestReport) ([]v2.Report
 		}
 		if report.BootIDHash != "" {
 			values.bootIDHash = report.BootIDHash
-			if envelope.Restarts != nil && *envelope.Restarts != values.restarts {
+			// Ahead of what was last published, never behind it. A total lower than the published
+			// value means the client row was restored from a backup, or predates the column while an
+			// older published point survived `-- and this is a counter, so publishing the lower number
+			// would be a decrease in the one direction this design exists to remove. A row that is
+			// genuinely behind catches up on the next reboot, which publishes its new total.
+			if envelope.Restarts != nil && *envelope.Restarts > values.restarts {
 				restartDetected = true
 				values.restarts = *envelope.Restarts
 			}
