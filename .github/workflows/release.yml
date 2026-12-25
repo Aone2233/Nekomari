@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           case "$RELEASE_TAG" in
             v1.7.30|v1.8.0|v1.8.1) prefix=manual- ;;
-            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29) prefix='' ;;
+            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30) prefix='' ;;
             *) echo '::error::manual-only Agent publication requires explicit review for this tag'; exit 1 ;;
           esac
           shopt -s nullglob
@@ -522,7 +522,7 @@ jobs:
           name: ${{ needs.resolve.outputs.tag }}
           draft: true
           make_latest: false
-          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' || needs.resolve.outputs.tag == 'v1.8.28' || needs.resolve.outputs.tag == 'v1.8.29' }}
+          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' || needs.resolve.outputs.tag == 'v1.8.28' || needs.resolve.outputs.tag == 'v1.8.29' || needs.resolve.outputs.tag == 'v1.8.30' }}
           overwrite_files: false
           fail_on_unmatched_files: true
           generate_release_notes: true
@@ -749,6 +749,28 @@ jobs:
             not move. This is the release that lets a key read the billing-period shadow and write a
             node's cycle, instead of the panel being stopped to do it with the SQLite CLI.
 
+            v1.8.30 makes one fact out of two: a reboot. The cumulative restart counter derived its own
+            number inside the report batch, whose evidence was a per-node identity held in memory, so a
+            panel restart usually resumed it at zero and a published Prometheus counter went backwards;
+            the events table recorded the same reboots from a boot identity persisted on the node row,
+            and the two diverged by exactly the reboots that happened while the panel was down. Measured
+            before the change: 26 `system.restarts` series and zero retained points, because that metric
+            had kept a one-day retention while every sibling node metric kept ninety.
+
+            The counter now publishes `clients.restart_count`, written in the same transaction as the
+            event row, so the two cannot disagree and the number cannot start again at zero. A boot
+            identity must also be stable for two sample intervals before its replacement counts as a
+            reboot: two reporters behind one node UUID alternate identities every few seconds, and on
+            2026-12-24 that wrote 32 reboot rows in eleven minutes for a host that never rebooted.
+
+            Also: a report flush no longer re-plans its SQL per point (fleet=20 50.5 ms to 37-39 ms,
+            measured end to end on a file-backed store), and `system.uptime_seconds` and
+            `system.restarts` get the retention they should always have had.
+
+            Two schema additions (`clients.restart_count`, `clients.last_boot_id_since`) and no wire
+            change: a v1.8.29 Agent talks to this panel unchanged. The Agent is unchanged, and
+            `latest`/`1.8` do not move.
+
       - name: Validate and publish opt-in release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -771,7 +793,7 @@ jobs:
               "manual-komari-agent-windows-amd64.exe", "manual-komari-agent-darwin-amd64",
               "manual-komari-agent-darwin-arm64", "SHA256SUMS.txt", "sbom.spdx.json",
           }
-          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27", "v1.8.28", "v1.8.29"}
+          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27", "v1.8.28", "v1.8.29", "v1.8.30"}
           if staged:
               expected = {name.removeprefix("manual-") for name in expected}
           if release["tag_name"] != sys.argv[2] or not release["draft"] or release["prerelease"] != staged:
@@ -781,7 +803,7 @@ jobs:
           PY
           id=$(python3 -c 'import json; print(json.load(open("/tmp/draft-release.json"))["id"])')
           staged=false
-          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29) staged=true ;; esac
+          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30) staged=true ;; esac
           gh api --method PATCH "repos/${RELEASE_REPO}/releases/${id}" -F draft=false -f make_latest=false -F prerelease="$staged" >/dev/null
           gh api "repos/${RELEASE_REPO}/releases/tags/${RELEASE_TAG}" --jq '[.draft,.prerelease,.tag_name] | @tsv'
 
@@ -831,5 +853,5 @@ jobs:
           # script a user would: no source tree, no local build, only the assets.
           sleep 20
           tag="${{ needs.resolve.outputs.tag }}"
-          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
+          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
           bash deploy/deploy-verify.sh "" 25799 "$tag" "${{ matrix.arch }}"

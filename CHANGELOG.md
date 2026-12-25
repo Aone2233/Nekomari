@@ -6,7 +6,7 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
+## [1.8.30] — 2026-12-25 (one reboot, one row, one number)
 
 - **A report flush cost about a quarter more than it needed to, because the SQLite driver re-plans
   every statement on every call.** `BenchmarkReportBatchMapping` timed the conversion stage and
@@ -23,6 +23,34 @@ Nekomari's own.
   way the absolute cost is 37 ms per fleet-minute at 20 nodes, **0.06% of one core**: this was a
   measurement gap, not a production problem, and it is not a claim about the network side of ingestion,
   a fleet above 20 nodes, or p99 on a live panel.
+
+- **A reboot was two facts, and a panel restart could make the published one go backwards.**
+  `system.restarts` derived its own count inside the report batch, whose evidence was a per-node
+  identity in memory; the events table recorded the same reboots from a boot identity persisted on
+  the node row. A panel restart forgot the first, so the counter resumed at zero and the next reboot
+  published `1` (a declared Prometheus counter decreasing), and the two disagreed by exactly the
+  reboots that happened while the panel was down. It also kept a one-day retention while every
+  sibling node metric kept ninety: measured on 2026-12-25, 26 series and **zero retained points**,
+  which is also why the node page's restart figure rendered `-`. The counter now publishes
+  `clients.restart_count`, written in one transaction with the event row, so the number starts at
+  whatever the row holds, cannot go backwards, and a reboot that happened while the panel was down
+  appears with the node's next report. A node whose agent sends no boot identity has nothing durable
+  to compare and keeps the uptime-regression inference it always had.
+- **An identity that changes every three seconds is not a reboot.** An identity change counted
+  whenever both sides were known and different, which two reporters behind one node UUID satisfy
+  every few seconds: on 2026-12-24 one node wrote **32 reboot rows in eleven minutes** off
+  identities two and three seconds old. `clients.last_boot_id_since` records when the stored identity
+  was first seen, and a replacement counts only once the identity it replaces has been held for two
+  sample intervals. A rejected change still adopts the new identity and restarts the clock, so the
+  sequence converges instead of re-evaluating the same flap on every report.
+- **Two node metrics had been keeping a one-day history.** `system.uptime_seconds` and
+  `system.restarts` were stored at `retention_days = 1` while every other node metric was 90, because
+  an existing definition keeps its stored retention on purpose and the legacy monitoring import
+  creates the definitions it lacks with the span of the data it copies, which floors at one day. The
+  data agreed: 904 uptime points spanning exactly 24 hours against 1,846 `cpu.usage` points spanning
+  30 days. One explicit correction runs once, recorded in the metric store's own bookkeeping table,
+  and moves only a definition still at exactly that legacy span; an operator's value is left alone,
+  including a one-day value set afterwards.
 
 ## [1.8.29] — 2026-12-24 (the cycle methods were unreachable by every API key)
 
