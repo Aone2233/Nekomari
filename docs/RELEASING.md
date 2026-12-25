@@ -2,6 +2,30 @@
 
 ## Cut a release
 
+**v1.8.30 (2026-12-25, 08:15 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.30)
+from `56ceb47b`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
+`SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false`, so GitHub
+Latest did not move and neither did the `latest` and `1.8` image tags (both still
+`sha256:119f7aab...`). Release run **10/10** including `verify the release deploys` on **amd64
+and arm64**; image publication 2/2, panel index
+`sha256:58e0f600631422e72d269dfdd84abac987ee47c196cebb06b33e18b9c9f996e0`.
+
+The gate passed on the first attempt, and the difference from v1.8.25 is worth keeping: the
+allowlists were extended **in the release commit itself** (`56ceb47b` adds v1.8.30 to the five
+lists in `release.yml` and the four in `docker.yml`, moves `manual-agent-release-contract.py` to
+`range(2, 31)` with its negative case at v1.8.31, and `docker-workflow-check.py` to
+`range(1, 31)`), both contract scripts were run locally before the push, main's ci was green on
+that commit *before* the tag was created, and `require green ci on the release commit` therefore
+found its run instead of reporting "no ci run found".
+
+**The panel cutover has not happened.** v1.8.29 is still what OC424 runs, and the three changes
+in this release are exactly the ones a cutover should be read against: the counter now publishes
+`clients.restart_count` (so the first report after the restart rewrites the node's
+`system.restarts` from the row rather than from a lost count), `system.uptime_seconds` and
+`system.restarts` are moved off the legacy one-day retention on first start, and the event log
+stops recording an identity flap as a reboot. The 32 false reboot rows the flap wrote on
+2026-12-24 are still in production's `events` table; deleting them is the owner's call.
+
 **v1.8.27 (2026-12-21, 10:56 UTC):** [Opt-in release](https://github.com/Aone2233/Nekomari/releases/tag/v1.8.27)
 from `2cc1145`, ten assets with the standard `komari-agent-<os>-<arch>` names plus
 `SHA256SUMS.txt` and the SPDX SBOM, `prerelease: true` and `make_latest: false` so GitHub Latest
