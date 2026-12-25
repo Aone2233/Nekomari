@@ -3,6 +3,79 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.30 cutover (2026-12-25, UTC)
+
+Panel-only, and the first release that changes what a reboot *is*: the counter publishes the
+durable client row, the event log stops counting an identity flap, and two node metrics leave the
+legacy one-day retention. Release commit `56ceb47`, tag `v1.8.30`, **ten of ten release jobs
+green** including `verify the release deploys` on amd64 and arm64, image
+`ghcr.io/aone2233/nekomari:v1.8.30@sha256:58e0f600631422e72d269dfdd84abac987ee47c196cebb06b33e18b9c9f996e0`
+(published as a pre-release; GitHub Latest, `latest` and `1.8` all unmoved, the two image tags
+still `sha256:119f7aab...`).
+
+**Before anything moved**, three facts were read so the change could be compared rather than
+believed: `system.restarts` and `system.uptime_seconds` at `retention_days = 1` against
+`cpu.usage` at 90; **26 `system.restarts` series and 0 retained points**; and the `events`
+table holding 32 `reboot` rows, all one node (KFC), all written between `2026-12-24 03:54:19`
+and `04:05:07` by two boot identities alternating every three seconds.
+
+Pre-upgrade archive `data/komari.db.pre-v1.8.30-20261225T082601Z.bak`, 220,643,328 B through the
+SQLite backup API, `quick_check` ok, 19 registrations and 6 `traffic_cycles` rows; compose pinned
+to the digest above with `docker-compose.yml.pre-v1.8.30` beside it. Two more files were written
+for the deletion below, because "we can restore the database" is a coarse answer to "this one
+change was a mistake": `data/events-pre-v1.8.30-reboot-rows.sql` (32 `INSERT` statements, exact
+ids and timestamps) and `data/definitions-pre-v1.8.30-retention.sql` (the two `UPDATE`s that put
+the retention back to one day).
+
+**The cutover.** Compose re-pinned, image pulled, container recreated at `08:26:37Z`. First boot
+wrote `data/backup/upgrade-20261225-082637.zip`, initialised the metric store and pruned 71,609
+rows by the ordinary retention run. Two attempts at the check were spoiled by me rather than by
+the panel, and both are worth knowing: run 45 s after the container started it reported
+`4 passed, 4 failed` because health was still `starting` and the HTTP checks got
+`Connection reset by peer` — the panel needs about a minute on this host; and the next attempt
+passed everything except `/api/version hash is 56ceb47, expected 56ceb47b` because I typed the
+hash eight characters long while `git rev-parse --short` prints seven. The line to cite is the
+third run: **`9 passed, 0 failed, 0 skipped`**, 0 restarts, 0 ERROR lines, and the standing WARN
+(`data/backup` 1264.3 MB across two archives) unchanged in shape.
+
+**What the release was supposed to do, measured after it.**
+
+| | before | after the first boot |
+|---|---|---|
+| `system.restarts` retention | 1 day | **30** |
+| `system.uptime_seconds` retention | 1 day | **30** |
+| `metric_store_state` | `legacy_tdigest_v1` | `legacy_tdigest_v1`, **`definition_retention_repair_v1 = done`** |
+| `cpu.usage`, `ping.latency_ms` retention | 90 | 90 (untouched, as the narrow rule requires) |
+| `clients.restart_count` | column absent | present, 19 rows, all 0 |
+| `clients.last_boot_id_since` | column absent | present, NULL on all 19 |
+| `system.restarts` retained points | 0 | 0 — no reboot has been confirmed since the restart, which is the correct state and not a gap |
+| `events` reboot rows | 32 | 32 (the guard stops new false rows; it does not rewrite history) |
+
+**The 32 rows, deleted with a before/after.** The panel was up and healthy first, so this was a
+single transaction against a running database through the SQLite CLI — the shape that lost an
+update on 2026-12-23 — which is why the predicate was as narrow as the evidence: the node's UUID,
+`kind = 'reboot'`, and the eleven-minute window the flap occupied.
+
+| | events total | reboot rows | other kinds | KFC `restart_count` |
+|---|---:|---:|---:|---:|
+| before | 32 | 32 | 0 | 0 |
+| deleted | — | **32** | — | — |
+| after | **0** | **0** | **0** | **0** |
+
+`quick_check` ok afterwards and the container stayed at 0 restarts. This leaves the three sources
+agreeing at zero for that node — the row, the count and the metric — which is the state a real
+reboot now moves together, and the thing to check on the next natural one.
+
+**The hole this cutover exposed, and the fix that is not on this panel yet.** Every `last_boot_id_since`
+was NULL, and the rule treats an unknown duration as satisfied, so the *first* identity change per
+node after the upgrade would have been confirmed whatever its timing — one false row per node, and
+for KFC a revived flap would have written the first one before the rule applied. The fix stamps the
+clock on the first report whose identity matches the stored one, so the next change is judged on a
+real duration; it is in `[Unreleased]` in [CHANGELOG](../CHANGELOG.md) and rides the next cutover.
+Until then the residual risk is exactly one row per node that flaps. `system.restarts` also has no
+production reboot behind it yet: the durable publish path is proven by tests and by the row-count
+comparison above, not by a node actually rebooting.
+
 ## v1.8.29 cutover (2026-12-24, UTC)
 
 Panel-only: the Agent wire format and the Agent are untouched, and all 20 registrations stayed on
