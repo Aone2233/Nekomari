@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,6 +170,69 @@ func TestRecordBootEventIgnoresAnIdentityThatKeepsChanging(t *testing.T) {
 	// original identity.
 	if stored.LastBootIDHash != "416a57557a8f30ae" || stored.LastBootIDSince == nil {
 		t.Fatalf("identity not adopted: hash=%q since=%v", stored.LastBootIDHash, stored.LastBootIDSince)
+	}
+}
+
+// TestRecordBootEventCountsOneRebootUnderConcurrentReports pins the atomicity the counter needs.
+// Two reports for one node can arrive at once -- a retry, or the two reporters behind one UUID that
+// produced the 2026-12-24 flap -- and a read-then-write would have both of them see the old identity
+// and write two rows with a count of 2 for one reboot.
+func TestRecordBootEventCountsOneRebootUnderConcurrentReports(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/panel.db?_busy_timeout=5000"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql.DB: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&models.Client{}, &models.Event{}); err != nil {
+		t.Fatalf("AutoMigrate: %v", err)
+	}
+	at := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	settled := at.Add(-time.Hour)
+	if err := db.Create(&models.Client{
+		UUID: "node-a", Token: "token-a", LastBootIDHash: "aaaaaaaaaaaaaaaa",
+		LastBootIDSince: &settled,
+	}).Error; err != nil {
+		t.Fatalf("seed client: %v", err)
+	}
+	ctx := context.Background()
+	const reports = 8
+	var wg sync.WaitGroup
+	totals := make([]int64, reports)
+	errs := make([]error, reports)
+	for i := 0; i < reports; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			totals[i], errs[i] = recordBootEventOn(ctx, db, "node-a", v2.Report{
+				UUID: "node-a", BootIDHash: "bbbbbbbbbbbbbbbb", UpdatedAt: at, SampleIntervalSeconds: 60,
+			})
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("report %d: %v", i, err)
+		}
+	}
+	if got := countEvents(t, db, eventlog.KindReboot); got != 1 {
+		t.Fatalf("%d concurrent reports of one transition wrote %d reboot rows, want 1", reports, got)
+	}
+	var stored models.Client
+	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
+		t.Fatalf("load client: %v", err)
+	}
+	if stored.RestartCount != 1 {
+		t.Fatalf("restart_count = %d after one transition, want 1", stored.RestartCount)
+	}
+	for i, total := range totals {
+		// A loser must hand back the row's committed total, never the value it read before the race.
+		if total != 1 {
+			t.Fatalf("report %d returned total %d, want the committed 1", i, total)
+		}
 	}
 }
 

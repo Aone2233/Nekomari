@@ -31,6 +31,36 @@ func TestRestartIdentityChangeAlonePublishesNothing(t *testing.T) {
 	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Second), base.Add(5*time.Second), nil)
 }
 
+// TestRestartUptimeFallbackDoesNotMoveADurableCount covers the mixed shape a rolling upgrade can
+// produce: a node whose reports carry a boot identity, so the client row owns the count, and then a
+// report that carries none. The uptime inference must not add to a number the row did not move --
+// the next identity-bearing report would publish the row's value over it, which is a counter going
+// backwards, the exact defect this release removed.
+func TestRestartUptimeFallbackDoesNotMoveADurableCount(t *testing.T) {
+	ctx := context.Background()
+	s := useReportTestStore(t, nil)
+	uuid := fmt.Sprintf("restart-durable-fallback-%d", time.Now().UnixNano())
+	base := time.Now().UTC().Truncate(time.Minute).Add(-4 * time.Minute)
+	total := 0.0
+	if _, err := WriteIngestReport(ctx, IngestReport{
+		Report: v2.Report{
+			UUID: uuid, UpdatedAt: base, Uptime: 100000, BootIDHash: "a",
+			Quality: map[string]string{"uptime": "ok"},
+		},
+		Restarts: &total,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// No identity this time, and an uptime reading that the fallback would call a reboot.
+	if _, err := WriteReport(ctx, v2.Report{
+		UUID: uuid, UpdatedAt: base.Add(time.Minute), Uptime: 30,
+		Quality: map[string]string{"uptime": "ok"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertMetricValues(t, s, MetricRestarts, uuid, base.Add(-time.Minute), base.Add(2*time.Minute), nil)
+}
+
 // TestRestartPublishesTheDurableTotalAndSurvivesAPanelRestart is the property the in-memory
 // counter could not have: the published value comes from the client row, so it is the same number
 // before and after the panel forgets everything, a reboot recorded while the panel was down is

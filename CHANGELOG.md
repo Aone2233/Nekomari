@@ -17,6 +17,22 @@ Nekomari's own.
   replacement three seconds later is still judged a flap while a real reboot is judged on the time
   the panel has actually been watching. Found by the v1.8.30 cutover, not by a test; the record is in
   [DEPLOY-OC424](./docs/DEPLOY-OC424.md#v1830-cutover-2026-12-25-utc).
+- **One reboot could be counted twice, because the compare and the swap were two statements.** Two
+  reports for one node can arrive at once — a retry, or the exact shape behind the 2026-12-24 flap,
+  one node UUID with two reporters — and both would read the old identity, both record a reboot, and
+  the count would advance by two for one transition. What the release changed makes that worse rather
+  than better: the count is now the published number, so a double count is a wrong metric and not
+  just a wrong row. The swap is now a conditional `UPDATE … WHERE last_boot_id_hash = ?` inside the
+  transaction with the event row, and a report that loses the race writes nothing and returns the
+  total the row actually holds — returning the value it read would hand the metric a number lower
+  than the one already published. Pinned by eight concurrent reports of one transition, asserting one
+  row, a count of one, and every caller seeing one.
+- **The uptime inference could move a count the client row owns.** A node whose reports carry a boot
+  identity, followed by a report that carries none — a downgrade, or a probe that lost the field —
+  would let the uptime fallback add to `system.restarts`; the next identity-bearing report would then
+  publish the row's lower value over it, a counter going backwards. The fallback is now inadmissible
+  once a report has supplied the durable total, which leaves it doing exactly what it is for: the
+  nodes that never send an identity.
 
 ## [1.8.30] — 2026-12-25 (one reboot, one row, one number)
 

@@ -33,7 +33,12 @@ type reportTrafficValues struct {
 	uptimeLast  float64
 	hasUptime   bool
 	restarts    float64
-	bootIDHash  string
+	// durableRestarts records that the panel's own database owns this node's restart count, because
+	// a report supplied clients.restart_count. The uptime inference below is then no longer
+	// admissible: it would move a number the row did not move, and the next report would publish the
+	// row's value over it -- a decrease in a counter, which is the shape this change removed.
+	durableRestarts bool
+	bootIDHash      string
 }
 
 var reportTrafficStates sync.Map
@@ -655,6 +660,9 @@ func writeIngestReportBatch(ctx context.Context, in []IngestReport) ([]v2.Report
 		// A node that reports no identity has nothing durable to compare against, so its uptime
 		// regression stays the only evidence there is and is inferred here as before.
 		restartDetected := false
+		if envelope.Restarts != nil {
+			values.durableRestarts = true
+		}
 		if report.BootIDHash != "" {
 			values.bootIDHash = report.BootIDHash
 			if envelope.Restarts != nil && *envelope.Restarts != values.restarts {
@@ -664,9 +672,9 @@ func writeIngestReportBatch(ctx context.Context, in []IngestReport) ([]v2.Report
 		}
 		if validReportUptime(report) {
 			uptime := float64(report.Uptime)
-			if !restartDetected && report.BootIDHash == "" && values.hasUptime &&
+			if !restartDetected && report.BootIDHash == "" && !values.durableRestarts && values.hasUptime &&
 				uptime < values.uptimeLast-restartDetectDecreaseSeconds {
-				// Fallback only when boot-id evidence is unavailable.
+				// Fallback only when neither boot-id nor durable evidence exists.
 				restartDetected = true
 				values.restarts++
 			}

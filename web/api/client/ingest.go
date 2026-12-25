@@ -141,6 +141,11 @@ func recordBootEvent(ctx context.Context, uuid string, report v2.Report) (int64,
 	return recordBootEventOn(ctx, dbcore.GetDBInstance(), uuid, report)
 }
 
+// errBootIdentityMoved reports that another report advanced this node's boot identity between
+// this one's read and its write. It is not an error for the caller: the other report's decision is
+// the one that stands.
+var errBootIdentityMoved = errors.New("boot identity was advanced by a concurrent report")
+
 // bootHoldRequirement is how long a boot identity must have been held before its replacement
 // counts as a reboot: two sample intervals, which is the shortest gap in which the reports on
 // either side of a real reboot can still be adjacent. The interval is clamped the same way an
@@ -204,18 +209,41 @@ func recordBootEventOn(ctx context.Context, db *gorm.DB, uuid string, report v2.
 			Updates(map[string]any{"last_boot_id_hash": report.BootIDHash, "last_boot_id_since": report.UpdatedAt}).Error
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := eventlog.Record(ctx, tx, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
+		// The compare and the swap are one statement. Two reports for the same node can arrive at
+		// once -- a retry, or the exact shape behind the 2026-12-24 flap: one node UUID, two
+		// reporters -- and a read-then-write would have both of them see the old identity and count
+		// the same reboot twice, writing two rows for one event.
+		result := tx.Model(&models.Client{}).
+			Where("uuid = ? AND last_boot_id_hash = ?", uuid, stored.LastBootIDHash).
+			Updates(map[string]any{
+				"last_boot_id_hash":  report.BootIDHash,
+				"last_boot_id_since": report.UpdatedAt,
+				"restart_count":      gorm.Expr("restart_count + 1"),
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			// Another report moved this node's identity first. Its decision stands, and this one must
+			// not write a second row for the same transition.
+			return errBootIdentityMoved
+		}
+		return eventlog.Record(ctx, tx, uuid, eventlog.KindReboot, report.UpdatedAt, map[string]string{
 			"boot_id_hash":          report.BootIDHash,
 			"previous_boot_id_hash": stored.LastBootIDHash,
-		}); err != nil {
-			return err
-		}
-		return tx.Model(&models.Client{}).Where("uuid = ?", uuid).Updates(map[string]any{
-			"last_boot_id_hash":  report.BootIDHash,
-			"last_boot_id_since": report.UpdatedAt,
-			"restart_count":      gorm.Expr("restart_count + 1"),
-		}).Error
+		})
 	})
+	if errors.Is(err, errBootIdentityMoved) {
+		// Publish the total the row actually holds. Returning the value read before the race would
+		// hand the metric a number lower than the one already published, which is the decrease this
+		// whole change exists to remove.
+		var current models.Client
+		if readErr := db.Model(&models.Client{}).Where("uuid = ?", uuid).
+			Select("restart_count").Take(&current).Error; readErr != nil {
+			return stored.RestartCount, readErr
+		}
+		return current.RestartCount, nil
+	}
 	if err != nil {
 		return stored.RestartCount, err
 	}
