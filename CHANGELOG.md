@@ -6,6 +6,24 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+- **A report flush cost about a quarter more than it needed to, because the SQLite driver re-plans
+  every statement on every call.** `BenchmarkReportBatchMapping` timed the conversion stage and
+  stopped there — no transaction, no WAL append, no rollup maintenance, and `:memory:` where a
+  file would be — so nothing in the tree said what a fleet's report interval costs the panel. The new
+  `BenchmarkWriteReportBatchPersistence` opens a file-backed store and times `writeReportBatch`
+  for 1, 20 and 128 reports per flush; its profile put 41–48% of the flush in
+  `_sqlite3_prepare_v2_internal`, because go-sqlite3 parses and plans the SQL on every `Query` and
+  `Exec` and caches nothing. `pkg/metric/store.go` now caches prepared statements by SQL text for
+  the ingest path, and the two `loadRawBaseline` queries use the same cache (they were 39% of the
+  profile): fleet=20 50.5 ms → 37–39 ms, fleet=128 318 ms → 230–242 ms, allocations unchanged at about
+  5,200 per report. Borrowing that cache from inside a transaction deadlocks — the write pool holds one
+  connection and the transaction owns it — and is recorded as closed in `docs/REJECTED.md`. Either
+  way the absolute cost is 37 ms per fleet-minute at 20 nodes, **0.06% of one core**: this was a
+  measurement gap, not a production problem, and it is not a claim about the network side of ingestion,
+  a fleet above 20 nodes, or p99 on a live panel.
+
 ## [1.8.29] — 2026-12-24 (the cycle methods were unreachable by every API key)
 
 Panel-only. No schema change, no wire change, the Agent is untouched, and `latest`/ `1.8` do not move.

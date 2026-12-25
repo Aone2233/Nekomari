@@ -130,7 +130,11 @@ func (s *Store) loadRawBaseline(ctx context.Context, key rawMinuteKey, tagsJSON 
 		s.tables.series, s.tables.rollups, s.tables.resolutions, s.tables.labels,
 		s.dialect.placeholder(1), s.dialect.placeholder(2), s.dialect.placeholder(3),
 		s.dialect.placeholder(4), s.dialect.placeholder(5))
-	rows, err := s.db.QueryContext(ctx, query, key.series.metricName, key.series.entityID, key.series.tagsHash,
+	stmt, err := s.prepared(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("read exact-history baseline: %w", err)
+	}
+	rows, err := stmt.QueryContext(ctx, key.series.metricName, key.series.entityID, key.series.tagsHash,
 		time.Minute.Milliseconds(), key.bucket)
 	if err != nil {
 		return nil, fmt.Errorf("read exact-history baseline: %w", err)
@@ -159,7 +163,11 @@ func (s *Store) loadRawBaseline(ctx context.Context, key rawMinuteKey, tagsJSON 
 				s.tables.series, s.tables.rollups, s.tables.resolutions,
 				s.dialect.placeholder(1), s.dialect.placeholder(2), s.dialect.placeholder(3),
 				s.dialect.placeholder(4), s.dialect.placeholder(5), s.dialect.placeholder(6), s.dialect.placeholder(7))
-			if err := s.db.QueryRowContext(ctx, query, key.series.metricName, key.series.entityID, key.series.tagsHash,
+			stmt, err := s.prepared(ctx, query)
+			if err != nil {
+				return nil, fmt.Errorf("read coarse-history baseline: %w", err)
+			}
+			if err := stmt.QueryRowContext(ctx, key.series.metricName, key.series.entityID, key.series.tagsHash,
 				tier.Interval.Milliseconds(), bucketStartMillis(key.bucket, tier.Interval.Milliseconds()), key.bucket+time.Minute.Milliseconds(), key.bucket).Scan(&count); err != nil {
 				return nil, fmt.Errorf("read coarse-history baseline: %w", err)
 			}

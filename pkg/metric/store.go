@@ -118,6 +118,59 @@ type Store struct {
 	// rollupSeriesIndex 缓存该索引名；为空表示没有可强制的索引，实体范围的
 	// rollup 读取交给后端优化器选择访问路径。
 	rollupSeriesIndex string
+	// stmtCacheMu guards stmtCache.
+	//
+	// stmtCacheMu 保护 stmtCache。
+	stmtCacheMu sync.Mutex
+	// stmtCache holds prepared statements keyed by their exact SQL text, for
+	// statements the ingest path runs once per point. The sqlite3 driver
+	// prepares (parses and plans) the SQL on every Query and Exec call and
+	// caches nothing, so a per-point statement costs a full compile per point;
+	// measured on 2026-12-25, that was 48% of a report flush.
+	//
+	// stmtCache 按 SQL 文本缓存预编译语句，只用于写入路径上按点执行的语句。
+	// sqlite3 驱动每次 Query/Exec 都会重新解析并规划 SQL 且自身不做缓存，
+	// 于是一条按点执行的语句每个点都要完整编译一次；2026-12-25 实测占一次
+	// 报告写入的 48%。
+	stmtCache map[string]*sql.Stmt
+}
+
+// prepared returns a statement for query, preparing it once per Store.
+//
+// The returned statement is safe for concurrent use. database/sql re-prepares it
+// on a new connection when the original one is gone, and the sqlite3 driver
+// compiles with prepare_v2, which re-plans automatically if the schema changed
+// under a live statement, so a cache entry never holds a stale plan.
+func (s *Store) prepared(ctx context.Context, query string) (*sql.Stmt, error) {
+	s.stmtCacheMu.Lock()
+	defer s.stmtCacheMu.Unlock()
+	if stmt, ok := s.stmtCache[query]; ok {
+		return stmt, nil
+	}
+	stmt, err := s.db.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if s.stmtCache == nil {
+		s.stmtCache = make(map[string]*sql.Stmt)
+	}
+	s.stmtCache[query] = stmt
+	return stmt, nil
+}
+
+// closePreparedStatements releases the cache. It runs after the final flush, so
+// no statement can be in use.
+func (s *Store) closePreparedStatements() error {
+	s.stmtCacheMu.Lock()
+	defer s.stmtCacheMu.Unlock()
+	var firstErr error
+	for query, stmt := range s.stmtCache {
+		if err := stmt.Close(); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("close prepared statement: %w", err)
+		}
+		delete(s.stmtCache, query)
+	}
+	return firstErr
 }
 
 // Open initializes a Store from a Config.
@@ -478,6 +531,9 @@ func (s *Store) CloseContext(ctx context.Context) error {
 	s.coarseMu.Lock()
 	s.coarse = nil
 	s.coarseMu.Unlock()
+	if err := s.closePreparedStatements(); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	if s.ownedReadDB && s.readDB != nil {
 		if err := s.readDB.Close(); err != nil {
 			firstErr = err

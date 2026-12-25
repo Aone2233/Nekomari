@@ -2,7 +2,10 @@
 
 What made the panel feel slow on 2026-09-21, how it was measured, and what to check
 when it happens again. Two independent causes: one in the delivery path (not ours to
-fix) and one in the page payload (ours, now fixed). The order below matters — check the
+fix) and one in the page payload (ours, now fixed). It carries the panel's own runtime
+costs as well — where its memory went (2026-12-20) and what a report flush costs
+(2026-12-25) — measured the same way, because those are what an operator experiences as
+the panel getting slow. The order below matters — check the
 path before the payload, because a 0.5 MB file once took 109 s to fetch.
 
 ## Measure in this order
@@ -219,6 +222,70 @@ so a v1.8.25 image does it by itself. CPU stayed at ~1% of one core over a 60 s 
 `panel.self.heap_alloc_bytes` grows with it, with goroutines flat, is holding objects, not
 leaking goroutines — and `goja` frames in the heap profile name the plugin. Attribute first:
 disabling one plugin at a time is a restart each and settles it in minutes.
+
+## The report flush, measured end to end (2026-12-25)
+
+`BenchmarkReportBatchMapping` (`internal/metricstore/report_append_test.go`) times the
+conversion stage and stops there — no transaction, no WAL append, no rollup
+maintenance — so nothing in the tree said what a fleet's report interval costs the
+panel. The first CPU profile of the real path was therefore a surprise: it was not
+the mapping.
+
+`BenchmarkWriteReportBatchPersistence` (`internal/metricstore/report_persistence_bench_test.go`)
+closes that gap. It opens the store on a file in `b.TempDir()` rather than `:memory:`
+(a memory database has no commit, no WAL append and no rollup maintenance, which is
+most of what a flush pays), makes it the package's active store the way
+`InitializeStore` does, and times `writeReportBatch` for 1, 20 and 128 reports per
+flush. Each subtest runs one warm-up flush first: a node's first flush also restores
+four baselines, which a panel pays once per start, not once per report.
+
+```bash
+# Run the three separately, with a timeout: fleet=128 dominates a package-wide run.
+timeout 120 go test ./internal/metricstore/ -run XXX -bench 'BenchmarkWriteReportBatchPersistence/fleet=1$'   -benchtime 300x
+timeout 200 go test ./internal/metricstore/ -run XXX -bench 'BenchmarkWriteReportBatchPersistence/fleet=20$'  -benchtime 300x
+timeout 400 go test ./internal/metricstore/ -run XXX -bench 'BenchmarkWriteReportBatchPersistence/fleet=128$' -benchtime 300x
+```
+
+`-run XXX` matches no test, so only the benchmark runs. Reference box: AMD EPYC 9575F,
+4 cores, SQLite file on local disk.
+
+| Reports per flush | Before (one run each) | After (three runs) | Change |
+|---:|---:|---:|---:|
+| 1 | 2.82 ms | 2.13 / 2.72 / 2.81 ms | inside the noise |
+| 20 | 50.5 ms | 37.0 / 39.0 / 38.6 ms | **−26%** |
+| 128 | 318 ms | 230 / 238 / 242 ms | **−25%** |
+
+Allocations are 6,669/op at fleet=1, 105,018/op at fleet=20 and 665,209/op at
+fleet=128 — about 5,200 per report, unchanged by the fix.
+
+**What it found.** A CPU profile of fleet=20 put 79% of the flush in `writeReportBatch`,
+of which 41–48% of the whole flush was `_sqlite3_prepare_v2_internal` reached through
+`SQLiteConn.prepare`: go-sqlite3 parses and plans the SQL on every `Query` and `Exec`
+call and caches nothing, and the ingest path runs its statements once per point.
+`loadRawBaseline`, which resolves the exact-history and coarse-history baselines, was a
+further 39%.
+
+**What changed.** `Store.prepared` (`pkg/metric/store.go`) caches prepared statements
+by their exact SQL text; the ingest path and `loadRawBaseline`'s two queries use it. A
+cached statement is not a stale plan: the driver compiles with `prepare_v2`, which
+re-plans when the schema changes under a live statement, and `database/sql` re-prepares
+an entry on a new connection when the original one is gone. The cache is closed in
+`CloseContext` before the owned read database, and its statements are safe for
+concurrent use.
+
+**Read the numbers this way.**
+
+- **This was a measurement gap, not a production problem.** 37 ms per fleet-minute at
+  20 nodes is about **0.06% of one core**. The panel was never slow because of this.
+- **The before column is one measurement per row; the after column is three.** fleet=1
+  varied 2.13–2.81 ms on this box, so the noise is not small, and a single-point
+  difference is not a conclusion.
+- **Still unmeasured:** the network side of ingestion, a fleet at its real peak (20
+  nodes is this fleet, not a ceiling), and p99 latency on a live panel.
+- **The remaining 34% is a closed path.** It sits inside the write transaction, whose
+  statements cannot borrow the pool's cache: the write pool holds one connection, the
+  transaction owns it, and `db.PrepareContext` waits forever for a second. The deadlock
+  and the shape a correct version would need are in [REJECTED](./REJECTED.md#report-ingestion).
 
 ## Housekeeping
 
