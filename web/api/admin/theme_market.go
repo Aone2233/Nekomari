@@ -153,6 +153,7 @@ func CreateThemeMarketSource(c *gin.Context) {
 		api.RespondError(c, http.StatusInternalServerError, "Failed to save theme market source: "+err.Error())
 		return
 	}
+	auditAdminAction(c, "create theme market source:"+source.ID+" "+source.URL, "warn")
 	api.RespondSuccessMessage(c, "Theme market source created", source)
 }
 
@@ -200,6 +201,13 @@ func UpdateThemeMarketSource(c *gin.Context) {
 	if oldURL != update.URL {
 		invalidateThemeMarketCache(update.URL)
 	}
+	// Repointing an existing source moves where code is fetched from, so the
+	// previous URL belongs in the record, not only the new one.
+	repointed := ""
+	if oldURL != update.URL {
+		repointed = " (was " + oldURL + ")"
+	}
+	auditAdminAction(c, "update theme market source:"+update.ID+" "+update.URL+repointed, "warn")
 	api.RespondSuccessMessage(c, "Theme market source updated", update)
 }
 
@@ -229,6 +237,7 @@ func DeleteThemeMarketSource(c *gin.Context) {
 		return
 	}
 	invalidateThemeMarketCache(deleted.URL)
+	auditAdminAction(c, "delete theme market source:"+deleted.ID+" "+deleted.URL, "warn")
 	api.RespondSuccessMessage(c, "Theme market source deleted", nil)
 }
 

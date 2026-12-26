@@ -143,6 +143,7 @@ func CreatePluginMarketSource(c *gin.Context) {
 		api.RespondError(c, http.StatusInternalServerError, "Failed to save plugin market source: "+err.Error())
 		return
 	}
+	auditAdminAction(c, "create plugin market source:"+source.ID+" "+source.URL, "warn")
 	api.RespondSuccessMessage(c, "Plugin market source created", source)
 }
 
@@ -190,6 +191,13 @@ func UpdatePluginMarketSource(c *gin.Context) {
 	if oldURL != update.URL {
 		invalidatePluginMarketCache(update.URL)
 	}
+	// Repointing an existing source moves where code is fetched from, so the
+	// previous URL belongs in the record, not only the new one.
+	repointed := ""
+	if oldURL != update.URL {
+		repointed = " (was " + oldURL + ")"
+	}
+	auditAdminAction(c, "update plugin market source:"+update.ID+" "+update.URL+repointed, "warn")
 	api.RespondSuccessMessage(c, "Plugin market source updated", update)
 }
 
@@ -219,6 +227,7 @@ func DeletePluginMarketSource(c *gin.Context) {
 		return
 	}
 	invalidatePluginMarketCache(deleted.URL)
+	auditAdminAction(c, "delete plugin market source:"+deleted.ID+" "+deleted.URL, "warn")
 	api.RespondSuccessMessage(c, "Plugin market source deleted", nil)
 }
 
