@@ -6,15 +6,64 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
-## [Unreleased]
-
-- **Off-host backup failures now show how far the transfer got.** A producer
-  that stopped at its own byte limit left the receiver with only `child command
-  failed`. The receiver now reports the exit status or signal, ciphertext byte
-  count and local limit without logging the command or its stderr. Successful
-  transfers at 90% of capacity or above warn on stderr. The OC424 producer
-  script now matches the deployed 4 GiB archive and 6 GiB expanded limits.
-
+## [1.8.32] — 2026-12-26 (the order a report arrives in, and the interval it was told to use)
+- **A late report could decide a node's state after a newer one had already decided it.** Ingest
+  decided the boot event, the cycle shadow and the metric batch separately, so two reports for one
+  node — a retry, or the two reporters behind one UUID — could interleave: the newer sample moved
+  the boot identity first and the older one then counted a reboot against it, and the event row and
+  the restart total were two writes meaning one thing. Ingest now claims the sample's own timestamp
+  with a single conditional update on the new `clients.last_report_at_ns`; only the report that advanced it
+  proceeds, a duplicate or late report is dropped as stale and still acknowledged so the node stops
+  retrying, and the boot identity, restart total, event row and cycle shadow are written in one
+  transaction. The metric batch is written after that transaction, and a queue rejection rolls the
+  main-database side back, so the retry is accepted rather than silently skipped.
+- **A node that had just booted had its legitimate zero overwritten.** `traffic_cycles.last_in` and `last_out` default
+  to `-1`, and the baseline was written as a struct, so the columns the insert omitted were filled
+  with `-1` over totals a node had correctly reported as zero and the next sample differenced
+  against it. The baseline is now written as explicit values, a sample older than the row is
+  rejected instead of folded in, and a rebooted kernel total is only counted when the sample is in
+  the same cycle and the interfaces are contiguous with the previous one.
+- **A counter that went backwards and a counter taken from different interfaces looked the same.**
+  Counters regress when a virtual NIC appears, when an upgrade changes the agent's exclusion list,
+  when a tunnel is recreated — none of which is the host moving backwards, and the accumulator could
+  name none of them. The epoch it did carry only moved on the agent's own month rotation, which the
+  panel can now set independently, so it was no longer evidence that two totals came from the same
+  interfaces. The agent now hashes the scope it actually sampled into eight bytes and sends it as
+  `counter_scope` on every report that carries a counter sample; the panel bounds the field at the
+  sixteen characters it stores, keeps the last fingerprint on the cycle row, and rebases instead of
+  adding when the scope changed.
+- **The cycle comparison published disagreements it could not attribute.** A skipped row (the panel
+  defines no cycle) or a stale one (a sample older than the row) is not a disagreement, and the check
+  only looked at the inbound direction, so a node whose outbound total diverged was never reported.
+  Drift now requires a comparable result and judges each direction on its own.
+- **`--interval` was used raw and `--reconnect-interval` was not used at all.** A value outside the
+  1–300 second range the panel can reconcile produced reports whose timestamps did not match the
+  interval they declared, and the help text named no range; `ReportInterval()` now clamps once and
+  both the sampler and the sender read it, and both flags describe what they do.
+- **One one-second ticker decided both when to reconnect and when to report.** On a node with a long
+  sample interval it postponed every reconnect, because the loop only noticed a dead socket on a tick
+  the report gate had made rare, and a sample that took longer than the interval queued a backlog the
+  next tick flushed at once. The loop is now the plain sequence — connect, run a session, let the read
+  goroutine report the disconnect, wait one second, reconnect — and the report timer is anchored on
+  when sampling started, so a missed period is skipped rather than replayed. Backoff derives its base
+  from `--reconnect-interval`, clamped to the two-minute cap; the ±25% jitter is gone; and each
+  connection or pull session counts its own failures, where the two shared one `sync/atomic` global
+  and a failing WebSocket lengthened the POST puller's delay. Tick timestamps as the loop's clock
+  were rejected rather than reconsidered: [REJECTED](./docs/REJECTED.md).
+- **The dashboard's "loss rate" was two different measurements under one name.** The figure is the
+  share of rounds that failed, so one dropped probe out of twenty every round read exactly like a
+  whole lost round every twentieth — a degraded link and an unreachable target, the same number.
+  Both are shown now: `loss_pct` equally weighted per round and `attempt_loss_pct` weighted by
+  attempts, the second published only when one series, one bucket and whole counters prove it,
+  because a partial window from an agent that predates the attempt counters would otherwise become a
+  fleet-wide rate. The five locales, the ranking table and the tooltip say "Failed rounds", "Mean loss
+  per round", "Failed attempts" and "Successful / total probes" instead of one figure wearing three
+  names, and a multi-task filter no longer drops the labels that distinguish a row.
+- **Off-host backup failures now show how far the transfer got.** A producer that stopped at its own
+  byte limit left the receiver with only `child command failed`. The receiver now reports the exit
+  status or signal, ciphertext byte count and local limit without logging the command or its stderr.
+  Successful transfers at 90% of capacity or above warn on stderr. The OC424 producer script now
+  matches the deployed 4 GiB archive and 6 GiB expanded limits.
 ## [1.8.31] — 2026-12-25 (four ways a counter could go backwards)
 
 - **Every node's first identity change after the upgrade would have counted as a reboot.** The rule
