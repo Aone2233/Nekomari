@@ -3,6 +3,39 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.33 cutover (2026-12-26, UTC)
+
+Panel-only cutover (all 19 standard Agents stay on `v1.8.32`; `PulsedMedia` remains on its custom
+`v1.8.2-cgroup.20261226b` build). Release commit `a9ae096`, tag `v1.8.33`, **CI `51976704846` green
+on the first attempt** (with `utils/geoip` running hermetically against the checked-in MMDB fixture),
+**release `51978052415` green** and **docker `51978906259` green**, image
+`ghcr.io/aone2233/nekomari:v1.8.33@sha256:ac17e17d3b6eb097b08e66ba528e9976bd130dbaa216eeb6243df45f9ecaede4`
+(`linux/arm64` manifest `sha256:6bc02f694d8b00b7bb5d9e0b03f1869a567f0485397a5151503746a218046655`;
+pre-release; GitHub Latest, `latest` and `1.8` unmoved at `sha256:119f7aab...`).
+
+**Before the cutover**, 48 historical `komari.db.bak-*` / `komari.db.pre-*.bak` files sitting in
+`/opt/nekomari/data/` (2,965.7 MiB raw) were archived and verified outside the live data directory
+at `/opt/nekomari/backups/historical-komari-db-baks-20261226T141544Z/historical-komari-db-baks.tar.gz`
+(711.7 MiB, saving 2,254.0 MiB), and `deploy/prune-upgrade-backups.sh --keep 2` trimmed the older
+`upgrade-20261225-104656.zip`.
+
+**The cutover.** Pre-upgrade consistent snapshot saved at
+`/opt/nekomari/backups/pre-v1.8.33-20261226T170034Z/komari.db` (220,643,328 B, SQLite backup API,
+`integrity_check` ok) with `docker-compose.yml.pre-v1.8.33` beside it. With the historical `.bak`
+files out of `/opt/nekomari/data/`, first-boot `data/backup/upgrade-20261226-170039.zip` shrank from
+**795 MB to 81 MB** (−90%) and HTTP readiness dropped from **~85 s to 9 s** (`healthy` at +3 s,
+`RestartCount=0`).
+
+**Verification.** `EXPECTED_VERSION=v1.8.33 EXPECTED_HASH=a9ae096 bash deploy/panel-upgrade-check.sh`
+→ **9 passed, 0 failed, 0 skipped, 0 WARN** (`upgrade archives: 2 file(s), 875.0 MB`, `quick_check`
+ok, 0 ERROR lines). Live log observation across multiple 5 s report cycles confirmed
+`NoteCycleShadowDrift` in production: `Cycle total disagrees` emitted **2 lines total** (once for
+`MAC Server` and once for `Windows-WAN`, period `2026-11-30`) and stayed silent thereafter, down
+from 1,538 / 3,000 log lines (51.3%) before `v1.8.33`. All **20 / 20** nodes reconnected within
+5.1 s (`restart_count` total 5, unchanged from baseline), CPU 0.21%, memory 125 MiB / 1 GiB, both
+HTTPS origins (`nekomari.orderly2233.org` and `komari.orderly2233.org`) and both enabled plugins
+(`komari-passkey` 200, `availability-history` 401 behind `private_site`) verified.
+
 ## v1.8.32 cutover and Agent rollout (2026-12-26, UTC)
 
 Panel and fleet, and the first release whose subject is a measurement rather than a counter: the
