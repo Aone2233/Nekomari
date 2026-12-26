@@ -3,6 +3,63 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.32 cutover and Agent rollout (2026-12-26, UTC)
+
+Panel and fleet, and the first release whose subject is a measurement rather than a counter: the
+Agent reports *the interval it was told to use*, so the interval is no longer inferred from the
+wall-clock gap between arrivals — which is the gap that moves whenever a report is late or the
+order in which reports arrive changes.
+
+Release commit `de736fe`, tag `v1.8.32`, published as a **pre-release**; GitHub Latest, `latest` and
+`1.8` all stayed where v1.8.30 left them. CI run `51941119013` failed its first round on `TestMmdb`:
+the panel-side download of `GeoLite2-Country.mmdb` from `raw.githubusercontent.com` met an upstream
+**HTTP 503**, in a change that touched no GeoIP code. The `--failed` rerun came back **10/10 green**.
+A third party had now decided a release's verdict, so the test was moved onto the in-repo fixture in
+`01240658` — same download, validation, replace and reload chain, no network, and
+[`TESTING.md`](./TESTING.md) keeps the reasoning. Release run `51944651510`: **10/10 green**, ten
+assets including `SHA256SUMS.txt` and `sbom.spdx.json`, with `verify the release deploys` passing on
+**amd64 and arm64**. Docker run `51945364665` published
+`ghcr.io/aone2233/nekomari:v1.8.32@sha256:be52aa71cd813e9ccfd48883a11cf65213f94a2c6fb9e43b4b39699939be2471`;
+OC424 runs `linux/arm64`, so that digest was read from the arm64 manifest rather than the amd64 one
+that came back first.
+
+**Two canaries, in the order that could still say no cheaply.** The change is in the Agent's own
+clock, so it was measured on an Agent first and on the panel second:
+
+| canary | what it showed |
+|---|---|
+| BERO Agent, `v1.8.32` | mean reported sampling interval converged **5.5607 s → 5.0015 s** and its stdev **496.03 ms → 1.55 ms** against a 5 s setting; **168** intervals of traffic reconciled with the panel to a delta of **0 B** |
+| OC424, local candidate `nekomari:v1.8.31-local-50995d40` | 83 minutes stable on the code that was about to ship, and the two new migrations — `clients.last_report_at_ns` and `traffic_cycles.last_scope` — completed there first |
+
+The second one is worth keeping in the record: the migrations ran on a build whose only difference
+from the release is the version string, so the cutover had nothing left to do but swap an image.
+
+**The cutover.** Pre-upgrade snapshot through the SQLite backup API, taken while nothing was
+reporting into it: `/opt/nekomari/backups/pre-v1.8.32-20261226T121353Z/komari.db`, 220,643,328 B,
+`integrity_check` ok. Compose pinned with `docker-compose.yml.pre-v1.8.32` beside it. The container
+came up at `12:14:29Z` and wrote `data/backup/upgrade-20261226-121429.zip` on first start; the panel
+was answering in about **85 s**: this boot had migrations to run, and the v1.8.30 cutover already
+showed that health says `starting` for close to a minute on this host before anything is ready.
+
+Check line: `EXPECTED_VERSION=v1.8.32 EXPECTED_HASH=de736fe bash deploy/panel-upgrade-check.sh` →
+**9 passed, 0 failed, 0 skipped**, container healthy, 0 restarts, 0 `ERROR` lines, `quick_check` ok.
+The one standing WARN is unchanged in shape and is arithmetic rather than a fault: `data/backup` is
+now **2337.7 MB across 3 archives**, and `deploy/prune-upgrade-backups.sh --keep 2` is why the count
+stays at three - this upgrade wrote the newest one and the policy keeps two behind it.
+
+**The fleet went the same day, in one pass.** `SHA256SUMS.txt` was staged and checksum-verified over
+the `MAC-WAN` link before any node was touched, so no node could pull a binary the others would
+disagree about. **19 of 20** regular nodes are on `v1.8.32`: BERO and OC424 (the panel host), the two
+canaries MegaBox and HK04, ten regular Linux nodes - one Alpine/OpenRC, one on the offline
+distribution Po0 - two ARM64 BusyBox routers (AX6600, R68S), MAC Server, and the two Windows nodes
+that run under a Scheduled Task (AONE, Windows-WAN). The evidence is the panel's own database rather
+than the rollout script's log: **19 rows reporting `v1.8.32`**, **20/20 nodes online**, and **zero
+`restart_count` drift** against the baseline read before the pass began.
+
+**PulsedMedia (`5d95b5ee`) stays on `v1.8.2-cgroup.20261226b` on purpose.** It exists to carry local
+cgroup patches; upgrading it would trade those patches for a sampling figure it does not report.
+Nineteen of twenty is the intended number here, not a node that missed the pass.
+
 ## v1.8.31 cutover (2026-12-25, UTC)
 
 Panel-only, and the release that closes the last three ways the restart count could go backwards.
