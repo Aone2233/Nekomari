@@ -80,7 +80,7 @@ func TestARebootAddsTheCountersRatherThanResettingThem(t *testing.T) {
 	if _, err := Apply(ctx, db, monthly11(), first); err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	after := Sample{ClientUUID: "node-a", At: at(19, 6), TotalUp: 12_605_060_423, TotalDown: 2_973_687_622, BootIDHash: "after", CounterEpoch: "e1"}
+	after := Sample{ClientUUID: "node-a", At: at(19, 6), TotalUp: 12_605_060_423, TotalDown: 2_973_687_622, BootIDHash: "after", CounterEpoch: "e1", RebootConfirmed: true}
 	res, err := Apply(ctx, db, monthly11(), after)
 	if err != nil {
 		t.Fatalf("after reboot: %v", err)
@@ -214,3 +214,81 @@ func TestDriftUsesTheAgentsNumberAsTheReference(t *testing.T) {
 }
 
 var _ = errors.Is
+
+func TestDriftChecksDirectionsIndependently(t *testing.T) {
+	for _, tc := range []struct {
+		in, refIn, out, refOut int64
+		want                   bool
+	}{
+		{1000, 1000, 2000, 1000, true},
+		{0, 0, 949, 1000, true},
+		{1000, 1000, 1050, 1000, false},
+		{1000, 1000, 1000, 0, false},
+		{900, 1000, 0, 0, true},
+	} {
+		r := Result{In: tc.in, AgentIn: tc.refIn, Out: tc.out, AgentOut: tc.refOut}
+		if r.Drifted(5) != tc.want {
+			t.Errorf("Drifted(%+v, 5) want %t", r, tc.want)
+		}
+	}
+}
+
+func TestCycleRejectsNonAdvancingSamples(t *testing.T) {
+	db := openDB(t)
+	cfg := monthly11()
+	s := Sample{ClientUUID: "node-a", At: at(12, 0), TotalUp: 1000, TotalDown: 2000}
+	for _, v := range []struct {
+		hour    int
+		counter int64
+		stale   bool
+	}{
+		{0, 1000, false}, {2, 1600, false}, {1, 1300, true}, {2, 1300, true}, {3, 1900, false},
+	} {
+		s.At, s.TotalUp = at(12, v.hour), v.counter
+		result, err := Apply(t.Context(), db, cfg, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Stale != v.stale {
+			t.Errorf("sample %+v: stale=%t", v, result.Stale)
+		}
+	}
+	row, err := Current(t.Context(), db, cfg, s.ClientUUID, s.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.In != 900 {
+		t.Fatalf("after late/replayed report got %d, want 900", row.In)
+	}
+}
+
+func TestRebootWithANewEpochRequiresMatchingInterfaces(t *testing.T) {
+	for _, tc := range []struct {
+		name, boot, scope string
+		confirmed         bool
+		want              int64
+	}{
+		{"host reboot", "b", "eth0", true, 120},
+		{"agent restart", "a", "eth0", false, 0},
+		{"identity flap", "b", "eth0", false, 0},
+		{"changed interfaces", "b", "eth1", true, 0},
+		{"legacy agent", "b", "", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openDB(t)
+			s := Sample{ClientUUID: "node", At: at(12, 0), TotalUp: 2000, TotalDown: 4000, BootIDHash: "a", CounterEpoch: "e1", CounterScope: "eth0"}
+			if _, err := Apply(t.Context(), db, monthly11(), s); err != nil {
+				t.Fatal(err)
+			}
+			s.At, s.TotalUp, s.TotalDown = at(12, 1), 120, 240
+			s.BootIDHash, s.CounterEpoch, s.CounterScope, s.RebootConfirmed = tc.boot, "e2", tc.scope, tc.confirmed
+			got, err := Apply(t.Context(), db, monthly11(), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.In != tc.want || got.Out != 2*tc.want || got.Rebased != (tc.want == 0) {
+				t.Fatalf("unexpected transition: %+v", got)
+			}
+		})
+	}
+}

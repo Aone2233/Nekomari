@@ -33,14 +33,16 @@ const periodLayout = "2006-01-02"
 // cycle totals: the cycle total is what we are computing, and using the agent's number as an input
 // would make the comparison a tautology.
 type Sample struct {
-	ClientUUID   string
-	At           time.Time
-	TotalUp      int64
-	TotalDown    int64
-	BootIDHash   string
-	CounterEpoch string
-	AgentUp      int64
-	AgentDown    int64
+	ClientUUID      string
+	At              time.Time
+	TotalUp         int64
+	TotalDown       int64
+	BootIDHash      string
+	CounterEpoch    string
+	CounterScope    string
+	RebootConfirmed bool
+	AgentUp         int64
+	AgentDown       int64
 }
 
 // Result reports what one Apply produced, so a caller can log or surface it without re-reading.
@@ -51,39 +53,37 @@ type Result struct {
 	AgentIn  int64
 	AgentOut int64
 	// Rebased means this report only established a baseline: the previous one is not comparable, so
-	// nothing was added. The loss is bounded by one sample interval.
+	// nothing was added. An outage can leave more than one interval unobserved.
 	Rebased bool
-	// Skipped means the panel does not define this node's period (cycle.ErrNoPanelCycle), so there is
-	// nothing to compare and nothing was written.
+	// Skipped means the panel has no usable cycle sample.
 	Skipped bool
+	// 旧库没有节点采样时间时，周期行仍可识别迟到报告。
+	Stale bool
 }
 
 // Drifted reports whether the panel and the agent disagree by more than tolerancePercent of the
 // agent's number. Used to keep the shadow quiet on a healthy fleet and loud on a wrong one.
 func (r Result) Drifted(tolerancePercent float64) bool {
-	reference := r.AgentIn
-	if reference <= 0 {
+	if r.Skipped || r.Stale {
 		return false
 	}
-	diff := r.In - r.AgentIn
-	if diff < 0 {
-		diff = -diff
+	differs := func(total, reference int64) bool {
+		if reference <= 0 {
+			return false
+		}
+		diff := total - reference
+		if diff < 0 {
+			diff = -diff
+		}
+		return float64(diff)*100 > tolerancePercent*float64(reference)
 	}
-	return float64(diff)*100 > tolerancePercent*float64(reference)
+	return differs(r.In, r.AgentIn) || differs(r.Out, r.AgentOut)
 }
 
 // Apply folds one report into the node's current period and returns the accumulated result.
 //
-// Rules, in the order they are decided, each one a case measured or reported on a real node:
-//
-//  1. A changed counter epoch means the agent rebased its own counters: rebuild the baseline, add
-//     nothing. Differencing across it would add a whole cycle as if it were one sample.
-//  2. A changed boot identity means the kernel counter restarted with the host. What is visible now
-//     is the amount since boot, which is a real increment, so it is added -- this is the 27 GB case.
-//  3. Any other regression means the number moved backwards without a reboot or a declared rebase
-//     (a virtual NIC disappeared, an agent upgrade changed its exclusion list). Rebuild the
-//     baseline, add nothing: adding would double-count, differencing would publish a negative.
-//  4. Otherwise the delta is the difference.
+// 按节点的上报事务串行调用。只在同一周期且可确认采集范围连续时，
+// 才把一次已确认重启后读到的内核累计计入增量。
 func Apply(ctx context.Context, db *gorm.DB, cfg cycle.Config, s Sample) (Result, error) {
 	if db == nil {
 		return Result{}, errors.New("no database")
@@ -111,14 +111,15 @@ func Apply(ctx context.Context, db *gorm.DB, cfg cycle.Config, s Sample) (Result
 		// First report of the period: this one establishes the baseline and adds nothing. The delta
 		// between the period boundary and this report is unknown, and inventing it would be worse than
 		// losing one sample interval.
-		fresh := models.TrafficCycle{
-			ClientUUID: s.ClientUUID, Period: period,
-			AgentIn: s.AgentUp, AgentOut: s.AgentDown,
-			LastIn: s.TotalUp, LastOut: s.TotalDown,
-			LastBootID: s.BootIDHash, LastEpoch: s.CounterEpoch,
-			UpdatedAt: s.At.UTC(),
+		// LastIn/LastOut 的数据库默认值为 -1，显式保留刚启动时的合法零值。
+		fresh := map[string]any{
+			"client_uuid": s.ClientUUID, "period": period,
+			"agent_in": s.AgentUp, "agent_out": s.AgentDown,
+			"last_in": s.TotalUp, "last_out": s.TotalDown,
+			"last_boot_id": s.BootIDHash, "last_epoch": s.CounterEpoch,
+			"last_scope": s.CounterScope, "updated_at": s.At.UTC(),
 		}
-		if createErr := db.Create(&fresh).Error; createErr != nil {
+		if createErr := db.Model(&models.TrafficCycle{}).Create(fresh).Error; createErr != nil {
 			return Result{}, fmt.Errorf("create cycle row: %w", createErr)
 		}
 		return Result{Period: period, In: 0, Out: 0, AgentIn: s.AgentUp, AgentOut: s.AgentDown, Rebased: true}, nil
@@ -127,13 +128,22 @@ func Apply(ctx context.Context, db *gorm.DB, cfg cycle.Config, s Sample) (Result
 		return Result{}, err
 	}
 
+	// 升级时已有周期行可能比节点新加的采样时间还新。
+	if !s.At.After(row.UpdatedAt) {
+		return Result{Period: period, Stale: true}, nil
+	}
 	var deltaIn, deltaOut int64
 	rebased := false
+	bootChanged := row.LastBootID != "" && s.BootIDHash != "" && row.LastBootID != s.BootIDHash
+	epochChanged := row.LastEpoch != "" && s.CounterEpoch != "" && row.LastEpoch != s.CounterEpoch
+	scopeKnown := row.LastScope != "" && s.CounterScope != ""
 	switch {
-	case row.LastEpoch != "" && s.CounterEpoch != "" && row.LastEpoch != s.CounterEpoch:
+	case scopeKnown && row.LastScope != s.CounterScope:
 		rebased = true
-	case row.LastBootID != "" && s.BootIDHash != "" && row.LastBootID != s.BootIDHash:
+	case bootChanged && s.RebootConfirmed && (scopeKnown || (row.LastEpoch != "" && row.LastEpoch == s.CounterEpoch)):
 		deltaIn, deltaOut = s.TotalUp, s.TotalDown
+	case bootChanged || epochChanged || row.LastIn < 0 || row.LastOut < 0:
+		rebased = true
 	case s.TotalUp < row.LastIn || s.TotalDown < row.LastOut:
 		rebased = true
 	default:
@@ -163,7 +173,7 @@ func Apply(ctx context.Context, db *gorm.DB, cfg cycle.Config, s Sample) (Result
 		"agent_in": row.AgentIn, "agent_out": row.AgentOut,
 		"last_in": row.LastIn, "last_out": row.LastOut,
 		"last_boot_id": row.LastBootID, "last_epoch": row.LastEpoch,
-		"updated_at": row.UpdatedAt,
+		"last_scope": s.CounterScope, "updated_at": row.UpdatedAt,
 	}
 	if updateErr := db.Model(&models.TrafficCycle{}).
 		Where("client_uuid = ? AND period = ?", s.ClientUUID, period).

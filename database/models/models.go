@@ -53,6 +53,8 @@ type Client struct {
 	//
 	// Not serialised: panel bookkeeping.
 	LastBootIDSince *time.Time `json:"-"`
+	// 最近接纳的采样时刻。与启动标识的首次观测时间、元数据修改时间互相独立。
+	LastReportAtNS int64 `json:"-" gorm:"column:last_report_at_ns;not null;default:0"`
 	// TargetVersion is the release the panel pinned this node to, or empty when
 	// the node should track releases again. It lives in the panel's database, not
 	// only in the agent's memory, so a rollout survives a panel restart: the panel

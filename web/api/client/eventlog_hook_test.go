@@ -42,6 +42,29 @@ func countEvents(t *testing.T, db *gorm.DB, kind string) int64 {
 	return n
 }
 
+func applyTestReport(ctx context.Context, db *gorm.DB, uuid string, report v2.Report) (int64, error) {
+	report.UUID = uuid
+	var total int64
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		decision, err := advanceReport(ctx, tx, report)
+		if report.BootIDHash != "" {
+			total = decision.client.RestartCount
+		}
+		if err != nil {
+			return err
+		}
+		shadow, err := recordCycleShadow(ctx, tx, decision, report)
+		if shadow.Stale {
+			return errStaleReport
+		}
+		return err
+	})
+	if err == errStaleReport {
+		return total, nil
+	}
+	return total, err
+}
+
 // The first report of a node is not a reboot: there is nothing to compare against. Only the
 // transition between two known, different identities is one.
 func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
@@ -55,7 +78,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: when}
 	}
 
-	total, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at))
+	total, err := applyTestReport(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at))
 	if err != nil {
 		t.Fatalf("first report: %v", err)
 	}
@@ -74,7 +97,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 	}
 
 	// The same identity again is not an event either, and must not write the column twice.
-	total, err = recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at.Add(time.Minute)))
+	total, err = applyTestReport(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at.Add(time.Minute)))
 	if err != nil {
 		t.Fatalf("repeat report: %v", err)
 	}
@@ -85,7 +108,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 		t.Fatalf("a repeated identity is not a reboot, got %d events", got)
 	}
 
-	total, err = recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", rebootAt))
+	total, err = applyTestReport(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", rebootAt))
 	if err != nil {
 		t.Fatalf("changed identity: %v", err)
 	}
@@ -108,7 +131,7 @@ func TestRecordBootEventCountsOnlyRealTransitions(t *testing.T) {
 
 	// An agent that stops sending an identity is not a reboot, and must not erase what was stored:
 	// the next report that carries one has to compare against this node's real previous boot.
-	total, err = recordBootEventOn(ctx, db, "node-a", report("", rebootAt.Add(time.Minute)))
+	total, err = applyTestReport(ctx, db, "node-a", report("", rebootAt.Add(time.Minute)))
 	if err != nil {
 		t.Fatalf("report without identity: %v", err)
 	}
@@ -146,7 +169,7 @@ func TestRecordBootEventIgnoresAnIdentityThatKeepsChanging(t *testing.T) {
 		t.Fatalf("seed identity: %v", err)
 	}
 	for i, hash := range []string{"4343e90ec88d2cac", "416a57557a8f30ae", "4343e90ec88d2cac", "416a57557a8f30ae"} {
-		total, err := recordBootEventOn(ctx, db, "node-a", v2.Report{
+		total, err := applyTestReport(ctx, db, "node-a", v2.Report{
 			UUID: "node-a", BootIDHash: hash, UpdatedAt: at.Add(time.Duration(i) * 3 * time.Second),
 			SampleIntervalSeconds: 60,
 		})
@@ -207,7 +230,7 @@ func TestRecordBootEventCountsOneRebootUnderConcurrentReports(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			totals[i], errs[i] = recordBootEventOn(ctx, db, "node-a", v2.Report{
+			totals[i], errs[i] = applyTestReport(ctx, db, "node-a", v2.Report{
 				UUID: "node-a", BootIDHash: "bbbbbbbbbbbbbbbb", UpdatedAt: at, SampleIntervalSeconds: 60,
 			})
 		}(i)
@@ -252,7 +275,7 @@ func TestRecordBootEventStampsTheClockOnFirstObservation(t *testing.T) {
 	report := func(hash string, when time.Time) v2.Report {
 		return v2.Report{UUID: "node-a", BootIDHash: hash, UpdatedAt: when, SampleIntervalSeconds: 60}
 	}
-	if _, err := recordBootEventOn(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at)); err != nil {
+	if _, err := applyTestReport(ctx, db, "node-a", report("aaaaaaaaaaaaaaaa", at)); err != nil {
 		t.Fatalf("first observation: %v", err)
 	}
 	var stored models.Client
@@ -262,7 +285,7 @@ func TestRecordBootEventStampsTheClockOnFirstObservation(t *testing.T) {
 	if stored.LastBootIDSince == nil || !stored.LastBootIDSince.Equal(at) {
 		t.Fatalf("the clock was not stamped on first observation: %v", stored.LastBootIDSince)
 	}
-	total, err := recordBootEventOn(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", at.Add(3*time.Second)))
+	total, err := applyTestReport(ctx, db, "node-a", report("bbbbbbbbbbbbbbbb", at.Add(3*time.Second)))
 	if err != nil {
 		t.Fatalf("flap: %v", err)
 	}
@@ -272,7 +295,7 @@ func TestRecordBootEventStampsTheClockOnFirstObservation(t *testing.T) {
 	if err := db.Where("uuid = ?", "node-a").Take(&stored).Error; err != nil {
 		t.Fatalf("load client: %v", err)
 	}
-	total, err = recordBootEventOn(ctx, db, "node-a", report("cccccccccccccccc", at.Add(3*time.Second).Add(10*time.Minute)))
+	total, err = applyTestReport(ctx, db, "node-a", report("cccccccccccccccc", at.Add(3*time.Second).Add(10*time.Minute)))
 	if err != nil {
 		t.Fatalf("settled change: %v", err)
 	}
@@ -292,7 +315,7 @@ func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {
 		Network: v2.NetworkReport{TotalUp: 1000, TotalDown: 2000, CycleUp: 900, CycleDown: 1900},
 	}
 
-	if err := recordCycleShadow(ctx, db, "node-a", report); err != nil {
+	if _, err := applyTestReport(ctx, db, "node-a", report); err != nil {
 		t.Fatalf("agent mode: %v", err)
 	}
 	var count int64
@@ -309,7 +332,8 @@ func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {
 		t.Fatalf("configure: %v", err)
 	}
 
-	if err := recordCycleShadow(ctx, db, "node-a", report); err != nil {
+	report.UpdatedAt = at.Add(time.Second)
+	if _, err := applyTestReport(ctx, db, "node-a", report); err != nil {
 		t.Fatalf("first report: %v", err)
 	}
 	var row models.TrafficCycle
@@ -324,7 +348,7 @@ func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {
 	next.UpdatedAt = at.Add(time.Minute)
 	next.Network.TotalUp, next.Network.TotalDown = 1600, 2600
 	next.Network.CycleUp, next.Network.CycleDown = 1500, 2500
-	if err := recordCycleShadow(ctx, db, "node-a", next); err != nil {
+	if _, err := applyTestReport(ctx, db, "node-a", next); err != nil {
 		t.Fatalf("second report: %v", err)
 	}
 	if err := db.Where("client_uuid = ?", "node-a").Take(&row).Error; err != nil {
@@ -367,5 +391,117 @@ func TestRecordAddressEventIgnoresFailedProbes(t *testing.T) {
 	}
 	if got := countEvents(t, db, eventlog.KindIPChange); got != 1 {
 		t.Fatalf("an unknown node must not record an event, got %d", got)
+	}
+}
+
+func TestReportOrderSurvivesUpgradeAndReopen(t *testing.T) {
+	file := t.TempDir() + "/panel.db"
+	open := func() *gorm.DB {
+		db, err := gorm.Open(sqlite.Open(file+"?_busy_timeout=5000"), &gorm.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return db
+	}
+	db := open()
+	if err := db.AutoMigrate(&models.Client{}, &models.Event{}, &models.TrafficCycle{}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	node := models.Client{UUID: "node", Token: "fixture", LastBootIDHash: "A", LastBootIDSince: &at, CycleMode: "monthly", CycleResetDay: 11, CycleTimezone: "UTC"}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE clients DROP COLUMN last_report_at_ns").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE traffic_cycles DROP COLUMN last_scope").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.Client{}, &models.TrafficCycle{}); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(offset time.Duration, boot string, n int64) {
+		t.Helper()
+		_, err := applyTestReport(t.Context(), db, "node", v2.Report{
+			UpdatedAt: at.Add(offset), BootIDHash: boot, SampleIntervalSeconds: 5,
+			Network: v2.NetworkReport{TotalUp: n, TotalDown: n},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	submit(-time.Second, "old", 500)
+	var initial models.Client
+	if err := db.First(&initial, "uuid = ?", "node").Error; err != nil {
+		t.Fatal(err)
+	}
+	if initial.LastReportAtNS != 0 || initial.LastBootIDHash != "A" {
+		t.Fatal("an old report advanced the admission timestamp on upgrade")
+	}
+	submit(time.Minute, "A", 1000)
+	submit(2*time.Minute, "A", 1300)
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = open()
+	// 迟到报告在当前启动之后，按启动时间过滤无法拦住。
+	submit(90*time.Second, "old", 9999)
+	submit(2*time.Minute, "B", 4000)
+	submit(3*time.Minute, "", 1900)
+	submit(150*time.Second, "old", 9999)
+	var got models.Client
+	if err := db.First(&got, "uuid = ?", "node").Error; err != nil {
+		t.Fatal(err)
+	}
+	var row models.TrafficCycle
+	if err := db.Where("client_uuid = ?", "node").Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.LastReportAtNS != at.Add(3*time.Minute).UnixNano() || got.LastBootIDHash != "A" || got.RestartCount != 0 || countEvents(t, db, eventlog.KindReboot) != 0 || row.In != 900 || row.Out != 900 || !got.UpdatedAt.Equal(node.UpdatedAt) {
+		t.Fatalf("unexpected state: boot=%s count=%d sample=%d traffic=%d/%d", got.LastBootIDHash, got.RestartCount, got.LastReportAtNS, row.In, row.Out)
+	}
+}
+
+func TestReportOrderConcurrentCounters(t *testing.T) {
+	db := openEventTestDB(t)
+	if err := db.Model(&models.Client{}).Where("uuid = ?", "node-a").Updates(map[string]any{"cycle_mode": "monthly", "cycle_reset_day": 11, "cycle_timezone": "UTC"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	submit := func(i int) error {
+		_, err := applyTestReport(t.Context(), db, "node-a", v2.Report{
+			UpdatedAt: base.Add(time.Duration(i) * time.Second), BootIDHash: "A",
+			Network: v2.NetworkReport{TotalUp: int64(i) * 100, TotalDown: int64(i) * 200},
+		})
+		return err
+	}
+	if err := submit(0); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 1; i <= 12; i++ {
+		wg.Go(func() {
+			if err := submit(i); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	var row models.TrafficCycle
+	if err := db.Where("client_uuid = ?", "node-a").Take(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.In != 1200 || row.Out != 2400 || !row.UpdatedAt.Equal(base.Add(12*time.Second)) {
+		t.Fatalf("out of order counters: %+v", row)
 	}
 }

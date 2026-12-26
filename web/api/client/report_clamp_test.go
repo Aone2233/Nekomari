@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
@@ -98,7 +99,7 @@ func TestReportClampThroughHTTPAndWebSocket(t *testing.T) {
 	for _, transport := range []string{"http", "websocket"} {
 		t.Run(transport, func(t *testing.T) {
 			uuid, token := "clamp-"+transport, "test-only-clamp-token-"+transport
-			if err := db.Create(&models.Client{UUID: uuid, Token: token}).Error; err != nil {
+			if err := db.Create(&models.Client{UUID: uuid, Token: token, CycleMode: "monthly", CycleResetDay: 11, CycleTimezone: "UTC"}).Error; err != nil {
 				t.Fatal(err)
 			}
 			var socket *websocket.Conn
@@ -159,6 +160,7 @@ func TestReportClampThroughHTTPAndWebSocket(t *testing.T) {
 			}
 			beforeWarnings := logs.warnings()
 			report := v2.Report{UUID: "untrusted-body-uuid", SampledAt: time.Now().UTC().Add(-8 * time.Second),
+				BootIDHash: "aaaaaaaaaaaaaaaa", SampleIntervalSeconds: 1, Network: v2.NetworkReport{TotalUp: 100, TotalDown: 200},
 				CPU: v2.CPUReport{Usage: 12}, Ram: v2.RamReport{Used: 30, Total: 20},
 				Swap: v2.RamReport{Used: 1}, Disk: v2.DiskReport{Used: 9, Total: 5}, Uptime: 42}
 			for i, cpu := range []float64{12, 23, 34, 45} {
@@ -180,18 +182,44 @@ func TestReportClampThroughHTTPAndWebSocket(t *testing.T) {
 			if logs.warnings()-beforeWarnings != 2 {
 				t.Fatal("clamp warnings did not follow recovery/anomaly episodes")
 			}
-			for _, field := range []string{"negative", "overflow", "oversize"} {
+			for _, field := range []string{"cpu", "negative", "overflow", "oversize", "scope"} {
 				invalid := report
 				invalid.SampledAt = invalid.SampledAt.Add(time.Second)
+				invalid.BootIDHash = "bbbbbbbbbbbbbbbb"
+				invalid.Network.TotalUp = 1600
 				switch field {
+				case "cpu":
+					invalid.CPU.Usage = 101
 				case "negative":
 					invalid.Network.TotalUp = -1
 				case "overflow":
 					invalid.Disk.Used = math.MaxInt64
 				case "oversize":
 					invalid.Message = strings.Repeat("x", 5000)
+				case "scope":
+					invalid.CounterScope = strings.Repeat("a", 17)
 				}
 				call(invalid, true)
+			}
+			// 同一节点转入 POST 后，重复或迟到的样本按成功响应，但不改变状态。
+			socket = nil
+			replayed := report
+			replayed.BootIDHash = "cccccccccccccccc"
+			replayed.Network.TotalUp = 1600
+			replayed.CPU.Usage = 70
+			call(replayed, false)
+			replayed.SampledAt = report.SampledAt.Add(-time.Second)
+			call(replayed, false)
+			var client models.Client
+			var shadow models.TrafficCycle
+			if err := db.Where("uuid = ?", uuid).Take(&client).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Where("client_uuid = ?", uuid).Order("updated_at desc").Take(&shadow).Error; err != nil {
+				t.Fatal(err)
+			}
+			if client.LastBootIDHash != report.BootIDHash || client.RestartCount != 0 || client.LastReportAtNS != report.SampledAt.UnixNano() || shadow.LastIn != 100 || !shadow.UpdatedAt.Equal(report.SampledAt) {
+				t.Errorf("invalid report changed boot or traffic state: boot=%s restarts=%d last=%d", client.LastBootIDHash, client.RestartCount, shadow.LastIn)
 			}
 			if latest := agentrt.GetLatestReport(uuid)[uuid]; latest == nil || latest.CPU.Usage != 45 || !latest.UpdatedAt.Equal(report.SampledAt) {
 				t.Fatal("invalid report changed runtime state")
@@ -216,12 +244,72 @@ func TestReportClampThroughHTTPAndWebSocket(t *testing.T) {
 			}
 		})
 	}
+	// 快照期间会拒绝入队。解除限制后，同一份重启上报重试两次只产生一份结果。
+	if err := metricstore.StartReportBatcher(); err != nil {
+		t.Fatal(err)
+	}
+	const retryID = "retry-after-snapshot"
+	since := time.Now().UTC().Add(-time.Minute)
+	if err := db.Create(&models.Client{
+		UUID: retryID, Token: "fixture-retry", LastBootIDHash: "a", LastBootIDSince: &since,
+		CycleMode: "monthly", CycleResetDay: 11, CycleTimezone: "UTC",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	retry := v2.Report{BootIDHash: "b", SampledAt: since.Add(30 * time.Second), SampleIntervalSeconds: 5, CPU: v2.CPUReport{Usage: 9}}
+	err := metricstore.WithSnapshotStore(t.Context(), func(*metric.Store) error {
+		return ingestReportContext(t.Context(), retryID, retry, false)
+	})
+	if !errors.Is(err, metric.ErrWriteUnavailable) {
+		t.Fatalf("snapshot admission error = %v", err)
+	}
+	checkRetry := func(n int64) {
+		t.Helper()
+		var node models.Client
+		if err := db.First(&node, "uuid = ?", retryID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if node.RestartCount != n || node.LastReportAtNS != n*retry.SampledAt.UnixNano() {
+			t.Fatalf("after retry: restarts=%d timestamp=%d", node.RestartCount, node.LastReportAtNS)
+		}
+		for _, model := range []any{&models.Event{}, &models.TrafficCycle{}} {
+			var count int64
+			if err := db.Model(model).Where("client_uuid = ?", retryID).Count(&count).Error; err != nil || count != n {
+				t.Fatalf("rows for %T = %d, want %d, err=%v", model, count, n, err)
+			}
+		}
+	}
+	checkRetry(0)
+	for range 2 {
+		if err := ingestReportContext(t.Context(), retryID, retry, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := metricstore.StopReportBatcher(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkRetry(1)
+	points, err := metricstore.GetStore().Query(t.Context(), metric.Query{MetricName: metricstore.MetricCPU, EntityID: retryID,
+		Start: since, End: since.Add(time.Minute), Order: metric.OrderAsc})
+	if err != nil || len(points) != 1 || points[0].Value != 9 {
+		t.Fatalf("retry CPU points = %v, err=%v", points, err)
+	}
 	if err := metricstore.CloseStoreContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	warnings := logs.warnings()
-	if err := ingestReport("failed-store", v2.Report{Ram: v2.RamReport{Used: 2, Total: 1}}, false); err == nil {
+	if err := db.Create(&models.Client{UUID: "failed-store", Token: "test-failed-store"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := ingestReport("failed-store", v2.Report{BootIDHash: "aaaaaaaaaaaaaaaa", Ram: v2.RamReport{Used: 2, Total: 1}}, false); err == nil {
 		t.Fatal("unavailable metric store accepted report")
+	}
+	var rejected models.Client
+	if err := db.Where("uuid = ?", "failed-store").Take(&rejected).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rejected.LastBootIDHash != "" || rejected.LastReportAtNS != 0 {
+		t.Error("failed metric admission advanced boot state")
 	}
 	if agentrt.GetLatestReport("failed-store")["failed-store"] != nil || agentrt.IsV2Client("failed-store") || logs.warnings() != warnings {
 		t.Fatal("failed persistence changed runtime state or emitted clamp warning")
