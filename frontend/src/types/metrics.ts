@@ -86,7 +86,10 @@ export type PingMetricStat = {
   /** Additive v1.8 multi-probe summary; absent for old Agents. */
   attempts?: number | null;
   success?: number | null;
+  /** 每轮等权的平均失败率。 */
   loss_pct?: number | null;
+  /** 按总尝试次数加权，计数覆盖整个窗口时才提供。 */
+  attempt_loss_pct?: number | null;
   jitter_ms?: number | null;
   min?: number | null;
   max?: number | null;

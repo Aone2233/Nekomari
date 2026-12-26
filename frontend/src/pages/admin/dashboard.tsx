@@ -173,11 +173,12 @@ type TopRankItem = {
 type PingRankItem = {
   key: string;
   entityId: string;
-  taskId: string;
+  tags: MetricTags;
   label: string;
   p95: number | null;
   volatility: number | null;
   loss: number | null;
+  attemptLoss: number | null;
   valid: number;
 };
 
@@ -535,14 +536,23 @@ const DashboardContent = () => {
       const nodeName =
         nodeNameMap.get(stat.entity_id) ?? stat.entity_id.slice(0, 8);
       const p95 = stat.p95 ?? null;
+      const family = stat.family ?? stat.tags?.family;
+      const protocol = stat.protocol ?? stat.tags?.protocol;
+      const role = stat.role ?? stat.tags?.role;
       return {
-        key: pingMetricStatKey(stat.entity_id, stat.task_id, stat.family, stat.protocol ?? stat.tags?.protocol, stat.role ?? stat.tags?.role),
+        key: pingMetricStatKey(stat.entity_id, stat.task_id, family, protocol, role),
         entityId: stat.entity_id,
-        taskId: stat.task_id,
-        label: `${nodeName} · ${taskName}${stat.protocol ? ` · ${stat.protocol.toUpperCase()}` : ""}${stat.role ? ` · ${stat.role}` : ""}`,
+        tags: {
+          task_id: stat.task_id,
+          ...(family && { family }),
+          ...(protocol && { protocol }),
+          ...(role && { role }),
+        },
+        label: [nodeName, taskName, family, protocol?.toUpperCase(), role].filter(Boolean).join(" · "),
         p95,
         volatility: stat.p99_p50_ratio ?? null,
         loss: stat.loss ?? null,
+        attemptLoss: stat.attempt_loss_pct ?? null,
         valid: stat.valid,
       } satisfies PingRankItem;
     });
@@ -566,7 +576,13 @@ const DashboardContent = () => {
   );
 
   const highestLossItems = useMemo(
-    () => [...pingRankItems].filter((item) => item.loss !== null).sort((a, b) => (b.loss ?? 0) - (a.loss ?? 0)),
+    () => pingRankItems.filter((item) => item.loss !== null).sort((a, b) => (b.loss ?? 0) - (a.loss ?? 0)),
+    [pingRankItems],
+  );
+  const highestAttemptLossItems = useMemo(
+    () => pingRankItems
+      .filter((item) => item.attemptLoss !== null)
+      .sort((a, b) => (b.attemptLoss ?? 0) - (a.attemptLoss ?? 0)),
     [pingRankItems],
   );
 
@@ -575,7 +591,7 @@ const DashboardContent = () => {
     items: PingRankItem[],
     renderValue: (item: PingRankItem) => React.ReactNode,
   ) => (
-    <Flex direction="column" gap="2" className="flex-1 min-w-56">
+    <Flex direction="column" gap="2" className="flex-1 min-w-[min(14rem,100%)]">
       <Flex justify="between" align="center" gap="2">
         <Text size="2" weight="bold">
           {title}
@@ -603,7 +619,7 @@ const DashboardContent = () => {
                     <MiniChartButton
                       uuid={item.entityId}
                       metricKeys={PING_METRIC_KEYS}
-                      tags={{ task_id: item.taskId }}
+                      tags={item.tags}
                       ariaLabel={t("dashboard.viewChart", "View 24h chart")}
                     />
                   </Flex>
@@ -632,7 +648,7 @@ const DashboardContent = () => {
                 <MiniChartButton
                   uuid={item.entityId}
                   metricKeys={PING_METRIC_KEYS}
-                  tags={{ task_id: item.taskId }}
+                  tags={item.tags}
                   ariaLabel={t("dashboard.viewChart", "View 24h chart")}
                 />
               </Flex>
@@ -1244,14 +1260,17 @@ const DashboardContent = () => {
       </Flex>
 
       <Card>
-        <Flex direction="column" gap="3">
+        <Flex direction="column" gap="3" className="@container">
           <Flex gap="2" align="center" style={{ color: "var(--gray-10)" }}>
             <Gauge size={18} />
             <Text size="3" weight="bold">
               {t("nodeCard.ping", "Ping")}
             </Text>
           </Flex>
-          <Flex gap="6" wrap="wrap">
+          <div className={highestAttemptLossItems.length > 0
+            ? "grid grid-cols-1 gap-8 @lg:grid-cols-2 @5xl:grid-cols-4"
+            : "flex flex-wrap gap-8"
+          }>
             {renderLatencyColumn(
               t("dashboard.stableLatency", "Most stable latency"),
               stableLatencyItems,
@@ -1263,7 +1282,7 @@ const DashboardContent = () => {
               renderLatencyValue,
             )}
             {renderLatencyColumn(
-              t("dashboard.highestLoss", "Highest packet loss"),
+              t("dashboard.highestLoss", "Highest round failure rate"),
               highestLossItems,
               (item) => (
                 <Text size="2" className="whitespace-nowrap">
@@ -1271,7 +1290,16 @@ const DashboardContent = () => {
                 </Text>
               ),
             )}
-          </Flex>
+            {highestAttemptLossItems.length > 0 && renderLatencyColumn(
+              t("dashboard.highestAttemptLoss", "Highest attempt failure rate"),
+              highestAttemptLossItems,
+              (item) => (
+                <Text size="2" className="whitespace-nowrap">
+                  {item.attemptLoss?.toFixed(1)}%
+                </Text>
+              ),
+            )}
+          </div>
         </Flex>
       </Card>
     </Flex>

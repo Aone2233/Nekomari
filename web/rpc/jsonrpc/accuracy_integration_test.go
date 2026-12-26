@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -177,7 +178,7 @@ func TestPublicPingUsesSuccessfulWholeWindowDistribution(t *testing.T) {
 	values[100] = 1000
 	write("4", "icmp", values, true)
 	for _, interval := range []time.Duration{time.Minute, 5 * time.Minute, time.Hour} {
-		groups, err := loadPublicPingMetricAggregateGroups(ctx, s, []string{"node"}, base, base.Add(2*time.Hour-time.Millisecond), interval, now)
+		groups, err := loadPublicPingMetricAggregateGroups(ctx, s, []string{"node"}, nil, base, base.Add(2*time.Hour-time.Millisecond), interval, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,6 +204,75 @@ func TestPublicPingUsesSuccessfulWholeWindowDistribution(t *testing.T) {
 				if stat.P50 == nil || math.Abs(*stat.P50-10) > 1e-8 || stat.P95 == nil || math.Abs(*stat.P95-10) > 1e-8 || stat.StdDev == nil || math.Abs(*stat.StdDev-98.01980198019803) > 1e-7 {
 					payload, _ := json.Marshal(stat)
 					t.Fatalf("interval=%v global distribution=%s", interval, payload)
+				}
+			}
+		}
+	}
+}
+
+func TestPublicPingTaskFilterPreservesDimensions(t *testing.T) {
+	ctx := context.Background()
+	s, err := metric.Open(ctx, metric.SQLite(":memory:", metric.WithMaxOpenConns(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	names := []string{metricstore.MetricPingLatency, metricstore.MetricPingLoss, metricstore.MetricPingAttempts, metricstore.MetricPingSuccess, metricstore.MetricPingLossPct}
+	for _, name := range names {
+		if err := s.CreateMetric(ctx, metric.Definition{Name: name, Type: metric.TypeGauge, RetentionDays: 30}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	start := now.Add(-2 * time.Hour)
+	for _, tags := range []map[string]string{
+		{"task_id": "1"},
+		{"task_id": "2"},
+		{"task_id": "2", "family": "ipv4", "protocol": "icmp", "role": "primary"},
+		{"task_id": "2", "family": "ipv6", "protocol": "icmp", "role": "primary"},
+		{"task_id": "2", "family": "ipv6", "protocol": "tcp", "role": "primary"},
+		{"task_id": "2", "family": "ipv6", "protocol": "tcp", "role": "fallback"},
+		{"task_id": "20"},
+	} {
+		for round, values := range [][]float64{{10, 0, 1, 1, 0}, {20, 0, 5, 3, 40}} {
+			for i, value := range values {
+				if err := s.Write(ctx, metric.Point{MetricName: names[i], EntityID: "node", Timestamp: start.Add(time.Duration(round) * time.Minute), Value: value, Tags: tags}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for _, flushed := range []bool{false, true} {
+		if flushed {
+			if _, err := s.Flush(ctx, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, interval := range []time.Duration{time.Minute, 5 * time.Minute, time.Hour} {
+			query := func(filter map[string]bool) publicPingMetricAggregateGroups {
+				t.Helper()
+				rows, err := loadPublicPingMetricAggregateGroups(ctx, s, []string{"node"}, filter, start, now, interval, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return rows["node"]
+			}
+			all := query(nil)
+			if len(all.Avg) != 7 {
+				t.Fatalf("unfiltered groups=%d", len(all.Avg))
+			}
+			for _, ids := range [][]any{{" 2 ", 2}, {1, 2}, {"200"}} {
+				filter := normalizePingMetricTaskIDs(ids[0], ids[1:])
+				selected := query(filter)
+				got := publicPingStatsFromAggregateGroups("node", selected, nil, filter)
+				want := publicPingStatsFromAggregateGroups("node", all, nil, filter)
+				if !reflect.DeepEqual(got, want) || (len(filter) == 1 && len(selected.Avg) != len(want)) {
+					t.Fatalf("ids=%v flushed=%t interval=%v loaded=%d got=%+v want=%+v", ids, flushed, interval, len(selected.Avg), got, want)
+				}
+				for _, row := range got {
+					if row.AttemptLossPct == nil || math.Abs(*row.AttemptLossPct-100.0/3) > 1e-8 || row.LossPct == nil || *row.LossPct != 20 {
+						t.Fatalf("wrong loss for %+v", row)
+					}
 				}
 			}
 		}

@@ -269,6 +269,32 @@ class AdminClockBrowserTest(unittest.TestCase):
             page.close()
 
 
+    def test_dashboard_ping_rankings_and_chart_dimensions(self):
+        page = self.browser.new_page()
+        try:
+            dashboard = self.url.replace("admin-clock.browser", "admin-dashboard-clock.browser")
+            page.goto(dashboard + "?ping=mixed")
+            rounds = page.get_by_text("Highest round failure rate", exact=True).locator("../..")
+            attempts = page.get_by_text("Highest attempt failure rate", exact=True).locator("../..")
+            attempts.get_by_text("33.3%", exact=True).wait_for()
+            round_text = rounds.inner_text()
+            self.assertLess(round_text.index("legacy"), round_text.index("beta"))
+            self.assertLess(round_text.index("beta"), round_text.index("alpha"))
+            attempt_text = attempts.inner_text()
+            self.assertNotIn("legacy", attempt_text)
+            self.assertLess(attempt_text.index("alpha"), attempt_text.index("beta"))
+            attempts.get_by_role("button", name="View 24h chart").first.click()
+            page.wait_for_function("window.dashboardQueryMetricsCalls().some(q => q.tags?.task_id)")
+            tags = page.evaluate("window.dashboardQueryMetricsCalls().find(q => q.tags?.task_id).tags")
+            self.assertEqual(tags, {
+                "task_id": "1", "family": "ipv6", "protocol": "tcp", "role": "primary",
+            })
+            page.goto(dashboard + "?ping=legacy")
+            rounds.get_by_text("50.0%", exact=True).wait_for()
+            self.assertEqual(attempts.count(), 0)
+        finally:
+            page.close()
+
     def test_metric_preview_with_gaps_and_localized_help(self):
         page = self.browser.new_page()
         try:

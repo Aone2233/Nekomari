@@ -118,3 +118,12 @@ test('a missing measurement leaves no row at all', () => {
   assert.match(html, /chart\.total/);
   assert.match(html, /chart\.valid/);
 });
+
+test('cycle loss, mean of rounds, and weighted attempt loss have separate labels', () => {
+  const html = render({ total: 2, valid: 2, loss: 0, loss_pct: 20, attempts: 6, success: 4, attempt_loss_pct: 100 / 3 });
+  assert.match(html, /chart\.cycleFailureRate.*?0\.0%/);
+  assert.match(html, /chart\.attemptFailureRate.*?33\.3%/);
+  assert.match(html, /chart\.meanCycleLoss.*?20\.0%/);
+  assert.doesNotMatch(render({ loss: 0, attempts: 2, success: 2 }), /chart\.attemptFailureRate/);
+  assert.match(render({ attempt_loss_pct: 0 }), /chart\.attemptFailureRate.*?0\.0%/);
+});

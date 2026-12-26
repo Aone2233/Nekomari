@@ -125,6 +125,8 @@ type publicPingMetricTaskStats struct {
 	ValidKnown             bool              `json:"valid_known"`
 	Loss                   *float64          `json:"loss"`
 	LossApproximate        bool              `json:"loss_approximate,omitempty"`
+	// loss 按整轮失败统计，loss_pct 对每轮等权，attempt_loss_pct 按尝试次数加权。
+	AttemptLossPct *float64 `json:"attempt_loss_pct,omitempty"`
 	// Additive v1.8 multi-probe summary. Nil for old Agents.
 	Attempts               *float64   `json:"attempts,omitempty"`
 	Success                *float64   `json:"success,omitempty"`
@@ -1023,7 +1025,7 @@ func publicGetPingMetricStats(ctx context.Context, req *rpc.JsonRpcRequest) (any
 	interval := metricDownsampleInterval(end.Sub(start), maxPoints)
 	interval = store.CompatibleSeriesInterval(start, now, interval)
 
-	groupsByEntity, err := loadPublicPingMetricAggregateGroups(ctx, store, entityIDs, start, end, interval, now)
+	groupsByEntity, err := loadPublicPingMetricAggregateGroups(ctx, store, entityIDs, taskFilter, start, end, interval, now)
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to query ping stats: "+err.Error(), nil)
 	}
@@ -1395,7 +1397,7 @@ type publicPingMetricAggregateGroups struct {
 	Resolution           time.Duration
 }
 
-func loadPublicPingMetricAggregateGroups(ctx context.Context, store *metric.Store, entityIDs []string, start, end time.Time, interval time.Duration, now time.Time) (map[string]publicPingMetricAggregateGroups, error) {
+func loadPublicPingMetricAggregateGroups(ctx context.Context, store *metric.Store, entityIDs []string, taskFilter map[string]bool, start, end time.Time, interval time.Duration, now time.Time) (map[string]publicPingMetricAggregateGroups, error) {
 	latencyAggregations := []metric.Aggregation{
 		metric.AggAvg,
 		metric.AggMin,
@@ -1406,7 +1408,15 @@ func loadPublicPingMetricAggregateGroups(ctx context.Context, store *metric.Stor
 		metric.AggP99,
 		metric.AggStdDev,
 	}
+	// SeriesBatch 的标签条件为交集。只有唯一任务可以在读取序列前筛选。
+	var tags map[string]string
+	if len(taskFilter) == 1 {
+		for taskID := range taskFilter {
+			tags = map[string]string{"task_id": taskID}
+		}
+	}
 	loaded, err := store.SeriesBatch(ctx, metric.BatchSeriesQuery{
+		Tags: tags,
 		Specs: []metric.BatchSeriesSpec{
 			{MetricName: metricstore.MetricPingLatency, Aggregations: latencyAggregations, Interval: interval, PreserveSeries: true, WholeWindow: true},
 			{MetricName: metricstore.MetricPingSuccessLatency, Aggregations: latencyAggregations, Interval: interval, PreserveSeries: true, WholeWindow: true},
@@ -1647,6 +1657,7 @@ func publicPingStatsFromAggregateGroups(entityID string, groups publicPingMetric
 		}
 		if lossKnown {
 			stat.Loss = publicMetricValue(lossRate)
+			stat.AttemptLossPct = publicPingAttemptLoss(groups.Attempts[key], groups.SuccessCount[key], total, valid)
 		} else {
 			stat.Quality = "legacy_loss_unknown"
 		}
@@ -1676,6 +1687,21 @@ func publicPingStatsFromAggregateGroups(entityID string, groups publicPingMetric
 		return out[i].Role < out[j].Role
 	})
 	return out
+}
+
+// 旧 Agent 没有计数。新旧数据混合时不能拿部分轮次代表整个窗口。
+func publicPingAttemptLoss(attempts, successes []metric.AggregatePoint, total, valid int) *float64 {
+	if len(attempts) != 1 || len(successes) != 1 || attempts[0].Count != total || successes[0].Count != total ||
+		!attempts[0].Bucket.Equal(successes[0].Bucket) {
+		return nil
+	}
+	a, s := attempts[0].Value, successes[0].Value
+	// 每轮至少尝试一次，每个成功轮至少成功一次，每个失败轮至少失败一次。
+	if a != math.Trunc(a) || s != math.Trunc(s) || math.IsInf(a, 0) ||
+		a < float64(total) || s < float64(valid) || a-s < float64(total-valid) || (valid == 0 && s != 0) {
+		return nil
+	}
+	return publicMetricValue(100 * (a - s) / a)
 }
 
 func normalizePingMetricTaskIDs(taskID any, taskIDs []any) map[string]bool {

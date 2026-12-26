@@ -29,17 +29,20 @@ const PingMetricStatContent = ({ stat, t }: PingMetricStatContentProps) => {
   };
 
   push(
-    t("chart.lossRate"),
+    t("chart.cycleFailureRate", "Failed rounds"),
     typeof stat.loss === "number"
       ? `${stat.loss.toFixed(1)}%${stat.loss_approximate ? ` ${t("chart.approximate")}` : ""}`
       : "-",
   );
+  if (typeof stat.attempt_loss_pct === "number") {
+    push(t("chart.attemptFailureRate", "Failed attempts"), `${stat.attempt_loss_pct.toFixed(1)}%`);
+  }
   if (typeof stat.loss_pct === "number") {
-    push(t("chart.lossPct", "Multi-probe loss"), `${stat.loss_pct.toFixed(1)}%`);
+    push(t("chart.meanCycleLoss", "Mean loss per round"), `${stat.loss_pct.toFixed(1)}%`);
   }
   if (typeof stat.attempts === "number") {
     const success = typeof stat.success === "number" ? stat.success : "-";
-    push(t("chart.probeAttempts", "Probes"), `${success}/${stat.attempts}`);
+    push(t("chart.probeAttempts", "Successful / total probes"), `${success}/${stat.attempts}`);
   }
   push(t("chart.jitter", "Jitter"), formatMilliseconds(stat.jitter_ms));
   push(t("chart.min"), formatMilliseconds(stat.min));
