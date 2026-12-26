@@ -13,5 +13,5 @@ trap 'exit 143' HUP TERM
   --data-dir /opt/nekomari/data --panel-dir /opt/nekomari \
   --compose /opt/nekomari/docker-compose.yml \
   --recipients-file /etc/nekomari/backup.recipients \
-  --work-dir "$scratch" --output - --timeout 240 \
-  --max-archive-bytes 1073741824 --max-expanded-bytes 2147483648
+  --work-dir "$scratch" --output - --timeout 600 \
+  --max-archive-bytes 4294967296 --max-expanded-bytes 6442450944

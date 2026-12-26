@@ -6,6 +6,15 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+- **Off-host backup failures now show how far the transfer got.** A producer
+  that stopped at its own byte limit left the receiver with only `child command
+  failed`. The receiver now reports the exit status or signal, ciphertext byte
+  count and local limit without logging the command or its stderr. Successful
+  transfers at 90% of capacity or above warn on stderr. The OC424 producer
+  script now matches the deployed 4 GiB archive and 6 GiB expanded limits.
+
 ## [1.8.31] — 2026-12-25 (four ways a counter could go backwards)
 
 - **Every node's first identity change after the upgrade would have counted as a reboot.** The rule

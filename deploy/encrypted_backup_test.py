@@ -441,6 +441,49 @@ sys.exit(backup.main(sys.argv[3:]))
         self.assertEqual(plain.read_bytes(), b"not touched")
         self.assertTrue(unrelated.exists())
 
+    def test_receive_reports_producer_status_and_bytes_without_echoing_diagnostics(self):
+        receive = ["receive", "--output-dir", str(self.out), "--max-archive-bytes", "1024"]
+        for size, stop, status in (
+            (0, "sys.exit(255)", "exit 255"),
+            (1024, "sys.exit(1)", "exit 1"),
+            (33, "os.kill(os.getpid(), 15)", "signal 15"),
+        ):
+            with self.subTest(status=status):
+                source = ("import os,sys; print(sys.argv[1], file=sys.stderr); "
+                          f"os.write(1, b'x' * {size}); {stop}")
+                result = self.call(receive + ["--", sys.executable, "-c", source, self.secret], success=False)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr, (
+                    f"FAIL: producer failed ({status}) after {size} ciphertext bytes "
+                    "(receiver limit 1024 bytes)\n").encode())
+                self.assert_no_output()
+
+    def test_producer_limit_stops_at_last_full_chunk_before_publication(self):
+        (self.data / "backup" / "upgrade-fixture.zip").write_bytes(os.urandom(backup.CHUNK + 4096))
+        limit = str(backup.CHUNK)
+        result = self.call(["receive", "--output-dir", str(self.out), "--max-archive-bytes", limit,
+                            "--", sys.executable, SCRIPT, *self.create_args("-"),
+                            "--max-archive-bytes", limit], success=False)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, (
+            f"FAIL: producer failed (exit 1) after {limit} ciphertext bytes "
+            f"(receiver limit {limit} bytes)\n").encode())
+        self.assert_no_output()
+
+    def test_receive_warns_near_limit_only_after_successful_publication(self):
+        self.call(self.create_args())
+        size = self.archive.stat().st_size
+        boundary = size * 10 // 9
+        for limit, warn in ((boundary + 1, False), (boundary, True), (size, True)):
+            with self.subTest(limit=limit):
+                result = self.call(["receive", "--output-dir", str(self.out), "--max-archive-bytes",
+                                    str(limit), "--", "cat", str(self.archive)])
+                record = json.loads(result.stdout)
+                self.assertEqual(record["bytes"], size)
+                self.assertTrue((self.out / record["archive"]).is_file())
+                expected = f"WARN: received {size} ciphertext bytes (receiver limit {limit} bytes)\n"
+                self.assertEqual(result.stderr, expected.encode() if warn else b"")
+
     def test_full_create_stream_to_receiver_and_multi_recipient_recovery(self):
         second_identity, second_recipient = self.make_keys("second")
         self.recipients.write_bytes(self.recipients.read_bytes() + second_recipient.read_bytes())

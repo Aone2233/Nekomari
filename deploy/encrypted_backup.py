@@ -87,7 +87,7 @@ def native_key_file(path, identity=False):
 
 
 @contextlib.contextmanager
-def child_process(command, timeout, **kwargs):
+def child_process(command, timeout, *, failure_message=None, **kwargs):
     try:
         process = subprocess.Popen(command, start_new_session=True, stderr=subprocess.DEVNULL, **kwargs)
     except OSError as error:
@@ -109,10 +109,11 @@ def child_process(command, timeout, **kwargs):
     timer.start()
     try:
         yield process
-        if process.wait() != 0:
-            raise BackupError("child command timed out" if timed_out.is_set() else "child command failed")
+        code = process.wait()
         if timed_out.is_set():
             raise BackupError("child command timed out")
+        if code != 0:
+            raise BackupError(failure_message(code) if failure_message else "child command failed")
     finally:
         timer.cancel()
         stop()
@@ -474,13 +475,20 @@ def receive_backup(args):
         command = command[1:]
     if not command:
         raise BackupError("pass the producer command after --; unchecked stdin is deliberately unsupported")
+    size = 0
+
+    def producer_failure(code: int) -> str:
+        status = f"exit {code}" if code > 0 else f"signal {-code}"
+        return (f"producer failed ({status}) after {size} ciphertext bytes "
+                f"(receiver limit {args.max_archive_bytes} bytes)")
+
     with directory_lock(directory), tempfile.TemporaryDirectory(prefix=".receive-", dir=directory) as staging:
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         output = directory / f"{args.prefix}-{stamp}-{secrets.token_hex(6)}.tar.gz.age"
         temp = Path(staging) / "ciphertext"
         with temp.open("xb") as file:
-            with child_process(command, args.timeout, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
-                size = 0
+            with child_process(command, args.timeout, failure_message=producer_failure,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
                 while chunk := process.stdout.read(CHUNK):
                     check_deadline(deadline)
                     size += len(chunk)
@@ -494,6 +502,9 @@ def receive_backup(args):
             retain_archives(directory, args.prefix, args.keep, args.max_archive_bytes, deadline, published=output)
         except (BackupError, OSError):
             raise BackupError("new encrypted backup saved, but retention failed; inspect the directory") from None
+    if size * 10 >= args.max_archive_bytes * 9:
+        print(f"WARN: received {size} ciphertext bytes (receiver limit {args.max_archive_bytes} bytes)",
+              file=sys.stderr)
     print(json.dumps(result))
 
 

@@ -214,6 +214,18 @@ oversized or plaintext producers do not start retention. This receiver command
 alone enables no scheduler; the installed production timer is described in the
 D12 checkpoint.
 
+When the producer exits unsuccessfully, `receive` logs its exit status or
+signal, the number of ciphertext bytes received and the receiver's limit.
+It discards the producer's stderr and command arguments from the diagnostic.
+A successful receive at or above 90% of the limit writes a warning to stderr
+after retention. Its JSON on stdout stays unchanged.
+
+If a transfer stops at the limit, compare `--max-archive-bytes` on both
+hosts. The producer can stop the stream before the receiver sees an excess
+byte. Check the producer's `--max-expanded-bytes` against both database
+snapshots, assets and all retained `upgrade-*.zip` files. Budget space for
+one incoming archive in addition to the retained copies.
+
 Retention recognizes only complete
 `PREFIX-YYYYMMDDTHHMMSSffffffZ-<12 hex>.tar.gz.age` pairs. It reserves one slot
 for the newly received archive before choosing remaining survivors by descending

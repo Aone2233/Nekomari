@@ -251,8 +251,9 @@ Python 3.10+ uses its standard library; install native `age` / `age-keygen`
 python3 -W error::ResourceWarning deploy/encrypted_backup_test.py
 ```
 
-The 22 groups cover real WAL snapshots/config binding, multi-recipient recovery,
-authentication/hash/path/type/size refusals, no overwrite, locks/termination,
+The suite covers real WAL snapshots/config binding, multi-recipient recovery,
+producer exit and signal diagnostics, capacity warnings without leaking child
+output, authentication/hash/path/type/size refusals, no overwrite, locks/termination,
 safe retention under clock/nonce ordering and remote-Docker refusal before
 decryption. They need neither production access nor Docker: Docker contracts
 in this harness use stubs. CI's `deploy-scripts` job installs age and runs them.
