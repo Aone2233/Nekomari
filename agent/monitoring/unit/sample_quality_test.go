@@ -12,7 +12,7 @@ func isolateNetworkSpeedSample(t *testing.T) {
 	upBefore, downBefore := networkSpeedSample.totalUp, networkSpeedSample.totalDown
 	atBefore, scopeBefore := networkSpeedSample.sampledAt, networkSpeedSample.scope
 	epochBefore, validBefore := networkSpeedSample.epoch, networkSpeedSample.rateValid
-	generationBefore := networkSpeedSample.generation
+	generationBefore, scopeIDBefore := networkSpeedSample.generation, networkSpeedSample.scopeID
 	networkSpeedSample.sampledAt = time.Time{}
 	networkSpeedSample.Unlock()
 	t.Cleanup(func() {
@@ -21,7 +21,7 @@ func isolateNetworkSpeedSample(t *testing.T) {
 		networkSpeedSample.totalUp, networkSpeedSample.totalDown = upBefore, downBefore
 		networkSpeedSample.sampledAt, networkSpeedSample.scope = atBefore, scopeBefore
 		networkSpeedSample.epoch, networkSpeedSample.rateValid = epochBefore, validBefore
-		networkSpeedSample.generation = generationBefore
+		networkSpeedSample.generation, networkSpeedSample.scopeID = generationBefore, scopeIDBefore
 	})
 }
 
@@ -29,23 +29,23 @@ func TestNetworkEpochChangesOnlyAcrossContinuityBoundaries(t *testing.T) {
 	isolateNetworkSpeedSample(t)
 	base := time.Now().UTC()
 	up, down := updateNetworkSpeedSampleWithScope(1000, 2000, base, "eth0")
-	_, first, valid := NetworkSampleMetadata()
-	if up != 0 || down != 0 || valid || first == "" {
+	_, first, firstScope, valid := NetworkSampleMetadata()
+	if up != 0 || down != 0 || valid || first == "" || len(firstScope) != 16 {
 		t.Fatal("first sample invented a rate")
 	}
 	up, down = updateNetworkSpeedSampleWithScope(1050, 2100, base.Add(5*time.Second), "eth0")
-	_, second, valid := NetworkSampleMetadata()
-	if up != 10 || down != 20 || !valid || first != second {
+	_, second, secondScope, valid := NetworkSampleMetadata()
+	if up != 10 || down != 20 || !valid || first != second || firstScope != secondScope {
 		t.Fatal("continuous sample changed epoch or rates")
 	}
 	up, down = updateNetworkSpeedSampleWithScope(10, 20, base.Add(10*time.Second), "eth0")
-	_, reset, valid := NetworkSampleMetadata()
-	if up != 0 || down != 0 || valid || reset == second {
+	_, reset, resetScope, valid := NetworkSampleMetadata()
+	if up != 0 || down != 0 || valid || reset == second || firstScope != resetScope {
 		t.Fatal("counter reset must change epoch and invalidate rate")
 	}
 	updateNetworkSpeedSampleWithScope(1000, 2000, base.Add(15*time.Second), "eth1")
-	_, scope, valid := NetworkSampleMetadata()
-	if scope == reset || valid {
+	_, scope, changedScope, valid := NetworkSampleMetadata()
+	if scope == reset || valid || changedScope == firstScope {
 		t.Fatal("NIC scope change must invalidate rate")
 	}
 }

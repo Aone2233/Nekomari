@@ -442,6 +442,7 @@ type networkSpeedState struct {
 	totalDown  uint64
 	sampledAt  time.Time
 	scope      string
+	scopeID    string
 	epoch      string
 	rateValid  bool
 	generation uint64
@@ -457,10 +458,13 @@ var networkSampleSession = func() string {
 }()
 
 // Metadata describes the same counter snapshot used for the reported rates.
-func NetworkSampleMetadata() (sampledAt time.Time, epoch string, rateValid bool) {
+func NetworkSampleMetadata() (sampledAt time.Time, epoch, scope string, rateValid bool) {
 	networkSpeedSample.Lock()
 	defer networkSpeedSample.Unlock()
-	return networkSpeedSample.sampledAt, networkSpeedSample.epoch, networkSpeedSample.rateValid
+	if !networkSpeedSample.sampledAt.IsZero() {
+		scope = networkSpeedSample.scopeID
+	}
+	return networkSpeedSample.sampledAt, networkSpeedSample.epoch, scope, networkSpeedSample.rateValid
 }
 
 func updateNetworkSpeedSample(totalUp, totalDown uint64, now time.Time) (upSpeed, downSpeed uint64) {
@@ -480,7 +484,15 @@ func updateNetworkSpeedSampleWithScope(totalUp, totalDown uint64, now time.Time,
 		// whether a traffic delta is admissible, never parsed, and the full digest
 		// was 51 B of every report after compression.
 		networkSpeedSample.epoch = fmt.Sprintf("%x", hash[:8])
-		networkSpeedSample.scope = scope
+		// 采集范围跨进程保持稳定，只在范围变化时更新指纹。
+		if networkSpeedSample.scope != scope {
+			networkSpeedSample.scope = scope
+			networkSpeedSample.scopeID = ""
+			if scope != "" {
+				sum := sha256.Sum256([]byte(scope))
+				networkSpeedSample.scopeID = fmt.Sprintf("%x", sum[:8])
+			}
+		}
 		networkSpeedSample.totalUp = totalUp
 		networkSpeedSample.totalDown = totalDown
 		networkSpeedSample.sampledAt = now

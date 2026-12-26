@@ -30,6 +30,7 @@ type report struct {
 	SampledAt             time.Time     `json:"sampled_at"`
 	SampleIntervalSeconds float64       `json:"sample_interval_seconds"`
 	CounterEpoch          string        `json:"counter_epoch,omitempty"`
+	CounterScope          string        `json:"counter_scope,omitempty"`
 	// Quality carries only the fields this report could not measure. An absent
 	// key is a known value (the panel reads it that way), so a healthy node sends
 	// no map at all and omitempty keeps the key off the wire.
@@ -202,9 +203,11 @@ func GenerateReport() []byte {
 		TotalUp: totalUp, TotalDown: totalDown,
 		CycleUp: cycleUp, CycleDown: cycleDown,
 	}
-	sampledAt, epoch, rateValid := unit.NetworkSampleMetadata()
+	sampledAt, epoch, scope, rateValid := unit.NetworkSampleMetadata()
 	data.SampledAt = sampledAt
 	data.CounterEpoch = epoch
+	// 面板独立配置周期，不能用本地月结是否开启来决定是否发送指纹。
+	data.CounterScope = scope
 	mark("network", !sampledAt.IsZero())
 	mark("net_rate", rateValid)
 	data.Quality["traffic_cycle"] = cycleQuality(err, flags.MonthRotate, sampledAt)

@@ -229,6 +229,7 @@ type Report struct {
 	ReceivedAt            time.Time     `json:"received_at,omitempty"`
 	SampleIntervalSeconds float64       `json:"sample_interval_seconds,omitempty"`
 	CounterEpoch          string        `json:"counter_epoch,omitempty"`
+	CounterScope          string        `json:"counter_scope,omitempty"`
 	// BootIDHash is a hash of the Linux boot id. It is empty when unavailable
 	// (non-Linux, unreadable procfs) and must never be treated as a restart.
 	BootIDHash string            `json:"boot_id_hash,omitempty"`
@@ -237,8 +238,8 @@ type Report struct {
 
 // BoundedPayload limits retained strings and GPU cardinality before queueing.
 func (r Report) BoundedPayload() bool {
-	size := len(r.UUID) + len(r.CPU.Name) + len(r.CPU.Arch) + len(r.Message) + len(r.Method) + len(r.CounterEpoch) + len(r.BootIDHash)
-	if len(r.CounterEpoch) > 128 || len(r.BootIDHash) > 128 || len(r.Quality) > 16 {
+	size := len(r.UUID) + len(r.CPU.Name) + len(r.CPU.Arch) + len(r.Message) + len(r.Method) + len(r.CounterEpoch) + len(r.CounterScope) + len(r.BootIDHash)
+	if len(r.CounterScope) > 16 || len(r.CounterEpoch) > 128 || len(r.BootIDHash) > 128 || len(r.Quality) > 16 {
 		return false
 	}
 	if len(r.Disk.Mounts) > 64 {

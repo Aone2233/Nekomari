@@ -14,12 +14,17 @@ import (
 // that replaced them, so a regression shows up here rather than as a traffic
 // bill.
 func TestReportPayloadCarriesNoRedundantFields(t *testing.T) {
+	// 面板可单独设定流量周期，关闭本地月结的节点仍要提供计数范围。
+	oldRotate := flags.MonthRotate
+	flags.MonthRotate = 0
+	t.Cleanup(func() { flags.MonthRotate = oldRotate })
 	raw := GenerateReport()
 
 	var wire struct {
 		Quality      map[string]string `json:"quality"`
 		BootIDHash   string            `json:"boot_id_hash"`
 		CounterEpoch string            `json:"counter_epoch"`
+		CounterScope string            `json:"counter_scope"`
 		SampledAt    string            `json:"sampled_at"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
@@ -41,6 +46,7 @@ func TestReportPayloadCarriesNoRedundantFields(t *testing.T) {
 	}{
 		{"boot_id_hash", wire.BootIDHash},
 		{"counter_epoch", wire.CounterEpoch},
+		{"counter_scope", wire.CounterScope},
 	} {
 		if tc.value == "" {
 			continue // the field is omitempty and legitimately absent
@@ -48,6 +54,10 @@ func TestReportPayloadCarriesNoRedundantFields(t *testing.T) {
 		if !hexFingerprint.MatchString(tc.value) {
 			t.Errorf("%s = %q, want 16 lowercase hex characters", tc.name, tc.value)
 		}
+	}
+
+	if wire.Quality["network"] == "" && wire.CounterEpoch != "" && wire.CounterScope == "" {
+		t.Fatal("panel-managed cycles need a stable scope without agent month rotation")
 	}
 
 	// Millisecond precision: at most three fractional digits.

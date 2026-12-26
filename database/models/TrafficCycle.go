@@ -29,5 +29,6 @@ type TrafficCycle struct {
 	LastOut    int64     `json:"last_out" gorm:"type:bigint;not null;default:-1"`
 	LastBootID string    `json:"last_boot_id" gorm:"type:varchar(16)"`
 	LastEpoch  string    `json:"last_epoch" gorm:"type:varchar(16)"`
+	LastScope  string    `json:"-" gorm:"type:varchar(16);not null;default:''"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
