@@ -16,6 +16,7 @@ var (
 	latestReport     = make(map[string]*v2.Report)
 	recentReports    = make(map[string][]v2.Report)
 	reportClamps     = make(map[string]string)
+	cycleShadowDrift = make(map[string]string)
 	// presenceOnly stores online state for non-WebSocket agents.
 	// value keeps connectionID and a soft expiration to avoid flicker
 	presenceOnly = make(map[string]struct {
@@ -131,6 +132,7 @@ func ResetClient(uuid string) {
 	delete(presenceOnly, uuid)
 	delete(lastDisconnect, uuid)
 	delete(reportClamps, uuid)
+	delete(cycleShadowDrift, uuid)
 	DeleteV2EventQueue(uuid)
 	mu.Unlock()
 	if conn != nil {
@@ -286,6 +288,7 @@ func DeleteLatestReport(uuid string) {
 	delete(latestReport, uuid)
 	delete(recentReports, uuid)
 	delete(reportClamps, uuid)
+	delete(cycleShadowDrift, uuid)
 }
 
 // NoteReportClamp emits one warning per resource set until a valid sample
@@ -299,5 +302,21 @@ func NoteReportClamp(uuid, fields string) bool {
 	}
 	warn := reportClamps[uuid] != fields
 	reportClamps[uuid] = fields
+	return warn
+}
+
+// NoteCycleShadowDrift emits one warning per drift episode instead of one
+// per report. A report that agrees again clears the state, so a node that
+// recovers and then drifts a second time warns again, and a new billing
+// period always warns. Mirrors NoteReportClamp: call only for accepted reports.
+func NoteCycleShadowDrift(uuid, period string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	if period == "" {
+		delete(cycleShadowDrift, uuid)
+		return false
+	}
+	warn := cycleShadowDrift[uuid] != period
+	cycleShadowDrift[uuid] = period
 	return warn
 }

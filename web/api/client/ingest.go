@@ -74,8 +74,12 @@ func ingestReportContext(ctx context.Context, uuid string, report v2.Report, mar
 	if shadowErr != nil {
 		logger.Warnf("client-api", "Failed to accumulate the cycle shadow for client %s: %v", uuid, shadowErr)
 	} else if shadow.Drifted(cycleShadowDriftPercent) {
-		logger.Warnf("client-api", "Cycle total disagrees for %s in period %s: panel in=%d agent in=%d (out %d vs %d)",
-			uuid, shadow.Period, shadow.In, shadow.AgentIn, shadow.Out, shadow.AgentOut)
+		if agent_runtime.NoteCycleShadowDrift(uuid, shadow.Period) {
+			logger.Warnf("client-api", "Cycle total disagrees for %s in period %s: panel in=%d agent in=%d (out %d vs %d)",
+				uuid, shadow.Period, shadow.In, shadow.AgentIn, shadow.Out, shadow.AgentOut)
+		}
+	} else {
+		agent_runtime.NoteCycleShadowDrift(uuid, "")
 	}
 	agent_runtime.RecordReport(savedReport)
 	if fields := strings.Join(clamped, ","); agent_runtime.NoteReportClamp(uuid, fields) {
