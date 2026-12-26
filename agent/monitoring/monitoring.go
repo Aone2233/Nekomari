@@ -131,7 +131,7 @@ type gpuDeviceReport struct {
 
 func GenerateReport() []byte {
 	message := ""
-	data := report{SampleIntervalSeconds: flags.Interval, Quality: make(map[string]string)}
+	data := report{SampleIntervalSeconds: flags.ReportInterval().Seconds(), Quality: make(map[string]string)}
 	// mark records a field the report could not measure.
 	//
 	// Writing "ok" for every field that worked was 230 B of a 1,179 B report and

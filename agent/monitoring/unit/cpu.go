@@ -106,7 +106,7 @@ func Cpu() CpuInfo {
 	percentages, err := cpu.Percent(0, false)
 	if err == nil && len(percentages) > 0 {
 		cpuinfo.CPUUsage = percentages[0]
-		cpuinfo.IntervalSeconds = flags.Interval
+		cpuinfo.IntervalSeconds = flags.ReportInterval().Seconds()
 		cpuinfo.Valid = !math.IsNaN(percentages[0]) && !math.IsInf(percentages[0], 0) && percentages[0] >= 0 && percentages[0] <= 100
 	}
 

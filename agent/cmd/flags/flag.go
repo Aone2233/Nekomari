@@ -1,5 +1,7 @@
 package flags_pkg
 
+import "time"
+
 type Config struct {
 	RouteTargets         string  `json:"route_targets" env:"AGENT_ROUTE_TARGETS"`
 	RouteStateFile       string  `json:"route_state_file" env:"AGENT_ROUTE_STATE_FILE"`
@@ -41,3 +43,11 @@ type Config struct {
 }
 
 var GlobalConfig = &Config{}
+
+// ReportInterval 让实际采样和上报给面板的间隔一致。面板接受 1 到 300 秒。
+func (c *Config) ReportInterval() time.Duration {
+	if !(c.Interval >= 1) {
+		return time.Second
+	}
+	return time.Duration(min(c.Interval, 300) * float64(time.Second))
+}

@@ -59,29 +59,22 @@ func TestReconnectBackoffJitters(t *testing.T) {
 	}
 }
 
-// TestFailureCounterResetsAfterSuccess is the "a single blip recovers in seconds"
-// half: the backoff must not stay at the cap once a connection succeeds.
-func TestFailureCounterResetsAfterSuccess(t *testing.T) {
-	var counter failureCounter
-
-	if got := counter.current(); got != 0 {
-		t.Fatalf("fresh counter reports %d failures, want 0", got)
-	}
-	for i := 1; i <= 6; i++ {
-		if got := counter.fail(); got != i {
-			t.Fatalf("fail() = %d, want %d", got, i)
+func TestReconnectBackoffHonorsConfiguredBase(t *testing.T) {
+	old := flags.ReconnectInterval
+	t.Cleanup(func() { flags.ReconnectInterval = old })
+	for _, tc := range []struct {
+		seconds  int
+		min, max time.Duration
+	}{
+		{1, time.Second, 1250 * time.Millisecond},
+		{8, 8 * time.Second, 10 * time.Second},
+		{0, 5 * time.Second, 6250 * time.Millisecond},
+		{-1, 5 * time.Second, 6250 * time.Millisecond},
+		{1000000, 2 * time.Minute, 2 * time.Minute},
+	} {
+		flags.ReconnectInterval = tc.seconds
+		if got := reconnectBackoff(1); got < tc.min || got > tc.max {
+			t.Errorf("base=%d: got %v, want %v to %v", tc.seconds, got, tc.min, tc.max)
 		}
-	}
-	if got := reconnectBackoff(counter.current() + 1); got < reconnectMaxDelay-reconnectMaxDelay/4 {
-		t.Fatalf("after six failures the next wait is %v, expected near the cap", got)
-	}
-
-	counter.reset()
-	if got := counter.current(); got != 0 {
-		t.Fatalf("after reset the counter reports %d failures, want 0", got)
-	}
-	if got := reconnectBackoff(counter.current() + 1); got > reconnectBaseDelay+reconnectBaseDelay/4 {
-		t.Fatalf("after a success the next wait is %v, expected to start over at ~%v",
-			got, reconnectBaseDelay)
 	}
 }

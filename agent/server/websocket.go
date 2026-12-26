@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,99 +38,66 @@ const (
 )
 
 func EstablishWebSocketConnection() {
-	var conn *ws.SafeConn
-	defer func() {
-		if conn != nil {
-			conn.Close()
+	interval := flags.ReportInterval()
+	for {
+		// 断线后按连接节奏恢复，长采样间隔不应推迟重连。
+		time.Sleep(time.Second)
+		endpoint := buildWebSocketEndpoint()
+		var conn *ws.SafeConn
+		for failures := 0; ; {
+			var err error
+			conn, err = connectWebSocket(endpoint)
+			if err == nil {
+				break
+			}
+			failures++
+			log.Println("Failed to connect to WebSocket:", err)
+			if failures > flags.MaxRetries {
+				// 最后一次失败的退避交给 POST 模式的重连定时器。
+				conn = runPostFallback(endpoint, interval, failures)
+				break
+			}
+			time.Sleep(reconnectBackoff(failures))
 		}
-	}()
-	var err error
-	interval := math.Max(1, flags.Interval)
+		log.Println("WebSocket connected using v2 protocol")
+		runWebSocketSession(conn, interval)
+	}
+}
 
-	// Connection recovery must not wait for the (possibly much longer) report
-	// interval. Poll the connection frequently and gate reports separately.
-	dataTicker := time.NewTicker(time.Second)
-	defer dataTicker.Stop()
-	reportInterval := time.Duration(interval * float64(time.Second))
-	nextReportAt := time.Now()
+// 以本轮开始采样的时刻为准。慢采样错过下一个周期时，跳过积压的上报。
+func nextReportDelay(interval, elapsed time.Duration) time.Duration {
+	if elapsed >= interval {
+		return interval
+	}
+	return interval - elapsed
+}
 
-	heartbeatTicker := time.NewTicker(30 * time.Second)
-	defer heartbeatTicker.Stop()
-
-	var readDone <-chan struct{}
-
+func runWebSocketSession(conn *ws.SafeConn, interval time.Duration) {
+	done := make(chan struct{})
+	go handleWebSocketMessages(conn, done)
+	defer abortPinnedWSSocket(conn)
+	reportTimer := time.NewTimer(0)
+	defer reportTimer.Stop()
+	heartbeat := time.NewTicker(30 * time.Second)
+	defer heartbeat.Stop()
 	for {
 		select {
-		case <-dataTicker.C:
-			if conn == nil {
-				log.Println("Attempting to connect to WebSocket...")
-				retry := 0
-				for retry <= flags.MaxRetries {
-					if retry > 0 {
-						log.Println("Retrying websocket connection, attempt:", retry)
-					}
-					websocketEndpoint := buildWebSocketEndpoint()
-					conn, err = connectWebSocket(websocketEndpoint)
-					if err == nil {
-						log.Println("WebSocket connected using v2 protocol")
-						wsConnectFailures.reset()
-						done := make(chan struct{})
-						readDone = done
-						go handleWebSocketMessages(conn, done)
-						break
-					} else {
-						log.Println("Failed to connect to WebSocket:", err)
-					}
-					retry++
-					// 退避而不是固定间隔：连不上时每次尝试都注定失败，而固定间隔
-					// 会让每个节点在整段故障期间持续敲、持续写日志。
-					time.Sleep(reconnectBackoff(wsConnectFailures.fail()))
-				}
-
-				if retry > flags.MaxRetries {
-					log.Println("Max retries reached.")
-					conn, err = runPostFallback(buildWebSocketEndpoint(), interval)
-					if err != nil {
-						log.Println("POST fallback stopped:", err)
-						return
-					}
-					log.Println("WebSocket recovered from POST fallback")
-					done := make(chan struct{})
-					readDone = done
-					go handleWebSocketMessages(conn, done)
-				}
-			}
-			if conn == nil || time.Now().Before(nextReportAt) {
-				continue
-			}
-			nextReportAt = time.Now().Add(reportInterval)
-
+		case <-reportTimer.C:
+			started := time.Now()
 			data := v2.BuildReportPayload(monitoring.GenerateReport())
-			err = conn.WriteMessage(websocket.TextMessage, data)
-			if err != nil {
+			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
 				log.Println("Failed to send WebSocket message:", err)
-				abortPinnedWSSocket(conn)
-				conn = nil // Mark connection as dead
-				readDone = nil
-				continue
+				return
 			}
-		case <-heartbeatTicker.C:
-			if conn != nil {
-				err := conn.WriteMessage(websocket.PingMessage, nil)
-				if err != nil {
-					log.Println("Failed to send heartbeat:", err)
-					abortPinnedWSSocket(conn)
-					conn = nil // Mark connection as dead
-					readDone = nil
-				}
+			reportTimer.Reset(nextReportDelay(interval, time.Since(started)))
+		case <-heartbeat.C:
+			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				log.Println("Failed to send heartbeat:", err)
+				return
 			}
-		case <-readDone:
+		case <-done:
 			log.Println("WebSocket disconnected")
-			if conn != nil {
-				conn.Close()
-				conn = nil
-			}
-			readDone = nil
+			return
 		}
 	}
 }
@@ -147,16 +113,16 @@ func buildWebSocketEndpoint() string {
 	return websocketEndpoint
 }
 
-func runPostFallback(websocketEndpoint string, interval float64) (*ws.SafeConn, error) {
+func runPostFallback(websocketEndpoint string, interval time.Duration, failures int) *ws.SafeConn {
 	log.Println("Entering v2 POST fallback mode")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runV2PullLoop(ctx)
+	go runV2PullLoop(ctx, reconnectBackoff)
 
-	reportTicker := time.NewTicker(time.Duration(interval * float64(time.Second)))
-	defer reportTicker.Stop()
+	reportTimer := time.NewTimer(interval)
+	defer reportTimer.Stop()
 	// 重连用计时器而不是固定 ticker：间隔随连续失败次数增长。
-	reconnectTimer := time.NewTimer(reconnectBackoff(wsConnectFailures.current() + 1))
+	reconnectTimer := time.NewTimer(reconnectBackoff(failures))
 	defer reconnectTimer.Stop()
 
 	// 报告失败也限流：面板不可达时它每 interval 秒失败一次，不做限流会变成
@@ -165,10 +131,12 @@ func runPostFallback(websocketEndpoint string, interval float64) (*ws.SafeConn, 
 
 	for {
 		select {
-		case <-reportTicker.C:
+		case <-reportTimer.C:
+			started := time.Now()
 			reportID := fmt.Sprintf("report-%d", time.Now().UnixNano())
 			ackIDs := snapshotV2AckEventIDs()
 			resp, err := postV2Request(v2.BuildReportRequest(reportID, monitoring.GenerateReport(), ackIDs))
+			reportTimer.Reset(nextReportDelay(interval, time.Since(started)))
 			if err != nil {
 				if !postFailed {
 					postFailed = true
@@ -185,19 +153,19 @@ func runPostFallback(websocketEndpoint string, interval float64) (*ws.SafeConn, 
 		case <-reconnectTimer.C:
 			conn, err := connectWebSocket(websocketEndpoint)
 			if err == nil {
-				wsConnectFailures.reset()
-				return conn, nil
+				return conn
 			}
 			log.Println("POST fallback WebSocket recovery failed:", err)
-			reconnectTimer.Reset(reconnectBackoff(wsConnectFailures.fail()))
+			failures++
+			reconnectTimer.Reset(reconnectBackoff(failures))
 		}
 	}
 }
 
-func runV2PullLoop(ctx context.Context) {
+func runV2PullLoop(ctx context.Context, backoff func(int) time.Duration) {
 	// 拉取失败也限流：面板不可达时这个循环每几秒失败一次，不做限流就是每几秒
 	// 一行日志。与报告路径同理。
-	pullFailed := false
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -215,19 +183,19 @@ func runV2PullLoop(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if !pullFailed {
-				pullFailed = true
+			failures++
+			if failures == 1 {
 				log.Println("Failed to POST v2 pull (repeats suppressed until it recovers):", err)
 			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(reconnectBackoff(v2PullFailures.fail())):
+			case <-time.After(backoff(failures)):
 			}
 			continue
 		}
-		if pullFailed {
-			pullFailed = false
+		if failures != 0 {
+			failures = 0
 			log.Println("v2 pull is working again")
 		}
 		clearV2AckEventIDs(ackIDs)
