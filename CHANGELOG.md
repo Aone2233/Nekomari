@@ -6,6 +6,54 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
+
+Panel-only. No schema change, no wire change, the Agent is untouched, and `latest`/`1.8` do not move.
+
+- **A node whose counters were rebased once warned on every report for the rest of its billing
+  period.** The cycle shadow is the panel's own tally of the traffic a node reported for the period,
+  so a node that was rebased — a virtual NIC appearing, an upgrade changing what the agent samples —
+  disagrees with it until the period rolls over, and `ingestReportContext` logged "Cycle total
+  disagrees" on every five-second report. On OC424 that one call was 1,538 of 3,000 sampled
+  `client-api` lines, 51.3%, and it buried everything else in that log. `NoteCycleShadowDrift`
+  mirrors `NoteReportClamp` one statement below it: `agent` keeps one period per node beside
+  `reportClamps` under the same mutex, so the first drift of a period warns, repeated reports for the
+  same node and period stay quiet, a report that agrees again clears the state and lets a later drift
+  warn afresh, and a new period warns even while the previous one still drifts. `DeleteLatestReport`
+  and `ResetClient` drop the entry with the rest of the node's report state, so a removed or
+  re-credentialed node does not leak one. A failed accumulation is a distinct failure, and it keeps a
+  line per occurrence.
+- **Six admin writes that decide where code is fetched from left no audit line.** Create, update and
+  delete for theme market sources and for plugin market sources were the writes in that pair of
+  handler sets that never reached `auditAdminAction`. Each now records its ID and URL at warn level,
+  and an update that repoints a source records the URL it moved from as well, because repointing is
+  the change that decides which code the panel will install.
+- **A 500 carrying a success body read as saved.** Twenty-four hand-written status checks across
+  fifteen files decided a response for themselves, and fifteen of them never tested whether the
+  response had failed, so on the settings, notification, session, exec and database pages a rejected
+  write could look like a successful one. They all go through `lib/apiResponse.ts` now:
+  `requireApiSuccess` where the body is still an unread stream, `assertApiSuccess` where it was
+  already parsed, and the new `isApiSuccess` for the caller that has to keep polling a non-envelope
+  answer rather than throw, which is the one shape the module was missing. The two timestamps that
+  still bypassed the shared helper, in `pages/admin/probe-quality.tsx` and
+  `pages/admin/PingUnknownDiagnostic.tsx`, go through `formatTime`, which takes the language and
+  appends the zone. The eleven remaining locale-formatting uses are not this item: five format
+  numbers, four are the helper's own internals, two sit in a commented-out block, and the footer's
+  build stamp is a deliberately fixed zone.
+- **`TestMmdb` downloaded 8.5 MB from `raw.githubusercontent.com` on every run.** `utils/geoip/data`
+  is gitignored and therefore empty on CI, so the suite's verdict belonged to a third party, and
+  v1.8.32's CI run `51941119013` is what that costs: the host answered `503` and the test went red in
+  a change that never touched GeoIP. The update test had the mirror-image problem — it read the
+  leftover of an earlier `TestMmdb` run and skipped when the file was missing, which on CI is always,
+  so the only test covering the write path had never executed there.
+  `utils/geoip/testdata/GeoLite2-Country.mmdb` is 2,232 bytes assembled from the format spec, holding
+  four networks: `8.8.8.8` and `2001:4860:4860::8888` answer `US`/`United States`,
+  `114.114.114.114` answers `CN`, and `198.51.100.1` answers `ZZ` with `iso_code` only, so the
+  `names-en` fallback is exercised too. It is served over `httptest` into a `t.TempDir()`, so
+  download, size and format validation, atomic replace, reload and lookup all still run and nothing
+  is written into `utils/geoip/data`. The update test now fails rather than skips when the fixture is
+  missing, because a repository without it is broken rather than a machine without network.
+
 ## [1.8.32] — 2026-12-26 (the order a report arrives in, and the interval it was told to use)
 - **A late report could decide a node's state after a newer one had already decided it.** Ingest
   decided the boot event, the cycle shadow and the metric batch separately, so two reports for one
