@@ -4,9 +4,9 @@ package geoip
 // MaxMindGeoIPService，而不触发 NewMaxMindGeoIPService 的联网下载。
 //
 // 背景（F11/P7-3）：UpdateDatabase 原来在函数顶部取写锁、只在成功路径上解锁，五条早退
-// 全部持锁返回。任何一次下载失败都会让 GetGeoInfo（RLock）永久阻塞。前两个用例都
-// 指向 httptest 服务器，不访问真实网络，也不写仓库里的任何文件；第三个用例还需要一份
-// 真实的 mmdb 作为"下载源"，本地没有就跳过（详见该用例）。
+// 全部持锁返回。任何一次下载失败都会让 GetGeoInfo（RLock）永久阻塞。三个用例都指向
+// httptest 服务器，不访问真实网络，也不写仓库里的任何文件；下载源统一是仓库内的
+// testdata/GeoLite2-Country.mmdb（2232 字节的 MaxMind DB v2.0 fixture）。
 
 import (
 	"bytes"
@@ -107,12 +107,13 @@ func TestUpdateDatabaseRejectsNonMmdbBody(t *testing.T) {
 // 函数里 defer Unlock 再调用它，UpdateDatabase 会永久卡住 —— 用 20 秒看门狗把它报成
 // 明确失败，而不是让整个测试进程挂到超时。
 //
-// 需要一份真实的 mmdb 作为下载源。本地 ./data/GeoLite2-Country.mmdb 是运行过 TestMmdb
-// 后留下的（已 gitignore），CI 上没有；没有就跳过，而不是去联网下载。
+// 下载源是仓库内的 testdata/GeoLite2-Country.mmdb：不联网，也不再依赖跑过 TestMmdb 之后
+// 留在 ./data 下的那一份（已 gitignore，CI 上从来没有过）。fixture 缺失直接失败，不跳过 ——
+// 这个用例是写路径的唯一覆盖，而它从写下那天起就没在 CI 上执行过。
 func TestUpdateDatabaseReplacesTheLiveFileAndReloads(t *testing.T) {
-	payload, err := os.ReadFile(filepath.Join(".", "data", "GeoLite2-Country.mmdb"))
+	payload, err := os.ReadFile(filepath.Join("testdata", "GeoLite2-Country.mmdb"))
 	if err != nil {
-		t.Skipf("缺少本地 mmdb 下载源（%v）；该用例只在已存在 ./data/GeoLite2-Country.mmdb 时运行", err)
+		t.Fatalf("缺少内置 mmdb 下载源（%v）：fixture 随仓库提交，缺了就是仓库坏了", err)
 	}
 
 	service, path, original := newMmdbTestService(t, func(w http.ResponseWriter, r *http.Request) {

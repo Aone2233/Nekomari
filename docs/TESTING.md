@@ -331,16 +331,36 @@ hermetic `TestIpInfo*` tests (`TestIpInfoLookup*`,
 upstream with `httptest` and **must keep running**. Only the upstream
 `TestIpInfo`, which carries no suffix, is the live one.
 
-`TestMmdb` is deliberately **not** skipped. It does reach the network — it
-downloads `GeoLite2-Country.mmdb` (8.5 MB) from a public GitHub URL when
-`utils/geoip/data` is empty, which is always true on CI because the file is
-gitignored — but it *passes*, and it is the only test covering the real MaxMind
-read path. The cost is 8.5 MB per CI run; caching it or checking in a tiny fixture
-would be the fix if that ever matters, and skipping it would not.
+`TestMmdb` is deliberately **not** skipped, and since v1.8.32 it no longer touches
+the network. It used to download `GeoLite2-Country.mmdb` (8.5 MB) from
+`raw.githubusercontent.com` whenever `utils/geoip/data` was empty — which is always
+true on CI, because that file is gitignored. The cost was 8.5 MB per run — and, worse, a
+third party held an unrelated job's verdict: CI run `51941119013` failed
+`build & test (ubuntu-latest)` because that host answered **HTTP 503**, in a test
+that had nothing to do with the change under review.
+
+The fixture the paragraph above predicted is now checked in:
+`utils/geoip/testdata/GeoLite2-Country.mmdb`, 2232 bytes, a hand-built MaxMind DB
+v2.0 file holding four networks — `8.8.8.8/32` and `2001:4860:4860::8888/128` →
+US, `114.114.114.114/32` → CN, and `198.51.100.1/32` → ZZ *without* `names.en`,
+which is what exercises the ISO-code fallback in `GetGeoInfo`. It cannot be much
+smaller: the format spends one binary-search-tree node per address bit, and the
+reader walks a hard-coded 96 levels down to reach the IPv4 subtree, so a single
+`/32` record already costs a few hundred nodes.
+
+`TestMmdb` serves that file over `httptest`, points `geoip.GeoIpUrl` at the server
+and `geoip.GeoIpFilePath` at a `t.TempDir()` path (both restored in `t.Cleanup`), so
+the download → size and format validation → atomic replace → reload → lookup chain
+still runs end to end, and nothing is written into `utils/geoip/data`.
+`TestUpdateDatabaseReplacesTheLiveFileAndReloads` reads the same fixture and now
+**fails** if it is missing instead of skipping: it is the only coverage of the write
+path, and it had been skipping in CI since the day it was written.
 
 ```bash
 # the three live ones, deliberately, on a machine that can reach the providers
-go test ./utils/geoip/ -count=1 -run '^TestIpInfo$|^TestIpApi$|^TestGeojs$|^TestMmdb$' -v
+go test ./utils/geoip/ -count=1 -run '^TestIpInfo$|^TestIpApi$|^TestGeojs$' -v
+# TestMmdb needs no provider and runs in the ordinary suite
+go test ./utils/geoip/ -count=1 -run '^TestMmdb$|^TestUpdateDatabase' -v
 ```
 
 ## Checking a deployed page in a real browser
