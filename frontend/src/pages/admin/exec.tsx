@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import NodeSelector from "@/components/NodeSelector";
 import { SettingCardCollapse } from "@/components/admin/SettingCard";
 import ExecHistory from "./ExecHistory";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 interface TaskResult {
     task_id: string;
@@ -239,7 +240,7 @@ const ExecContent = () => {
             // 支持旧格式和新格式
             if (data.success && data.results) {
                 taskResults = data.results;
-            } else if (data.status === "success" && data.data) {
+            } else if (isApiSuccess(response, data) && data.data) {
                 taskResults = data.data;
             }
 
@@ -339,7 +340,7 @@ const ExecContent = () => {
                 setTwoFaCode("");
                 toast.success(t("exec.taskStarted"));
                 startPolling(data.task_id);
-            } else if (data.status === "success" && data.data?.task_id) {
+            } else if (isApiSuccess(response, data) && data.data?.task_id) {
                 setTaskId(data.data.task_id);
                 setTwoFaCode("");
                 toast.success(t("exec.taskStarted"));

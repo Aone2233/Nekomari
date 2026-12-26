@@ -13,6 +13,7 @@ import { formatTime } from "@/components/status/slaFormat";
 import { Dialog, Flex, Button } from "@radix-ui/themes";
 import { UserAgentHelper } from "@/utils/UserAgentHelper";
 import Loading from "@/components/loading";
+import { isApiSuccess } from "@/lib/apiResponse";
 type Resp = {
   current: string;
   data: Array<{
@@ -61,9 +62,9 @@ export default function Sessions() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session: sessionId }),
     })
-      .then((response) => response.json())
-      .then((data) => {
-        if (data.status === "success") {
+      .then(async (response) => ({ response, data: await response.json() }))
+      .then(({ response, data }) => {
+        if (isApiSuccess(response, data)) {
           toast.success(t("sessions.deleted_successfully"));
           if (isCurrent) {
             window.location.href = "/"; // 登出

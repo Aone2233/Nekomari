@@ -1,5 +1,6 @@
 import React from "react";
 import { toast } from "sonner";
+import { isApiSuccess } from "./apiResponse";
 
 /**
  * API utility functions for settings management
@@ -91,7 +92,7 @@ function waitForMigrationGuide(guidePath: string): () => void {
         cache: "no-store",
       });
       const payload: unknown = await response.json();
-      if (response.ok && isRecord(payload) && payload.status === "success") {
+      if (isApiSuccess(response, payload)) {
         stop();
         window.location.replace(guidePath);
         return;

@@ -2,11 +2,12 @@ import React from "react";
 import { Button, Dialog, Flex, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
 import { requireApiSuccess } from "@/lib/apiResponse";
+import { formatTime } from "@/components/status/slaFormat";
 
 type Result = { items: { client: string; reason: string; time: string; count: number; role?: string; protocol?: string }[]; limited: boolean };
 
 export function PingUnknownDiagnostic({ taskID }: { taskID: number }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = React.useState(false);
   const [data, setData] = React.useState<Result | null>(null);
   const [error, setError] = React.useState("");
@@ -32,7 +33,7 @@ export function PingUnknownDiagnostic({ taskID }: { taskID: number }) {
         {loading && <Text>{t("common.loading", "Loading...")}</Text>}
         {error && <Text color="red" role="alert">{error}</Text>}
         {!loading && data && data.items.length === 0 && <Text>{t("ping.unknownDiagnosticsEmpty", "No reported probe errors in this period.")}</Text>}
-        {data?.items.map((item, i) => <Text key={`${item.client}-${item.reason}-${item.time}-${i}`} size="2">{new Date(item.time).toLocaleString()} · {item.client} · {item.protocol || "—"} · {item.role || "primary"} · {item.reason} ({item.count})</Text>)}
+        {data?.items.map((item, i) => <Text key={`${item.client}-${item.reason}-${item.time}-${i}`} size="2">{formatTime(item.time, i18n.language.replace("_", "-"))} · {item.client} · {item.protocol || "—"} · {item.role || "primary"} · {item.reason} ({item.count})</Text>)}
         {data?.limited && <Text size="1">{t("ping.unknownDiagnosticsLimited", "Only the first 100 results are shown.")}</Text>}
         <Flex gap="2" justify="end"><Button variant="soft" onClick={() => void load()} disabled={loading}>{t("common.refresh", "Refresh")}</Button><Dialog.Close><Button>{t("common.close")}</Button></Dialog.Close></Flex>
       </Flex>

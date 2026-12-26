@@ -2,6 +2,7 @@ import React from "react";
 import { Badge, Button, Card, Flex, Table, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
 import { useRPC2Call } from "@/contexts/RPC2Context";
+import { formatTime } from "@/components/status/slaFormat";
 
 type QualityNode = {
   uuid: string;
@@ -35,7 +36,7 @@ function unknownKeys(node: QualityNode): string {
 }
 
 export default function ProbeQualityPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { call } = useRPC2Call();
   const [data, setData] = React.useState<Response | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -94,7 +95,7 @@ export default function ProbeQualityPage() {
         </Card>
       ) : null}
       {loading && !data && <Text>{t("common.loading", "Loading...")}</Text>}
-      {data && <Text size="1" color="gray">{t("probeQuality.updated", "Updated")}: {new Date(data.now).toLocaleString()}</Text>}
+      {data && <Text size="1" color="gray">{t("probeQuality.updated", "Updated")}: {formatTime(data.now, i18n.language.replace("_", "-"))}</Text>}
       {data && data.nodes.length === 0 && <Text>{t("probeQuality.empty", "No nodes")}</Text>}
       {data && <Card>
         <Table.Root>

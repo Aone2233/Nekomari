@@ -29,15 +29,31 @@ export async function requireApiSuccess<T = unknown>(
   return assertApiSuccess<T>(response, payload, invalidMessage);
 }
 
+/** One definition of the success envelope: object, status "success", message textual. */
+function isSuccessEnvelope(payload: unknown): payload is ApiSuccess {
+  return payload !== null && typeof payload === "object" && !Array.isArray(payload) &&
+    "status" in payload && payload.status === "success" &&
+    (!("message" in payload) || typeof payload.message === "string");
+}
+
+/**
+ * Polling probes (waiting for a server state, not saving) need the same envelope
+ * definition without the throw: "not ready yet" is a retry, not an error.
+ */
+export function isApiSuccess<T = unknown>(
+  response: Pick<Response, "ok" | "status">,
+  payload: unknown,
+): payload is ApiSuccess<T> {
+  return response.ok && isSuccessEnvelope(payload);
+}
+
 /** Also supports XHR and callers that preserve a domain-specific error type. */
 export function assertApiSuccess<T = unknown>(
   response: Pick<Response, "ok" | "status">,
   payload: unknown,
   invalidMessage = "Invalid API response",
 ): ApiSuccess<T> {
-  if (response.ok && payload !== null && typeof payload === "object" &&
-      !Array.isArray(payload) && "status" in payload && payload.status === "success" &&
-      (!("message" in payload) || typeof payload.message === "string")) {
+  if (response.ok && isSuccessEnvelope(payload)) {
     return payload as ApiSuccess<T>;
   }
   const message = payload !== null && typeof payload === "object" &&

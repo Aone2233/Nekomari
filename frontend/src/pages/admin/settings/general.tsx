@@ -16,6 +16,7 @@ import {
 import React from "react";
 import { toast } from "sonner";
 import Loading from "@/components/loading";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 export default function GeneralSettings() {
   const { t } = useTranslation();
@@ -69,7 +70,7 @@ export default function GeneralSettings() {
             method: "POST",
           });
           const data = await result.json();
-          if (data.status === "success") {
+          if (isApiSuccess(result, data)) {
             toast.success(t("settings.geoip.update_success"));
           } else {
             toast.error(

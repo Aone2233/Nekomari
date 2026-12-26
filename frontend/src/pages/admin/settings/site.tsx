@@ -18,6 +18,7 @@ import { useRef, useState } from "react";
 import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
 import { useAccount } from "@/contexts/AccountContext";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 export default function SiteSettings() {
   const { t } = useTranslation();
@@ -352,11 +353,9 @@ export default function SiteSettings() {
                         fetch("/api/admin/update/favicon", {
                           method: "POST",
                         })
-                          .then((response) => {
-                            return response.json();
-                          })
-                          .then((data) => {
-                            if (data.status === "success") {
+                          .then(async (response) => ({ response, data: await response.json() }))
+                          .then(({ response, data }) => {
+                            if (isApiSuccess(response, data)) {
                               setFaviconVersion((v) => v + 1);
                               toast.success(t("settings.custom.favicon_default_success"));
                             } else {
@@ -396,7 +395,7 @@ export default function SiteSettings() {
                         },
                       );
                       const data = await response.json();
-                      if (data.status === "success") {
+                      if (isApiSuccess(response, data)) {
                         setFaviconVersion((v) => v + 1);
                         toast.success(
                           t(

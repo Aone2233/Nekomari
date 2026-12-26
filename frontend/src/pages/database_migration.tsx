@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { assertApiSuccess, type ApiSuccess } from "@/lib/apiResponse";
 import GuideHeader from "@/components/GuideHeader";
 import { normalizeLanguage } from "@/utils/language";
 import { SettingCard, SettingCardLabel } from "@/components/admin/SettingCard";
@@ -101,12 +102,6 @@ type MigrationRefreshResult =
   | { kind: "loaded"; auth: AuthStatus; status: MigrationStatus }
   | { kind: "unauthorized"; auth: AuthStatus | null; message: string }
   | { kind: "failed"; message: string };
-type APIResponse<T> = {
-  status: "success" | "error";
-  message?: string;
-  data?: T;
-};
-
 class MigrationRequestError extends Error {
   readonly status: number;
 
@@ -131,18 +126,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       : init?.headers,
     cache: "no-store",
   });
-  const payload = (await response.json()) as APIResponse<T>;
-  if (
-    !response.ok ||
-    payload.status !== "success" ||
-    payload.data === undefined
-  ) {
+  const payload: unknown = await response.json().catch(() => null);
+  let envelope: ApiSuccess<T>;
+  try {
+    envelope = assertApiSuccess<T>(response, payload, `HTTP ${response.status}`);
+  } catch (error) {
     throw new MigrationRequestError(
       response.status,
-      payload.message || `HTTP ${response.status}`,
+      error instanceof Error ? error.message : `HTTP ${response.status}`,
     );
   }
-  return payload.data;
+  if (envelope.data === undefined) {
+    throw new MigrationRequestError(
+      response.status,
+      envelope.message || `HTTP ${response.status}`,
+    );
+  }
+  return envelope.data;
 }
 
 async function getMe(): Promise<Me> {

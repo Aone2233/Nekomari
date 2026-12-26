@@ -1,3 +1,4 @@
+import { assertApiSuccess } from "@/lib/apiResponse";
 import { formatBytes } from "@/utils/unitHelper";
 import { Button, Dialog, Flex, Text } from "@radix-ui/themes";
 import { DatabaseZap, RefreshCw } from "lucide-react";
@@ -50,38 +51,21 @@ type OverviewLoadResult = {
   error: string | null;
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 async function requestAdminData(
   input: RequestInfo | URL,
   fallbackMessage: string,
   init?: RequestInit,
 ): Promise<unknown> {
   const response = await fetch(input, init);
-  let payload: unknown;
+  const payload: unknown = await response.json().catch(() => null);
+  const envelope = assertApiSuccess<unknown>(response, payload, fallbackMessage);
 
-  try {
-    payload = await response.json();
-  } catch {
+  // 数据库卡片要求 data 字段存在：缺失时按加载失败报，不把 undefined 交给 zod。
+  if (!("data" in envelope)) {
     throw new Error(fallbackMessage);
   }
 
-  const message =
-    isRecord(payload) && typeof payload.message === "string"
-      ? payload.message
-      : fallbackMessage;
-  if (
-    !response.ok ||
-    !isRecord(payload) ||
-    payload.status !== "success" ||
-    !("data" in payload)
-  ) {
-    throw new Error(message);
-  }
-
-  return payload.data;
+  return envelope.data;
 }
 
 function driverLabel(driver: string): string {

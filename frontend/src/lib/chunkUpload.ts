@@ -1,3 +1,5 @@
+import { isApiSuccess } from "./apiResponse";
+
 export const CHUNK_SIZE = 5 * 1024 * 1024;
 // Archive storage serializes writes and finalization to bound temporary disk use.
 const WORKER_COUNT = 1;
@@ -398,7 +400,7 @@ export function createChunkUploadTask(
           true,
         );
         const initPayload = await readJson<InitResponse>(initResponse);
-        if (!initResponse.ok || initPayload.status !== "success") {
+        if (!isApiSuccess(initResponse, initPayload)) {
           throw new Error(apiMessage(initPayload, initResponse.status));
         }
         const id = initPayload.data?.upload_id;
@@ -489,7 +491,7 @@ export function createChunkUploadTask(
           throw new MergeOutcomeUnknownError(mergeUnknownMessage(error));
         }
         const mergePayload = await readJson<MergeResponse<T>>(mergeResponse);
-        if (!mergeResponse.ok || mergePayload.status !== "success") {
+        if (!isApiSuccess(mergeResponse, mergePayload)) {
           throw new Error(apiMessage(mergePayload, mergeResponse.status));
         }
         uploadID = "";

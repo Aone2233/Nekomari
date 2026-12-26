@@ -13,7 +13,7 @@ import { LoadAlertProvider } from "@/contexts/LoadAlertProvider";
 import { useNodeDetails } from "@/contexts/NodeDetailsContext";
 import { NodeDetailsProvider } from "@/contexts/NodeDetailsProvider";
 import { usePingTask } from "@/contexts/PingTaskContext";
-import { requireApiSuccess } from "@/lib/apiResponse";
+import { isApiSuccess, requireApiSuccess } from "@/lib/apiResponse";
 
 import {
   Button,
@@ -453,7 +453,7 @@ const RuleTestSend = ({ alert }: { alert: LoadAlert }) => {
         body: JSON.stringify({ id: alert.id }),
       });
       const data: any = await res.json().catch(() => null);
-      if (!res.ok || !data || data.status !== "success") {
+      if (!isApiSuccess(res, data)) {
         throw new Error(data?.message || t("loadAlert.test.error"));
       }
       toast.success(t("loadAlert.test.sent", { name: alert.name ?? "" }));
@@ -559,7 +559,7 @@ const RulePreview = ({ alert }: { alert: LoadAlert }) => {
       const envelope = body && typeof body === "object"
         ? body as { status?: unknown; message?: unknown; data?: unknown }
         : null;
-      if (!response.ok || envelope?.status !== "success") {
+      if (!isApiSuccess(response, envelope)) {
         throw new Error(typeof envelope?.message === "string" && envelope.message
           ? envelope.message : t("loadAlert.preview.error"));
       }

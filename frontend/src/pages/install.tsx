@@ -21,16 +21,12 @@ import {
   Upload,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { assertApiSuccess } from "@/lib/apiResponse";
 import GuideHeader from "@/components/GuideHeader";
 import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
 import { isSQLiteDSN } from "@/utils/metric";
 
-type APIResponse<T> = {
-  status: "success" | "error";
-  message?: string;
-  data?: T;
-};
 type InstallStatus = { state: string; required: boolean };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -41,10 +37,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       : init?.headers,
     cache: "no-store",
   });
-  const payload = (await response.json()) as APIResponse<T>;
-  if (!response.ok || payload.status !== "success")
-    throw new Error(payload.message || `HTTP ${response.status}`);
-  return payload.data as T;
+  const payload: unknown = await response.json().catch(() => null);
+  return assertApiSuccess<T>(response, payload, `HTTP ${response.status}`).data as T;
 }
 
 export default function Install() {

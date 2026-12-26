@@ -10,6 +10,7 @@ import Loading from "@/components/loading";
 import React from "react";
 import { renderProviderInputs } from "@/utils/renderProviders";
 import APIKeysCard from "@/components/admin/APIKeysCard";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 export default function SignOnSettings() {
   const { t } = useTranslation();
@@ -53,9 +54,9 @@ export default function SignOnSettings() {
   React.useEffect(() => {
     if (loading) return;
     fetch("/api/admin/settings/oidc")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.status === "success" && data.data) {
+      .then(async (res) => ({ res, data: await res.json().catch(() => null) }))
+      .then(({ res, data }) => {
+        if (isApiSuccess(res, data) && data.data) {
           setProviderDefs(data.data);
           const providers = Object.keys(data.data);
           setProviderList(providers);
@@ -65,7 +66,7 @@ export default function SignOnSettings() {
               : "";
           setCurrentProvider(initialProvider);
         } else {
-          setProviderError(data.message || t("settings.sso.provider_fetch_failed"));
+          setProviderError(data?.message || t("settings.sso.provider_fetch_failed"));
         }
       })
       .catch(() => setProviderError(t("settings.sso.provider_fetch_failed")))
@@ -90,16 +91,16 @@ export default function SignOnSettings() {
   React.useEffect(() => {
     if (!currentProvider) return;
     fetch(`/api/admin/settings/oidc?provider=${currentProvider}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.status === "success" && data.data) {
+      .then(async (res) => ({ res, data: await res.json().catch(() => null) }))
+      .then(({ res, data }) => {
+        if (isApiSuccess(res, data) && data.data) {
           try {
-            setProviderValues(JSON.parse(data.data.addition || "{}"));
+            setProviderValues(JSON.parse((data.data as { addition?: string }).addition || "{}"));
           } catch {
             setProviderValues({});
           }
         } else {
-          setProviderError(data.message || t("settings.sso.provider_settings_fetch_failed"));
+          setProviderError(data?.message || t("settings.sso.provider_settings_fetch_failed"));
         }
       })
       .catch(() => setProviderError(t("settings.sso.provider_settings_fetch_failed")))
@@ -120,9 +121,9 @@ export default function SignOnSettings() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (data.status !== "success") {
-        setProviderError(data.message || t("settings.sso.provider_save_failed"));
+      const data = await res.json().catch(() => null);
+      if (!isApiSuccess(res, data)) {
+        setProviderError(data?.message || t("settings.sso.provider_save_failed"));
       } else {
         setProviderValues(values);
       }

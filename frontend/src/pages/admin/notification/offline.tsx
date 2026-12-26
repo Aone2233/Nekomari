@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner";
 import Loading from "@/components/loading";
 import Tips from "@/components/ui/tips";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 const OfflinePage = () => {
   return (
@@ -56,7 +57,7 @@ const saveOfflineNotifications = async (payload: OfflineNotificationEdit[]) => {
   const result = body && typeof body === "object"
     ? body as { status?: unknown; message?: unknown }
     : null;
-  if (!response.ok || result?.status !== "success") {
+  if (!isApiSuccess(response, result)) {
     throw new Error(
       typeof result?.message === "string" && result.message.trim()
         ? result.message

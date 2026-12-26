@@ -17,6 +17,7 @@ import { Link } from "react-router-dom";
 import ConfigFormTabs, { type ConfigFormItem } from "@/components/admin/ConfigFormTabs";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { resolveI18nText } from "@/utils/i18nText";
+import { isApiSuccess } from "@/lib/apiResponse";
 
 // Several marketplace manifests mark credentials as ordinary strings.
 const notificationSecretKeys = new Set(["password", "token", "bot_token", "device_key", "api_url"]);
@@ -90,10 +91,10 @@ const NotificationSettings = () => {
     if (loading) return;
     let active = true;
     fetch("/api/admin/settings/message-sender")
-      .then((res) => res.json())
-      .then((data) => {
+      .then(async (res) => ({ res, data: await res.json().catch(() => null) }))
+      .then(({ res, data }) => {
         if (!active) return;
-        if (data.status === "success" && data.data) {
+        if (isApiSuccess(res, data) && data.data) {
           setMessageDefs(data.data);
           const senders = [...Object.keys(data.data), ...Object.keys(pluginChoices)];
           if (settings.notification_method && !senders.includes(settings.notification_method)) senders.push(settings.notification_method);
@@ -104,7 +105,7 @@ const NotificationSettings = () => {
               : "";
           setCurrentMessageSender(initialSender);
         } else {
-          setMessageError(data.message || t("settings.notification.provider_fetch_failed"));
+          setMessageError(data?.message || t("settings.notification.provider_fetch_failed"));
         }
       })
       .catch(() => { if (active) setMessageError(t("settings.notification.provider_fetch_failed")); })
@@ -126,17 +127,17 @@ const NotificationSettings = () => {
       return () => { active = false; };
     }
     fetch(`/api/admin/settings/message-sender?provider=${currentMessageSender}`)
-      .then((res) => res.json())
-      .then((data) => {
+      .then(async (res) => ({ res, data: await res.json().catch(() => null) }))
+      .then(({ res, data }) => {
         if (!active) return;
-        if (data.status === "success" && data.data) {
+        if (isApiSuccess(res, data) && data.data) {
           try {
-            setMessageValues(JSON.parse(data.data.addition || "{}"));
+            setMessageValues(JSON.parse((data.data as { addition?: string }).addition || "{}"));
           } catch {
             setMessageValues({});
           }
         } else {
-          setMessageError(data.message || t("settings.notification.provider_settings_fetch_failed"));
+          setMessageError(data?.message || t("settings.notification.provider_settings_fetch_failed"));
         }
       })
       .catch(() => { if (active) setMessageError(t("settings.notification.provider_settings_fetch_failed")); })
@@ -158,9 +159,9 @@ const NotificationSettings = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (data.status !== "success") {
-        throw new Error(data.message || t("common.error"));
+      const data = await res.json().catch(() => null);
+      if (!isApiSuccess(res, data)) {
+        throw new Error(data?.message || t("common.error"));
       } else {
         setMessageValues(values);
       }

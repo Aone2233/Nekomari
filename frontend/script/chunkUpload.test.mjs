@@ -8,10 +8,23 @@ import ts from 'typescript';
 // transpiled to CommonJS and run in a vm context whose globals we own, so the fake XHR
 // and fetch decide exactly what the "server" answers, when it answers, and how long the
 // client waits. Fake timers make the retry backoff observable instead of slow.
-const compiled = ts.transpileModule(
-  readFileSync(new URL('../src/lib/chunkUpload.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+const srcRoot = new URL('../src/', import.meta.url);
+const transpile = (id) => ts.transpileModule(
+  readFileSync(new URL(id + '.ts', srcRoot), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } },
 ).outputText;
+// The upload client shares the REST envelope helpers, so imported src modules resolve
+// the way the bundler resolves them instead of living in one bare CommonJS file.
+const resolveModule = (fromID, specifier) => {
+  const base = fromID.includes('/') ? fromID.slice(0, fromID.lastIndexOf('/') + 1) : '';
+  const parts = [];
+  for (const part of (base + specifier).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return parts.join('/');
+};
 
 const CHUNK_SIZE = 5 * 1024 * 1024;
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
@@ -170,9 +183,7 @@ function createWorld() {
     }
   }
 
-  const exports = {};
-  vm.runInNewContext(compiled, {
-    exports,
+  const environment = {
     setTimeout: (fn, ms) => {
       const timer = { id: (state.timerSeq += 1), fn, ms };
       state.timers.push(timer);
@@ -187,7 +198,26 @@ function createWorld() {
     XMLHttpRequest: FakeXHR,
     FormData: FakeFormData,
     fetch,
-  });
+  };
+  const modules = new Map();
+  const load = (id) => {
+    if (modules.has(id)) return modules.get(id);
+    const moduleExports = {};
+    modules.set(id, moduleExports);
+    vm.runInNewContext(transpile(id), {
+      ...environment,
+      exports: moduleExports,
+      require: (specifier) => {
+        // The envelope helpers only read i18n for explicit error keys; nothing here
+        // supplies one, so the translator never has to resolve a real string.
+        if (specifier === 'i18next') return { default: { exists: () => false } };
+        if (specifier.startsWith('.')) return load(resolveModule(id, specifier));
+        throw new Error('unexpected import: ' + specifier);
+      },
+    }, { filename: id + '.ts' });
+    return moduleExports;
+  };
+  const exports = load('lib/chunkUpload');
   return { exports, state, firedDelays };
 }
 
