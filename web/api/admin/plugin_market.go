@@ -291,6 +291,14 @@ func InstallPluginFromMarket(c *gin.Context) {
 		api.RespondError(c, http.StatusNotFound, "Plugin market source not found or disabled")
 		return
 	}
+	// Asked again by the installer against the package's own manifest; refusing here
+	// spares the download.
+	if plugin.ReplacesEnabled(req.Short) {
+		if err := authorizePluginReplace(c); err != nil {
+			respondPluginInstallError(c, err)
+			return
+		}
+	}
 	items, err := fetchPluginMarketCatalog(*source, true)
 	if err != nil {
 		api.RespondError(c, http.StatusBadRequest, "Failed to load plugin market source: "+err.Error())
@@ -337,9 +345,9 @@ func InstallPluginFromMarket(c *gin.Context) {
 		api.RespondError(c, http.StatusInternalServerError, "Failed to save temporary plugin file")
 		return
 	}
-	installed, err := plugin.InstallZip(tempPath)
+	installed, err := installPluginPackage(c, tempPath, "market source "+source.ID+" "+selected.Download)
 	if err != nil {
-		api.RespondError(c, http.StatusBadRequest, err.Error())
+		respondPluginInstallError(c, err)
 		return
 	}
 	if installed.Short != selected.Short || installed.Version != selected.Version {

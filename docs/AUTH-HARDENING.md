@@ -194,8 +194,24 @@ backup download open to the same session, the whole takeover was: download, edit
 stage, restart. The gate is now on the purpose (`upload.Handler.SensitivePurposes`,
 checked in `Init` so nothing is staged before the refusal), the panel asks for the
 code before opening the file picker, and `frontend/src/lib/chunkUpload.ts` carries
-`X-2FA-Code` on the requests that create and publish an upload. Theme and plugin
-uploads stay open: a package is inert until it is enabled, and enabling is gated.
+`X-2FA-Code` on the requests that create and publish an upload. Theme uploads stay
+open, and so do packages for a plugin that is new or disabled: those are inert until
+the plugin is enabled, and enabling is gated.
+
+**Replacing an enabled plugin was the exception that reasoning missed (closed
+2026-12-29).** The installer restarts an enabled plugin after a reinstall, and the
+approval hash covers the declared permissions, not the code. A package with the same
+`short` and permissions therefore ran at once under the old grant, from a session
+cookie alone. `plugin.InstallZipAuthorized` now asks before it unloads or removes
+anything, using the `short` in the package's own manifest, and both the upload merge
+and the market install answer it with `VerifySensitive2FA`. The refusal is a `403`
+with `data.second_factor` set to `required` or `invalid`; a refused upload keeps its
+chunks, so the page asks for the code and repeats only the merge. Plain
+`plugin.InstallZip` refuses outright, so a new caller fails closed. Every plugin
+install also writes an audit line with its version and origin. Pinned by
+`TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited`. As with every gate
+here, an account without 2FA is let through.
+
 Pinned by `TestSensitivePurposeRequiresASecondFactorAtInit`, whose control case is
 a theme purpose that must still return 200.
 

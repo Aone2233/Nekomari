@@ -216,6 +216,13 @@ func List() []Info {
 	return global.list()
 }
 
+// ReplacesEnabled reports whether installing a package named short would replace
+// an enabled plugin, so a handler can ask for authorization before it downloads.
+// InstallZipAuthorized makes the binding check against the package's manifest.
+func ReplacesEnabled(short string) bool {
+	return global.stateStore().anyEnabled(short)
+}
+
 // GetLogs returns the bounded log buffer of one plugin.
 func GetLogs(short string) string {
 	return global.getLogs(short)

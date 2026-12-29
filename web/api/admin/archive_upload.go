@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/internal/lifecycle"
-	"github.com/Aone2233/nekomari/internal/plugin"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/backup"
 	"github.com/Aone2233/nekomari/web/upload"
+	"github.com/gin-gonic/gin"
 )
 
 func NewArchiveUploadHandler() *upload.Handler {
@@ -23,13 +23,15 @@ func NewArchiveUploadHandler() *upload.Handler {
 	// settings — and restarts into it. That is more than `admin:dbExec` does, and
 	// `dbExec` needs a second factor; so did this not, and the pair was reachable
 	// with one session cookie: download the backup, edit it, stage it, restart into
-	// an account of your own. The plugin and theme purposes stay open because an
-	// installed package is inert until it is enabled, and enabling is now gated.
+	// an account of your own. The theme purpose stays open. So does starting a
+	// plugin upload, because the package is not known yet: a new or disabled plugin
+	// is inert until it is enabled, which is gated, and finalizePluginUpload asks for
+	// the code when the package would replace an enabled one.
 	handler.SensitivePurposes = map[upload.Purpose]bool{upload.PurposeBackup: true}
 	return handler
 }
 
-func finalizeBackupUpload(session upload.Session) (upload.Result, error) {
+func finalizeBackupUpload(_ *gin.Context, session upload.Session) (upload.Result, error) {
 	archive, err := os.Open(session.ArchivePath)
 	if err != nil {
 		return upload.Result{}, fmt.Errorf("open merged backup: %w", err)
@@ -56,18 +58,21 @@ func finalizeBackupUpload(session upload.Session) (upload.Result, error) {
 	}, nil
 }
 
-func finalizePluginUpload(session upload.Session) (upload.Result, error) {
-	info, err := plugin.InstallZip(session.ArchivePath)
+func finalizePluginUpload(c *gin.Context, session upload.Session) (upload.Result, error) {
+	info, err := installPluginPackage(c, session.ArchivePath, "upload")
 	if err != nil {
 		return upload.Result{}, err
 	}
 	return upload.Result{Message: "插件上传成功", Data: info}, nil
 }
 
-func finalizeThemeUpload(session upload.Session) (upload.Result, error) {
+func finalizeThemeUpload(c *gin.Context, session upload.Session) (upload.Result, error) {
 	info, err := extractAndValidateTheme(session.ArchivePath)
 	if err != nil {
 		return upload.Result{}, err
 	}
+	// A failed install puts the previous theme back, so only a success changed
+	// anything. The version is free text from the package: quoted and cut.
+	auditAdminAction(c, fmt.Sprintf("install theme:%s version %.64q from upload", info.Short, info.Version), "warn")
 	return upload.Result{Message: "主题上传成功", Data: info}, nil
 }

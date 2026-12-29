@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -113,6 +114,32 @@ func err2FAInvalid() error {
 
 type sensitive2FAError struct {
 	message string
+}
+
+// Sensitive2FARefusal says why a sensitive-operation check refused the caller:
+// "required" when no code was given, "invalid" when it was wrong or expired. ok
+// is false for any other error, such as a failed account lookup.
+func Sensitive2FARefusal(err error) (reason string, ok bool) {
+	var refusal *sensitive2FAError
+	if !errors.As(err, &refusal) {
+		return "", false
+	}
+	if *refusal == *err2FARequired().(*sensitive2FAError) {
+		return "required", true
+	}
+	return "invalid", true
+}
+
+// RespondSensitive2FARefusal answers a refusal the page can recover from by
+// asking for a code and repeating the request. The reason travels as data so the
+// page does not have to match the message text. It reports whether it responded.
+func RespondSensitive2FARefusal(c *gin.Context, err error) bool {
+	reason, ok := Sensitive2FARefusal(err)
+	if !ok {
+		return false
+	}
+	Respond(c, http.StatusForbidden, "error", err.Error(), gin.H{"second_factor": reason})
+	return true
 }
 
 func (e *sensitive2FAError) Error() string {

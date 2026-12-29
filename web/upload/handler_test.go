@@ -21,7 +21,7 @@ func TestIncompleteMergeCanResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	finalized := false
-	h := NewHandler(store, map[Purpose]Finalizer{PurposeTheme: func(s Session) (Result, error) {
+	h := NewHandler(store, map[Purpose]Finalizer{PurposeTheme: func(_ *gin.Context, s Session) (Result, error) {
 		finalized = true
 		info, err := os.Stat(s.ArchivePath)
 		if err != nil || info.Size() != ChunkSize+1 {
@@ -61,7 +61,7 @@ func TestInitReportsFullDiskAsInsufficientStorage(t *testing.T) {
 		MaxSize:   1 << 20,
 		FreeSpace: func(string) (int64, error) { return 1024, nil },
 	}
-	h := NewHandler(store, map[Purpose]Finalizer{PurposeTheme: func(Session) (Result, error) {
+	h := NewHandler(store, map[Purpose]Finalizer{PurposeTheme: func(*gin.Context, Session) (Result, error) {
 		return Result{Message: "ok"}, nil
 	}})
 	r := gin.New()

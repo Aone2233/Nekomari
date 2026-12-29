@@ -71,6 +71,7 @@ function createWorld() {
   const state = {
     initRequests: 0,
     mergeRequests: 0,
+    mergeHeaders: [],
     chunkRequests: [],
     cancelRequests: [],
     timers: [],
@@ -118,6 +119,7 @@ function createWorld() {
     }
     if (path.endsWith('/merge')) {
       state.mergeRequests += 1;
+      state.mergeHeaders.push({ ...init.headers });
       return respond(state.merge, init.signal);
     }
     if (path.endsWith('/cancel')) {
@@ -256,8 +258,8 @@ const withDeadline = (promise, ms = 2_000) =>
     );
   });
 
-function startUpload(world, purpose, size, onProgress = () => {}) {
-  const task = world.exports.createChunkUploadTask('/api/admin/upload');
+function startUpload(world, purpose, size, onProgress = () => {}, options = undefined) {
+  const task = world.exports.createChunkUploadTask('/api/admin/upload', options);
   const promise = task.upload(purpose, new FakeFile('archive.zip', size), onProgress);
   // Mark the rejection as handled immediately: several tests let the module fail while
   // they inspect request counts, and an unobserved rejection would abort the runner.
@@ -564,4 +566,58 @@ test('reports monotonic progress and finishes at 100', async () => {
       `progress went backwards: ${progresses}`,
     );
   }
+});
+
+// The server installs nothing and keeps the chunks when it wants a code, so the client
+// repeats the merge alone. Any other refusal still gets exactly one attempt.
+const secondFactorRefusal = (reason) => ({
+  status: 403,
+  body: { status: 'error', message: 'refused', data: { second_factor: reason } },
+});
+
+test('asks for a second factor and repeats only the merge', async () => {
+  const world = createWorld();
+  const answers = [secondFactorRefusal('required'), secondFactorRefusal('invalid')];
+  const success = world.state.merge;
+  world.state.merge = () => answers.shift() ?? success();
+  const asked = [];
+  const codes = ['111111', '222222'];
+  const { promise } = startUpload(world, 'plugin', 1024, undefined, {
+    onSecondFactor: async (reason) => {
+      asked.push(reason);
+      return codes.shift();
+    },
+  });
+  assert.deepEqual({ ...(await withDeadline(promise)) }, { installed: true });
+  assert.deepEqual(asked, ['required', 'invalid']);
+  assert.equal(world.state.initRequests, 1);
+  assert.equal(world.state.chunkRequests.length, 1);
+  assert.deepEqual(world.state.mergeHeaders.map((headers) => headers['X-2FA-Code']), [
+    undefined, '111111', '222222',
+  ]);
+  assert.equal(world.state.cancelRequests.length, 0);
+});
+
+test('declining the second factor cancels the staged upload', async () => {
+  const world = createWorld();
+  world.state.merge = () => secondFactorRefusal('required');
+  const { promise } = startUpload(world, 'plugin', 1024, undefined, {
+    onSecondFactor: async () => null,
+  });
+  await assert.rejects(withDeadline(promise), { name: 'AbortError' });
+  await settle();
+  assert.equal(world.state.mergeRequests, 1);
+  assert.deepEqual(world.state.cancelRequests, [{ upload_id: SESSION_ID }]);
+});
+
+test('an ordinary 403 on merge does not ask for a code', async () => {
+  const world = createWorld();
+  world.state.merge = () => ({ status: 403, body: { status: 'error', message: 'nope' } });
+  let asked = 0;
+  const { promise } = startUpload(world, 'plugin', 1024, undefined, {
+    onSecondFactor: async () => { asked += 1; return '111111'; },
+  });
+  await assert.rejects(withDeadline(promise), { message: 'nope' });
+  assert.equal(asked, 0);
+  assert.equal(world.state.mergeRequests, 1);
 });

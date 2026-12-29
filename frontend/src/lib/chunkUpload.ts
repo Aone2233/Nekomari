@@ -1,4 +1,5 @@
 import { isApiSuccess } from "./apiResponse";
+import { secondFactorRefusal, type SecondFactorPrompt } from "./secondFactor";
 
 export const CHUNK_SIZE = 5 * 1024 * 1024;
 // Archive storage serializes writes and finalization to bound temporary disk use.
@@ -170,7 +171,11 @@ async function readJson<T>(response: Response): Promise<T> {
 
 export function createChunkUploadTask(
   basePath: string,
-  options?: { headers?: Record<string, string> },
+  options?: {
+    headers?: Record<string, string>;
+    /** Called when the server refuses to finish without a one-time code. */
+    onSecondFactor?: SecondFactorPrompt;
+  },
 ): ChunkUploadTask {
   // Extra headers go on the requests that create and publish the upload. The
   // restoring-a-backup purpose is behind the sensitive-operation second factor, and
@@ -473,24 +478,35 @@ export function createChunkUploadTask(
 
         // Exactly one attempt: the server runs the installer/restorer during merge, so
         // replaying an attempt whose response was lost could install the archive twice.
+        // The one exception is an explicit second-factor refusal: the server answered,
+        // installed nothing and kept the chunks, so only the merge is repeated.
+        let mergeHeaders = extraHeaders;
         let mergeResponse: Response;
-        try {
-          mergeResponse = await request(
-            "upload merge",
-            MERGE_TIMEOUT_MS,
-            (signal) =>
-              fetch(`${basePath}/merge`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...extraHeaders },
-                body: JSON.stringify({ upload_id: id }),
-                signal,
-              }),
-            true,
-          );
-        } catch (error) {
-          throw new MergeOutcomeUnknownError(mergeUnknownMessage(error));
+        let mergePayload: MergeResponse<T>;
+        for (;;) {
+          try {
+            mergeResponse = await request(
+              "upload merge",
+              MERGE_TIMEOUT_MS,
+              (signal) =>
+                fetch(`${basePath}/merge`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", ...mergeHeaders },
+                  body: JSON.stringify({ upload_id: id }),
+                  signal,
+                }),
+              true,
+            );
+          } catch (error) {
+            throw new MergeOutcomeUnknownError(mergeUnknownMessage(error));
+          }
+          mergePayload = await readJson<MergeResponse<T>>(mergeResponse);
+          const refusal = secondFactorRefusal(mergeResponse.status, mergePayload);
+          if (!refusal || !options?.onSecondFactor) break;
+          const code = await options.onSecondFactor(refusal);
+          if (cancelled || !code) throw abortError();
+          mergeHeaders = { ...extraHeaders, "X-2FA-Code": code };
         }
-        const mergePayload = await readJson<MergeResponse<T>>(mergeResponse);
         if (!isApiSuccess(mergeResponse, mergePayload)) {
           throw new Error(apiMessage(mergePayload, mergeResponse.status));
         }

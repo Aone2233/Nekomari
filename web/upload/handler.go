@@ -17,7 +17,9 @@ type Result struct {
 	Data    any
 }
 
-type Finalizer func(Session) (Result, error)
+// Finalizer consumes a merged archive. It receives the request because an
+// installer may have to check a second factor and record who installed what.
+type Finalizer func(*gin.Context, Session) (Result, error)
 
 type Handler struct {
 	Store      *Store
@@ -100,7 +102,7 @@ func (h *Handler) Merge(c *gin.Context) {
 		if !ok {
 			return Result{}, fmt.Errorf("unsupported upload purpose")
 		}
-		return finalize(session)
+		return finalize(c, session)
 	})
 	if err != nil {
 		h.respondUploadError(c, err)
@@ -128,6 +130,9 @@ func (h *Handler) respondUploadError(c *gin.Context, err error) {
 	if errors.Is(err, ErrBusy) || errors.Is(err, ErrQuota) {
 		c.Header("Retry-After", "5")
 		api.RespondError(c, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	if api.RespondSensitive2FARefusal(c, err) {
 		return
 	}
 	if errors.Is(err, ErrNotFound) {

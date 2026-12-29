@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +34,21 @@ func (s *State) get(short string) PluginState {
 	defer s.mu.Unlock()
 	s.ensure()
 	return s.current[short]
+}
+
+// anyEnabled reports whether short names an enabled plugin, ignoring case: on a
+// case-insensitive filesystem "Demo" and "demo" are the same directory, so a
+// package spelled differently still replaces the enabled plugin's files.
+func (s *State) anyEnabled(short string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensure()
+	for name, st := range s.current {
+		if st.Enabled && strings.EqualFold(name, short) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *State) set(short string, st PluginState) {
