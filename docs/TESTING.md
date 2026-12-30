@@ -225,6 +225,24 @@ process are removed on exit. No production credentials or nodes are involved.
 Malformed/omitted/blank component inputs and minute-driven renewal boundaries
 are separately covered by the focused static and mounted tests.
 
+## Provider sign-in with 2FA in the embedded Panel
+
+The panel-smoke CI job also signs in through a provider with an account that has 2FA:
+
+```sh
+python -W error::ResourceWarning frontend/script/oauth-2fa.spec.py --panel-binary ./nekomari
+```
+
+The provider is a few lines of HTTP in the spec, on loopback, which vouch for one identity. The
+panel, its embedded pages, the cookies and the TOTP codes are real. The spec sends a wrong code
+and then the right one, tries to use a finished sign-in again, lets the time run out and uses up
+the attempts. It also covers password sign-in, binding and a sign-in without 2FA, and checks that
+the audit log has every outcome and the server log no token. `--screenshots DIR` keeps pictures
+of the page in five languages at two widths.
+
+It covers neither HTTPS, where `TestOAuthChallengeCookieIsSecureBehindHTTPS` pins the cookie's
+`Secure` attribute, nor a real provider.
+
 ## Cross-backend recovery (bounded integration)
 
 The `metric recovery (mysql + postgres)` CI job uses disposable MySQL 8.4 and

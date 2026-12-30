@@ -778,6 +778,7 @@
     "title": "Log"
   },
   "login": {
+    "back": "Back to login",
     "desc": "Log in to the Nekomari control panel.",
     "login_with": "Login with {{provider}}",
     "login_with_github": "Login with GitHub",
@@ -2050,6 +2051,10 @@
     "scope_diagnostics_read": "Read upload cleanup diagnostics (includes internal paths and errors)"
   },
   "server_errors": {
+    "login_throttled": "Too many login attempts. Try again later.",
+    "oauth_2fa_attempts": "Too many wrong codes. Sign in again.",
+    "oauth_2fa_expired": "This sign-in has expired. Sign in again.",
+    "oauth_2fa_invalid": "This code is not valid. Enter the current code from your authenticator app.",
     "ping_create_schedule_pending": "The task was saved, but scheduling could not be refreshed. Do not create it again; check the task list and contact the administrator.",
     "ping_edit_schedule_pending": "Changes were saved, but scheduling could not be refreshed. Check the task list and contact the administrator.",
     "ping_delete_cleanup_pending": "The tasks were deleted, but history cleanup or scheduling is pending. Do not delete them again; refresh the list and contact the administrator.",

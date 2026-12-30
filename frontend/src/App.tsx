@@ -28,6 +28,8 @@ export const App = () => {
   const isAdmin = restrictedPath === "/admin" || restrictedPath.startsWith("/admin/");
   const isRestrictedGuideRoute = [
     "/admin/database-migration",
+    // Not a guide, but it too runs without a session and on the guides' own servers.
+    "/admin/oauth-2fa",
     "/install",
     "/database-recovery",
   ].includes(restrictedPath);

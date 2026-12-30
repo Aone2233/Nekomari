@@ -8,6 +8,13 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **With 2FA, nobody could sign in through a provider.** Since 1.6.9 the panel has refused such a sign-in,
+  so that it cannot skip the second factor, but the browser had nowhere to enter the code. It now opens a
+  page that asks for it, and only a right code signs in. The page waits five minutes and takes five codes.
+  Wrong ones count towards the limit of the login form and are in the audit log. Signing in without 2FA and
+  binding an account work as before.
+- **A provider sign-in on the migration or recovery guide ended on the dashboard**, which the guides do not
+  have. It now returns to the guide.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with
   public address changes: what changed, from what to what, and when, with the time zone. Only
   administrators see the list, and a visitor's page does not ask for it.

@@ -778,6 +778,7 @@
     "title": "Log"
   },
   "login": {
+    "back": "Kembali ke halaman masuk",
     "desc": "Masuk ke panel kontrol Nekomari.",
     "login_with": "Masuk dengan {{provider}}",
     "login_with_github": "Masuk dengan GitHub",
@@ -2050,6 +2051,10 @@
     "scope_diagnostics_read": "Baca diagnostik pembersihan unggahan (termasuk jalur internal dan galat)"
   },
   "server_errors": {
+    "login_throttled": "Terlalu banyak percobaan masuk. Coba lagi nanti.",
+    "oauth_2fa_attempts": "Terlalu banyak kode yang salah. Silakan masuk lagi.",
+    "oauth_2fa_expired": "Proses masuk ini telah kedaluwarsa. Silakan masuk lagi.",
+    "oauth_2fa_invalid": "Kode ini tidak valid. Masukkan kode yang sedang ditampilkan di aplikasi autentikator Anda.",
     "ping_create_schedule_pending": "Tugas telah disimpan, tetapi jadwal gagal diperbarui. Jangan buat lagi; periksa daftar tugas dan hubungi administrator.",
     "ping_edit_schedule_pending": "Perubahan telah disimpan, tetapi jadwal gagal diperbarui. Periksa daftar tugas dan hubungi administrator.",
     "ping_delete_cleanup_pending": "Tugas telah dihapus, tetapi pembersihan riwayat atau pembaruan jadwal masih tertunda. Jangan hapus lagi; muat ulang daftar dan hubungi administrator.",

@@ -1144,7 +1144,8 @@ become its own outage) and visible in the agent's output.
     that consumes it and only then creates the session; client: a code prompt on the
     SSO page). That is a new piece of authentication state machine, it is unit-testable
     but not end-to-end exercisable without its client, and it is the wrong thing to add
-    unexercised at the end of a security batch.
+    unexercised at the end of a security batch. **Closed 2026-12-30**, with server and
+    client together: see [`AUTH-HARDENING.md`](./AUTH-HARDENING.md#the-second-factor-of-a-provider-sign-in).
 13. **What happens to an SSO binding when the password changes.** Deferred
     2026-10-01, now a policy question rather than a hole: with item 12 in place,
     whoever holds the provider identity still has to answer TOTP after a password

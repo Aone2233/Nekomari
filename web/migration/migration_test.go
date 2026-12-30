@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,6 +161,13 @@ func TestRestrictedControllersRegisterUnifiedRoutes(t *testing.T) {
 			r.ServeHTTP(response, request)
 			if response.Code != http.StatusUnauthorized {
 				t.Fatalf("unauthenticated status code = %d, want %d", response.Code, http.StatusUnauthorized)
+			}
+
+			// This listener has no dashboard for a provider sign-in to end on.
+			response = httptest.NewRecorder()
+			r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/oauth/2fa", nil))
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"next":"`+PagePath+`"`) {
+				t.Fatalf("second factor of a provider sign-in: %d %s", response.Code, response.Body.String())
 			}
 		})
 	}

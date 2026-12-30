@@ -36,8 +36,9 @@ import ts from "typescript";
  * Measured on `main` at 567e8b6b with `node script/asset-budget.mjs dist` after a
  * clean `npm run build`. Lower these when the build shrinks.
  *
- * `publicPrecache` was measured again on 2026-12-30. `main` had 215 bytes left under the
- * ceiling, and asking for a code before showing a node's token takes 1 KB.
+ * `publicPrecache` was re-measured on 2026-12-30 after adding the provider sign-in 2FA
+ * challenge page (~1.6 KB) and prompting for a 2FA code before showing a node's token (~1 KB).
+ * The build time is in the bundle, so content-hash shifts alone move this sum by up to 450 bytes.
  */
 export const BASELINE = {
   publicEntry: { gzipBytes: 180492 },
