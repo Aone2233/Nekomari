@@ -2,6 +2,8 @@ package accounts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"github.com/Aone2233/nekomari/utils/geoip"
 	"github.com/Aone2233/nekomari/utils/messageSender"
 	"github.com/Aone2233/nekomari/utils/notifier"
+	"gorm.io/gorm"
 )
 
 // GetAllSessions 获取所有会话
@@ -25,6 +28,56 @@ func GetAllSessions() (sessions []models.Session, err error) {
 		return nil, err
 	}
 	return sessions, nil
+}
+
+// SessionSummary is one login as the panel lists it. ID stands in for the token: the
+// list shows every account's sessions, and a token signs in as the account it is for.
+type SessionSummary struct {
+	UUID            string    `json:"uuid"`
+	ID              string    `json:"session"`
+	UserAgent       string    `json:"user_agent"`
+	Ip              string    `json:"ip"`
+	LoginMethod     string    `json:"login_method"`
+	LatestOnline    time.Time `json:"latest_online"`
+	LatestUserAgent string    `json:"latest_user_agent"`
+	LatestIp        string    `json:"latest_ip"`
+	Expires         time.Time `json:"expires"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// SessionID names a session without revealing its token: a one-way digest that stays
+// the same for as long as the session lives. The prefix keeps it apart from any other
+// hash of a token. No token has no ID.
+func SessionID(token string) string {
+	if token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("nekomari-session-id:" + token))
+	return hex.EncodeToString(sum[:16])
+}
+
+// ListSessions returns every login for display, each under its SessionID.
+func ListSessions() ([]SessionSummary, error) {
+	sessions, err := GetAllSessions()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionSummary, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, SessionSummary{
+			UUID:            s.UUID,
+			ID:              SessionID(s.Session),
+			UserAgent:       s.UserAgent,
+			Ip:              s.Ip,
+			LoginMethod:     s.LoginMethod,
+			LatestOnline:    s.LatestOnline,
+			LatestUserAgent: s.LatestUserAgent,
+			LatestIp:        s.LatestIp,
+			Expires:         s.Expires,
+			CreatedAt:       s.CreatedAt,
+		})
+	}
+	return out, nil
 }
 
 // CreateSession 创建新会话
@@ -150,6 +203,22 @@ func DeleteSession(session string) (err error) {
 	}
 	forgetSession(session, result.RowsAffected > 0)
 	return nil
+}
+
+// DeleteSessionByID ends the session that ListSessions shows under this ID. Any other
+// value, a token included, is gorm.ErrRecordNotFound: a caller must not be told that a
+// session ended while it still works.
+func DeleteSessionByID(id string) error {
+	var tokens []string
+	if err := dbcore.GetDBInstance().Model(&models.Session{}).Pluck("session", &tokens).Error; err != nil {
+		return err
+	}
+	for _, token := range tokens {
+		if SessionID(token) == id {
+			return DeleteSession(token)
+		}
+	}
+	return gorm.ErrRecordNotFound
 }
 
 func DeleteAllSessions() error {

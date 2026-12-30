@@ -18,6 +18,7 @@ real defect (H1, below).
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
+| Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
 | Encrypting 2FA secrets or session tokens at rest | **Not implemented** — section 3 |
 
 ## 1. Password hashing
@@ -232,6 +233,12 @@ here, an account without 2FA is let through.
 Pinned by `TestSensitivePurposeRequiresASecondFactorAtInit`, whose control case is
 a theme purpose that must still return 200.
 
+**The backup download asks as well since 2026-12-29.** The archive holds every credential the
+panel stores, so `GET /api/admin/download/backup` carries `RequireSensitive2FA`, which refuses
+before anything is archived. The browser downloads the file itself, because an archive can be
+too large to hold in the page, so the panel sends the code in the query (`2fa_code`); other
+callers can use the `X-2FA-Code` header. Pinned by `TestBackupDownloadNeedsASecondFactor`.
+
 Measured end to end on a scratch instance with a real TOTP (secret written into
 `users.two_factor`, then a normal login carrying the code):
 
@@ -269,6 +276,16 @@ the same `requires_approval` answer.
 Pinned by `internal/plugin/pages_test.go`, with one test for new plugins and one for plugins
 from before the upgrade.
 
+### What the session list shows
+
+`admin:getSessions` lists the sessions of every account. Each is named by
+`accounts.SessionID`, a shortened SHA-256 of its token, and `admin:deleteSession` accepts
+nothing else (since 2026-12-29). The token stays out of every answer: `models.Session` does
+not serialize it. Pinned by `TestSessionListNamesSessionsWithoutTheirTokens` and
+`TestSessionsAreRevokedByTheirListedIdentifier`. `TestReadMethodsAnswerWithoutLoginSecrets`
+calls every `get` and `list` method as an admin and looks for session tokens, password hashes,
+2FA secrets and API keys in what comes back.
+
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
@@ -298,7 +315,8 @@ treat this section as a description of behavior.
 
 - **2FA secrets at rest.** `users.two_factor` is stored as the base32 secret.
   Encrypting it needs a key-management story for a single-binary deployment.
-- **Session tokens at rest.** `sessions.session` is stored in plaintext.
+- **Session tokens at rest.** `sessions.session` is stored in plaintext, so a backup and a
+  database query contain working tokens. Both ask accounts with 2FA for a code.
 - **A `migrate-hash` report.** An optional command reporting how many accounts
   still hold a legacy hash, so "we think we migrated" is measurable.
 - **Higher Argon2id parameters.** `m=64 MiB, t=3, p=4` was the original suggestion.

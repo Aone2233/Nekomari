@@ -86,6 +86,7 @@ jobs:
           python script/account-sso-2fa.browser.spec.py
           python script/api-keys.browser.spec.py
           python script/users.browser.spec.py
+          python script/site-backup.browser.spec.py
           python script/client-token.browser.spec.py
           python script/plugin-admin.browser.spec.py
 
