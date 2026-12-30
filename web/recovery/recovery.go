@@ -82,8 +82,7 @@ func (c *Controller) Register(r *gin.Engine) {
 	// here because many of them require a ready metric store.
 	r.POST("/api/login", limitLoginBody, publicapi.Login)
 	r.GET("/api/me", jsonrpc.Bind("public:getMe", jsonrpc.WithRaw()))
-	r.GET("/api/oauth", publicapi.OAuth)
-	r.GET("/api/oauth_callback", publicapi.OAuthCallback)
+	publicapi.RegisterOAuth(r, PagePath)
 
 	g := r.Group(APIPath, c.requireActive)
 	g.GET("/auth", c.authStatus)

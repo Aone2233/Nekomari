@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
@@ -73,7 +72,7 @@ func Login(c *gin.Context) {
 	}
 
 	ip := c.ClientIP()
-	account := strings.ToLower(strings.TrimSpace(data.Username))
+	account := loginAccountKey(data.Username)
 	if allowed, retryAfter := defaultLoginLimiter.Allow(ip, account, time.Now()); !allowed {
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 		api.RespondError(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.")

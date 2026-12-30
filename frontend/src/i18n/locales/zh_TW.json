@@ -778,6 +778,7 @@
     "title": "日誌"
   },
   "login": {
+    "back": "返回登入",
     "desc": "登入到 Nekomari 控制面板。",
     "login_with": "使用 {{provider}} 登入",
     "login_with_github": "使用 GitHub 登入",
@@ -2050,6 +2051,10 @@
     "scope_diagnostics_read": "讀取上傳清理診斷資訊（包含內部路徑和錯誤）"
   },
   "server_errors": {
+    "login_throttled": "登入嘗試次數過多，請稍後再試。",
+    "oauth_2fa_attempts": "驗證碼錯誤次數過多，請重新登入。",
+    "oauth_2fa_expired": "本次登入已過期，請重新登入。",
+    "oauth_2fa_invalid": "驗證碼無效，請輸入身份驗證應用目前顯示的動態口令。",
     "ping_create_schedule_pending": "任務已儲存，但排程未能更新。請勿重複建立；請檢查任務清單並聯絡管理員。",
     "ping_edit_schedule_pending": "變更已儲存，但排程未能更新。請檢查任務清單並聯絡管理員。",
     "ping_delete_cleanup_pending": "任務已刪除，但歷史清理或排程更新仍在等待。請勿重複刪除；重新整理任務清單並聯絡管理員。",

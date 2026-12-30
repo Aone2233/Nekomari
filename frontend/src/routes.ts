@@ -42,6 +42,10 @@ export const routes: RouteObject[] = [
     ),
   },
   {
+    path: "/admin/oauth-2fa",
+    element: React.createElement(lazy(() => import("./pages/oauth_2fa"))),
+  },
+  {
     path: "/install",
     element: React.createElement(lazy(() => import("./pages/install"))),
   },

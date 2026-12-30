@@ -62,8 +62,7 @@ func bindOAuthTestAccount(t *testing.T, username, ssoID string) {
 func oauthRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/api/oauth", OAuth)
-	r.GET("/api/oauth_callback", OAuthCallback)
+	RegisterOAuth(r, "/admin/dashboard")
 	return r
 }
 
@@ -158,8 +157,7 @@ func TestOAuthCallbackRejectsDisabledAndMismatchedState(t *testing.T) {
 	if err := oauth.LoadProvider("qq", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	r := gin.New()
-	r.GET("/callback", OAuthCallback)
+	r := oauthRouter()
 	for _, tc := range []struct {
 		name    string
 		enabled bool
@@ -174,7 +172,7 @@ func TestOAuthCallbackRejectsDisabledAndMismatchedState(t *testing.T) {
 			if err := config.Set(config.OAuthEnabledKey, tc.enabled); err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest("GET", "/callback?state="+tc.query, nil)
+			req := httptest.NewRequest("GET", "/api/oauth_callback?state="+tc.query, nil)
 			req.AddCookie(&http.Cookie{Name: "oauth_state", Value: "cookie-state"})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)

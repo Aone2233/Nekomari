@@ -71,6 +71,20 @@ func TestRegisterAddsDSNOnlyEndpoint(t *testing.T) {
 	}
 }
 
+// This listener has no dashboard for a provider sign-in to end on.
+func TestProviderSignInEndsOnTheRecoveryPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	controller := &Controller{done: make(chan struct{})}
+	controller.Register(router)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest("GET", "/api/oauth/2fa", nil))
+	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), `"next":"`+PagePath+`"`) {
+		t.Fatalf("second factor of a provider sign-in: %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestStatusRequiresAdministrator(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

@@ -2,6 +2,7 @@ package public
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -63,6 +64,11 @@ func (b *loginBucket) retryAfter(refillSeconds float64) time.Duration {
 	return time.Duration((1 - b.tokens) * refillSeconds * float64(time.Second))
 }
 
+// loginAccountKey is the name an account has in the limiter, whichever way it signs in.
+func loginAccountKey(username string) string {
+	return strings.ToLower(strings.TrimSpace(username))
+}
+
 type loginLimiter struct {
 	mu          sync.Mutex
 	ips         map[string]*loginBucket
@@ -94,6 +100,10 @@ func newLoginLimiter() *loginLimiter {
 func (l *loginLimiter) Allow(ip, account string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.allowLocked(ip, account, now)
+}
+
+func (l *loginLimiter) allowLocked(ip, account string, now time.Time) (bool, time.Duration) {
 	l.cleanupLocked(now)
 
 	ipRetry := l.peekLocked(l.ips, ip, now, loginIPBurst, loginIPRefillSeconds).retryAfter(loginIPRefillSeconds)
@@ -112,9 +122,39 @@ func (l *loginLimiter) Allow(ip, account string, now time.Time) (bool, time.Dura
 func (l *loginLimiter) RecordFailure(ip, account string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordFailureLocked(ip, account, now)
+}
+
+func (l *loginLimiter) recordFailureLocked(ip, account string, now time.Time) {
 	l.cleanupLocked(now)
 	l.consumeLocked(l.ips, ip, now, loginIPBurst, loginIPRefillSeconds)
 	l.consumeLocked(l.accounts, account, now, loginAccountBurst, loginAccountRefillSecs)
+}
+
+// Reserve is Allow and RecordFailure in one step. It charges an attempt before the
+// secret is checked, so that guesses sent at the same time cannot all pass on the last
+// token. Refund gives the charge back when the attempt was no failure.
+func (l *loginLimiter) Reserve(ip, account string, now time.Time) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	allowed, retryAfter := l.allowLocked(ip, account, now)
+	if allowed {
+		l.recordFailureLocked(ip, account, now)
+	}
+	return allowed, retryAfter
+}
+
+// Refund undoes one Reserve. A bucket that is gone by now needs nothing back, since the
+// next one starts full.
+func (l *loginLimiter) Refund(ip, account string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if bucket, ok := l.ips[ip]; ok {
+		bucket.tokens = math.Min(loginIPBurst, bucket.tokens+1)
+	}
+	if bucket, ok := l.accounts[account]; ok {
+		bucket.tokens = math.Min(loginAccountBurst, bucket.tokens+1)
+	}
 }
 
 // Reset clears an account's failures after a fully successful login.
