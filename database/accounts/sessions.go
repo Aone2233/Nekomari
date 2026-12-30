@@ -99,8 +99,10 @@ func CreateSession(uuid string, expires int, userAgent, ip, login_method string)
 	if err := db.Create(&sessionRecord).Error; err != nil {
 		return "", err
 	}
-	loginNotification, _ := config.GetAs[bool](config.LoginNotificationKey, false)
-	if loginNotification {
+	// The fallback is the default of the panel, see config.Settings: GetAs saves it when there is no
+	// setting. When the setting cannot be read, a message too many is better than none.
+	loginNotification, _ := config.GetAs[bool](config.LoginNotificationKey, true)
+	if loginNotification && hasNotificationMethod() {
 		notifier.StartBackground(func(context.Context) {
 			ipAddr := net.ParseIP(ip)
 			ipinfo, _ := geoip.GetGeoInfo(ipAddr)
@@ -117,6 +119,13 @@ func CreateSession(uuid string, expires int, userAgent, ip, login_method string)
 		})
 	}
 	return session, nil
+}
+
+// hasNotificationMethod reports whether a message has somewhere to go. Without a method, a login
+// would look its address up for nothing and leave a failed message in the audit log.
+func hasNotificationMethod() bool {
+	method, err := config.GetAs[string](config.NotificationMethodKey, "none")
+	return err != nil || (method != "" && method != "none")
 }
 
 // GetSession 根据会话 ID 获取 UUID

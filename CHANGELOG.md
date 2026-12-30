@@ -63,6 +63,10 @@ Nekomari's own.
   a login that arrived while the setting could not be read went on as if passwords were allowed. It still
   needed the right password and, with 2FA, the code. Such a login now fails with `500`, creates no session
   and does not use up a try.
+- **A login could go unreported although messages about logins are on by default.** When the setting was
+  missing or could not be read, the login took it for off, and saved that if it was missing. It now goes by
+  the default. Without a notification method, a login no longer looks up its address for a message that
+  cannot be sent, and leaves no failure in the audit log.
 - **Anybody could fill the audit log by opening `/api/logout`.** Every request left a `logged out` line, also
   without a login, and lines stay for 30 days. Now only a logout that ends a session is recorded, and the line
   names the account. If the database fails during a logout, the panel says that the session has not ended;
