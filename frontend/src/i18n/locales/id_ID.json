@@ -889,6 +889,17 @@
     "showMore": "Tampilkan lebih banyak",
     "note": "Disimpan selama {{days}} hari. Waktu restart adalah saat node pertama kali melapor kembali. Agent yang tidak mengirim identitas boot tidak memiliki catatan restart."
   },
+  "trafficCycle": {
+    "title": "Lalu lintas siklus tagihan",
+    "disabled": "Tidak ada total dari node: --month-rotate belum diatur",
+    "notReported": "Tidak ada total dari node",
+    "agentDates": "Siklus mengikuti node (agent), jadi panel tidak mengetahui tanggalnya",
+    "pending": "Belum ada laporan pada siklus ini",
+    "since": "Sejak {{date}}",
+    "panelCount": "Panel menghitung {{total}} pada siklus ini",
+    "differs": "Panel menghitung {{total}} pada siklus ini. Node mungkin direset pada hari lain, atau panel mulai menghitung belakangan.",
+    "error": "Tidak dapat memuat siklus tagihan"
+  },
   "nodes": {
     "empty": "Tidak ada data server"
   },

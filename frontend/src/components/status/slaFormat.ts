@@ -55,10 +55,14 @@ export const maintenanceExcludedText = (seconds: number | undefined): string => 
  * 有人只复制一行，说一次的那种标注离开页面就丢了。
  *
  * `language` 传 i18next 的当前语言；不传则用浏览器默认，至少数字格式是对的。
+ *
+ * `timeZone` is for an instant that belongs to a zone of its own, such as the midnight a billing
+ * cycle starts at. Without it the reader's zone applies.
  */
 export const formatTime = (
   value: string | number | Date,
   language?: string,
+  timeZone?: string,
 ): string => {
   if (value === null || value === undefined || value === "") return "—";
   const date = value instanceof Date ? value : new Date(value);
@@ -69,9 +73,25 @@ export const formatTime = (
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone,
     timeZoneName: "short",
   });
 };
+
+/**
+ * formatUtcDay renders a calendar day that the server counts in UTC, and says so.
+ *
+ * `formatTime` would make it an instant, midnight UTC, which is still the day before for a reader
+ * west of Greenwich.
+ */
+export const formatUtcDay = (day: string, language?: string): string =>
+  new Date(day).toLocaleDateString(language, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  });
 
 /**
  * formatTimeWithSeconds renders the same labelled timestamp including seconds.

@@ -62,6 +62,12 @@ Nekomari's own.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with
   public address changes: what changed, from what to what, and when, with the time zone. Only
   administrators see the list, and a visitor's page does not ask for it.
+- **A node's page did not show what the node used in its billing cycle.** "Traffic" there counts since the node
+  booted. Both node pages now also show administrators the total of the current billing cycle and the dates it
+  covers, in the time zone the cycle is defined in. Where a part is missing they say why, for example because
+  the node runs without `--month-rotate`, or because the cycle follows the node and the panel does not know its
+  dates. If the node and the panel counted more than 5% apart, both numbers are shown. A visitor's page does
+  not ask for any of this.
 - **No release recorded a public address change.** 1.8.28 announced that record, but the code that writes it
   sat in a function the panel no longer called. Changes are recorded from this version on; earlier ones
   cannot be recovered.

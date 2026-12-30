@@ -1,4 +1,4 @@
-"""Exercise uptime and node event ingestion, visibility, restart and the node pages in a disposable Panel."""
+"""Exercise uptime, node event and billing cycle ingestion, visibility, restart and the node pages in a disposable Panel."""
 
 import argparse
 import datetime as dt
@@ -19,6 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 METRIC = "system.uptime_seconds"
+MIB, GIB = 1024 ** 2, 1024 ** 3
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -104,7 +105,7 @@ def run(binary, output, previous_binary=None):
                         "params": params}, guest, node["token"])
                     assert "error" not in answer, f"synthetic {method} failed"
 
-                def report(node, offset, uptime=None, quality=None, boot=None):
+                def report(node, offset, uptime=None, quality=None, boot=None, network=None):
                     payload = {"sampled_at": (base + dt.timedelta(seconds=offset)).isoformat(),
                                "cpu": {}, "ram": {}, "swap": {}, "load": {}, "disk": {},
                                "network": {}, "connections": {}}
@@ -114,6 +115,8 @@ def run(binary, output, previous_binary=None):
                         payload["quality"] = {"uptime": quality}
                     if boot is not None:
                         payload.update(boot_id_hash=boot, sample_interval_seconds=1)
+                    if network is not None:  # An agent without --month-rotate keeps no cycle total and says so.
+                        payload.update(network=network, quality={"traffic_cycle": "ok" if "cycleUp" in network else "disabled"})
                     send(node, "agent.report", {"report": payload})
 
                 report(visible, 0, 100, "ok")
@@ -161,6 +164,21 @@ def run(binary, output, previous_binary=None):
                 assert len(empty_result) == 1 and not any(p["value"] is not None for p in (empty_result[0]["points"] or []))
                 checks.append("durable last bucket after restart; guest/scoped/hidden-node visibility")
 
+                # A cycle that began about ten days ago, by a clock that is neither the panel's nor the browser's.
+                # The panel keeps a node's last report in memory only, so these follow the restart.
+                cycle_start = (dt.datetime.now(dt.timezone(dt.timedelta(hours=9))) - dt.timedelta(days=10)).replace(
+                    hour=0, minute=0, second=0, microsecond=0)
+                cycle_start = cycle_start.replace(day=min(cycle_start.day, 28))
+                cycle_end = (cycle_start + dt.timedelta(days=31)).replace(day=cycle_start.day)
+                cycle_dates = [day.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z") for day in (cycle_start, cycle_end)]
+                rpc("admin:setClientCycle", {"client_uuid": visible["uuid"], "mode": "monthly",
+                                             "reset_day": cycle_start.day, "timezone": "Asia/Tokyo"})
+                # The panel counts what the counters moved between two reports, the node says what its own cycle holds.
+                for offset, up, down in ((24, 0, 0), (27, 10 * MIB, 30 * MIB)):
+                    report(visible, offset, network={"totalUp": 50 * GIB + up, "totalDown": 200 * GIB + down,
+                                                     "cycleUp": 1 * GIB, "cycleDown": 4 * GIB})
+                report(empty, 24, network={})
+
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
                     try:
@@ -194,18 +212,26 @@ def run(binary, output, previous_binary=None):
                                 page.get_by_role("option", name="Uptime visible fixture").click()
                                 expect(page.get_by_test_id("uptime-latest")).to_have_text("5 " + strings["nodeCard"]["time_second"])
                                 events = page.locator(".km-node-events")
+                                cycle = page.locator(".km-node-traffic-cycle")
                                 for path in (f"/admin/servers/{visible['uuid']}/charts", f"/instance/{visible['uuid']}"):
                                     page.goto(origin + path)
                                     expect(events.get_by_role("listitem")).to_have_count(2)
                                     expect(events.get_by_role("listitem").first).to_contain_text("203.0.113.7 → 203.0.113.9")
                                     expect(events.get_by_role("listitem").last).to_contain_text(strings["nodeEvents"]["reboot"])
                                     expect(events.get_by_role("listitem").last).to_contain_text("1a2b3c4d → 9f8e7d6c")
+                                    expect(cycle).to_contain_text("↑ 1.00 GB ↓ 4.00 GB")
+                                    expect(cycle).to_contain_text("Asia/Tokyo")
+                                    for time_shown, date in zip((cycle.locator("time").first, cycle.locator("time").last), cycle_dates):
+                                        expect(time_shown).to_have_attribute("datetime", date)
+                                    expect(cycle).to_contain_text(strings["trafficCycle"]["differs"].replace(
+                                        "{{total}}", "↑ 10.00 MB ↓ 30.00 MB"))
                                 page.goto(f"{origin}/instance/{empty['uuid']}")
                                 expect(events).to_contain_text(strings["nodeEvents"]["empty"])
+                                expect(cycle).to_contain_text(strings["trafficCycle"]["disabled"])
                                 assert not errors, errors
                             finally:
                                 context.close()
-                        # The same public page for a visitor: no section, and no request that can only be refused.
+                        # The same public page for a visitor: neither section, and no request that can only be refused.
                         page = browser.new_page(service_workers="block")
                         sent = []
                         page.on("request", lambda request: sent.append(request.post_data or ""))
@@ -215,12 +241,13 @@ def run(binary, output, previous_binary=None):
                         expect(page.locator(".km-load-chart-canvas")).to_be_visible()
                         page.wait_for_timeout(500)
                         assert any("public:" in body for body in sent), "the page's RPC calls were not observed"
-                        assert not any("admin:getEvents" in body for body in sent), "a visitor's page asked for node events"
-                        expect(page.locator(".km-node-events")).to_have_count(0)
+                        refused = [body for body in sent if "admin:" in body]
+                        assert not refused, f"a visitor's page sent an administrator's request: {refused}"
+                        expect(page.locator(".km-node-events, .km-node-traffic-cycle")).to_have_count(0)
                     finally:
                         browser.close()
                 checks.append("embedded admin history, hidden/empty node switching in desktop-light and mobile-dark with real authenticated APIs")
-                checks.append("a reboot and an IP change from agent reports on both node pages; neither shown to nor requested by a visitor")
+                checks.append("a reboot, an IP change and the billing cycle from agent reports on both node pages; none shown to or requested by a visitor")
                 version = call("/api/version")["data"]
                 if previous_binary:
                     stop()

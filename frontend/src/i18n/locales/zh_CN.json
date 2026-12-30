@@ -2086,6 +2086,17 @@
     "minute": "分钟",
     "second": "秒"
   },
+  "trafficCycle": {
+    "agentDates": "账期跟随节点（agent），面板不知道起止日期",
+    "differs": "面板在本账期内统计到 {{total}}。节点的重置日可能不同，或者面板开始统计得较晚。",
+    "disabled": "节点未提供账期流量：未设置 --month-rotate",
+    "error": "无法加载账期",
+    "notReported": "节点未提供账期流量",
+    "panelCount": "面板在本账期内统计到 {{total}}",
+    "pending": "当前账期还没有收到上报",
+    "since": "自 {{date}} 起",
+    "title": "账期流量"
+  },
   "traffic_overview": "流量概览",
   "uptimeHistory": {
     "description": "在管理面板中查看单个节点记录的运行时间。",
