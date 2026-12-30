@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/metricstore"
@@ -36,13 +35,8 @@ func TestDownloadBackupWritesAnAuditLine(t *testing.T) {
 		t.Fatalf("create data directory: %v", err)
 	}
 
-	oldType, oldFile := flags.DatabaseType, flags.DatabaseFile
-	t.Cleanup(func() { flags.DatabaseType, flags.DatabaseFile = oldType, oldFile })
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:" + filepath.ToSlash(filepath.Join("data", "komari.db"))
-	if err := dbcore.Initialize(); err != nil {
-		t.Fatalf("initialise the test database: %v", err)
-	}
+	const actor = "audit-actor-uuid"
+	t.Cleanup(func() { dbcore.GetDBInstance().Where("uuid = ?", actor).Delete(&models.Log{}) })
 	// The handler refuses to label a backup it cannot take from an active SQLite
 	// metric store, so one has to exist before the download can reach the audit
 	// line. The default config already points at ./data/metrics.db.
@@ -64,7 +58,7 @@ func TestDownloadBackupWritesAnAuditLine(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)
 	context.Request = httptest.NewRequest(http.MethodGet, "/api/admin/download/backup", nil)
-	context.Set("uuid", "audit-actor-uuid")
+	context.Set("uuid", actor)
 
 	DownloadBackup(context)
 
@@ -84,7 +78,7 @@ func TestDownloadBackupWritesAnAuditLine(t *testing.T) {
 			len(entries))
 	}
 	entry := entries[0]
-	if entry.UUID != "audit-actor-uuid" {
+	if entry.UUID != actor {
 		t.Errorf("audit entry names actor %q, want the downloading account: without it the "+
 			"line says a backup was taken but not by whom", entry.UUID)
 	}

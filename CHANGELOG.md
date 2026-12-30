@@ -214,8 +214,9 @@ Nekomari's own.
   over plain HTTP, what you type can be read on the way.
 - **CI failed on Windows for changes that had nothing to do with it.** One test limits the memory allocations of
   an agent report, and on Windows the connections open on the test machine counted too. It now uses a fixed
-  number of connections, and the limit is 450 instead of 1000. The tests of the JSON-RPC methods no longer
-  depend on the order they run in, and CI runs them in a random one. Nothing changes in the panel or the agent.
+  number of connections, and the limit is 450 instead of 1000. The tests of the JSON-RPC methods and
+  of the admin API no longer depend on the order they run in, and CI runs them in a random one. Nothing
+  changes in the panel or the agent.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 

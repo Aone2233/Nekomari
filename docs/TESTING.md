@@ -449,16 +449,22 @@ message a minute were still there on the second run.
 So a test removes what it adds. `seedClients`, `createStepUpAccount`, `seedRoleUser`,
 `resetMaintenanceWindows` and `seedConfig` do that by themselves.
 
-CI runs the package under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
+`web/api/admin` works the same way since the same day. Three of its tests failed when repeated,
+over accounts and an audit line of the first run, and the first test that needed a database chose
+it for all others. `testAccount` creates an account and removes it with its sessions and audit
+lines. The limits on wrong passwords cannot be reset from there and outlive a test, so its
+accounts have new names, and a test that sends wrong passwords takes an address from `newAddress`.
+
+CI runs both packages under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
 repeats that order, so in the second pass every test has run after every other one, and a leftover
 that breaks a test does so in every order instead of in some. The output names the seed, and
 `-shuffle=<seed>` gives the same order again:
 
 ```bash
-go test -race ./web/rpc/jsonrpc -count=2 -shuffle=on
+go test -race ./web/api/admin ./web/rpc/jsonrpc -count=2 -shuffle=on
 ```
 
-Leftover nodes can still hide there, because the export tests empty that table between the two
+Leftover nodes can still hide in `web/rpc/jsonrpc`, because the export tests empty that table between the two
 passes. Running a new test twice on its own shows them:
 
 ```bash
