@@ -2,8 +2,11 @@ package public
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What the server says about caching, asserted through the routes that serve the files.
@@ -143,5 +146,80 @@ func TestTheShellNamesAShortLifetime(t *testing.T) {
 	}
 	if strings.Contains(got, "immutable") || strings.Contains(got, "max-age=31536000") {
 		t.Errorf("the shell got Cache-Control %q: a long lifetime there defers every deployment", got)
+	}
+}
+
+// The admin's files leave through a function of their own, which was left out when serveAsset got a policy
+// for every file. Browsers then opened /admin from their copy unasked, past an upgrade and past a guide
+// that was running.
+func TestEveryAdminFileStatesAPolicy(t *testing.T) {
+	router := newRouter(t)
+	files := mustEmbeddedDistFiles(t)
+	outputs := hashedAssetsFromManifest(files["admin/.vite/manifest.json"])
+	if len(outputs) == 0 {
+		t.Fatal("the admin's manifest lists no build outputs, so this test would not check any")
+	}
+
+	for name := range files {
+		file, isAdmin := strings.CutPrefix(name, AdminDistDir+"/")
+		if !isAdmin {
+			continue
+		}
+		want := "no-cache"
+		if _, isOutput := outputs[file]; isOutput {
+			want = "public, max-age=31536000, immutable"
+		}
+		response := get(t, router, "/"+name)
+		if got := response.Header().Get("Cache-Control"); response.Code != http.StatusOK || got != want {
+			t.Errorf("GET /%s = %d with Cache-Control %q, want 200 with %q", name, response.Code, got, want)
+		}
+	}
+}
+
+// Asking each time is only acceptable if it is cheap and finds a new document. This is the disk cache,
+// which production uses and where the document has a real age. The 304 repeats the policy, because that
+// is how a copy stored without one gets it.
+func TestAdminPagesAreAskedForEachTime(t *testing.T) {
+	router := newRouter(t)
+	enableThemeCacheForTest(t)
+	forgetHashedAssetManifests()
+	dir, err := defaultThemeCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := filepath.Join(dir, AdminDistDir, IndexFile)
+	monthAgo := time.Now().AddDate(0, -1, 0)
+	if err := os.Chtimes(document, monthAgo, monthAgo); err != nil {
+		t.Fatal(err)
+	}
+
+	pages := []string{"/admin", "/admin/", "/admin/index.html", "/admin/servers", "/admin/settings/site", "/terminal", "/terminal/"}
+	stored := map[string]map[string]string{}
+	for _, page := range pages {
+		first := get(t, router, page)
+		if got := first.Header().Get("Cache-Control"); first.Code != http.StatusOK || got != "no-cache" {
+			t.Errorf("GET %s = %d with Cache-Control %q, want 200 with no-cache", page, first.Code, got)
+		}
+		stored[page] = map[string]string{
+			"If-None-Match":     first.Header().Get("ETag"),
+			"If-Modified-Since": first.Header().Get("Last-Modified"),
+		}
+		for name, value := range stored[page] {
+			again := gzipFetch(t, router, page, map[string]string{name: value})
+			if got := again.Header().Get("Cache-Control"); again.Code != http.StatusNotModified || again.Body.Len() != 0 || got != "no-cache" {
+				t.Errorf("GET %s with %s %q = %d, %d bytes, Cache-Control %q, want an empty 304 with no-cache",
+					page, name, value, again.Code, again.Body.Len(), got)
+			}
+		}
+	}
+
+	const upgraded = "<!doctype html><title>upgraded</title>"
+	if err := os.WriteFile(document, []byte(upgraded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range pages {
+		if got := gzipFetch(t, router, page, stored[page]); got.Code != http.StatusOK || got.Body.String() != upgraded {
+			t.Errorf("GET %s after an upgrade = %d %q, want the new document", page, got.Code, got.Body.String())
+		}
 	}
 }

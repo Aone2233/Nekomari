@@ -1,7 +1,8 @@
 """Reconnect the monitoring database on a real panel's `/database-recovery` page, on loopback only.
 
-A working panel only redirects that path, so this one is started with a database it cannot reach.
-At the end it is started once more with old monitoring data, which opens the migration guide.
+A working panel only redirects that path, so once a browser has kept a copy of the dashboard, this one
+is started again with a database it cannot reach. At the end it is started once more with old monitoring
+data, which opens the migration guide.
 React reports a crashed page to the console and not as a page error, so every step also states
 what the browser may have complained about.
 """
@@ -137,12 +138,6 @@ def run(binary, screenshots):
                 "auth_url": idp + "/authorize", "token_url": idp + "/token", "user_info_url": idp + "/user"})})["status"] == "success"
             assert call("/api/admin/settings/", {"o_auth_enabled": True, "o_auth_provider": "generic", "eula_accepted": True,
                 "geo_ip_enabled": False, "login_notification": False, "notification_enabled": False})["status"] == "success"
-            stop()
-            with closing(sqlite3.connect(scratch / "data/komari.db", timeout=10)) as db, db:
-                assert db.execute("UPDATE users SET two_factor = ?, sso_id = 'generic_e2e-user'", (TOTP_SECRET,)).rowcount == 1
-                for key, value in [("metric_db_driver", "postgresql"), ("metric_db_dsn", dsn("metrics"))]:
-                    assert db.execute("UPDATE configs SET value = ? WHERE key = ?", (json.dumps(value), key)).rowcount == 1
-            start(API + "/auth")
 
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(headless=True)
@@ -190,6 +185,34 @@ def run(binary, screenshots):
                             page.screenshot(path=str(screenshots / f"{name}.png"))
 
                     en, ja = STRINGS["en"], STRINGS["ja_JP"]
+
+                    # Without a policy a browser uses its copy of a page unasked for a tenth of the document's age.
+                    # That would be three days here.
+                    admin.open(origin + "/admin", timeout=15).close()
+                    [document] = scratch.glob("data/.theme-cache/*/admin/index.html")
+                    month_ago = time.time() - 30 * 86400
+                    os.utime(document, (month_ago, month_ago))
+                    returning = visitor(locale="en-US")
+                    assert returning.request.post(origin + "/api/login", data={"username": username, "password": password}).ok
+                    for address in ["/admin", "/admin/servers", "/terminal", "/admin"]:
+                        returning.goto(origin + address)
+                        content = 'a[href="/admin/servers"]' if address != "/terminal" else f"text={en['terminal']['tabs']['empty_title']}"
+                        expect(returning.locator(content).first).to_be_visible()
+                    returning.goto("about:blank")
+                    complaints.clear()  # about requests that leaving a page cut off
+
+                    stop()
+                    with closing(sqlite3.connect(scratch / "data/komari.db", timeout=10)) as db, db:
+                        assert db.execute("UPDATE users SET two_factor = ?, sso_id = 'generic_e2e-user'", (TOTP_SECRET,)).rowcount == 1
+                        for key, value in [("metric_db_driver", "postgresql"), ("metric_db_dsn", dsn("metrics"))]:
+                            assert db.execute("UPDATE configs SET value = ? WHERE key = ?", (json.dumps(value), key)).rowcount == 1
+                    start(API + "/auth")
+
+                    leads_to(returning, guide_page, en["database_recovery"]["title"])
+                    assert " 304 GET /admin |" in (scratch / "panel.log").read_text(encoding="utf-8", errors="replace")
+                    returning.context.close()
+                    print("PASS: a browser that has kept the dashboard asks before it uses its copy, and is led to the guide")
+
                     page = visitor(locale="en-US", viewport={"width": 1280, "height": 900})
                     main, dialog = page.locator("main"), page.get_by_role("dialog")
                     field, errors = main.locator("input"), main.locator('[data-accent-color="red"]')
