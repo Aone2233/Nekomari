@@ -3,14 +3,20 @@ package public
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/dbcore"
+	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"gorm.io/gorm"
 )
 
 func TestLogin(t *testing.T) {
@@ -130,6 +136,89 @@ func TestLoginForgivesTheAccountOnly(t *testing.T) {
 
 	login("nobody", "wrong", http.StatusUnauthorized)
 	login("nobody-else", "wrong", http.StatusTooManyRequests)
+}
+
+// failSettingsReads makes every read of a setting fail during do.
+func failSettingsReads(t *testing.T, do func()) {
+	t.Helper()
+	const name = "test:failing-settings"
+	reads := 0
+	queries := dbcore.GetDBInstance().Callback().Query()
+	if err := queries.Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table == "configs" {
+			reads++
+			_ = tx.AddError(errors.New("database is locked"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Deferred, because do may end the test, and the fault must not reach the next one.
+	defer func() {
+		if err := queries.Remove(name); err != nil {
+			t.Error(err)
+		}
+	}()
+	dbcache.InvalidateAll()
+	do()
+	if reads == 0 {
+		t.Fatal("no setting was read, so this proves nothing")
+	}
+}
+
+// An administrator can turn passwords off. As long as the panel cannot read whether they did, a
+// right password must not sign in, and trying it must not use up the limit.
+func TestLoginIsRefusedWhileTheSettingForItCannotBeRead(t *testing.T) {
+	isolateLoginLimiter(t)
+	user := bindOAuthTestAccountWith2FA(t, "login-setting", "generic_login-setting", "")
+	f := &factorLogin{user: user}
+	router := loginRouter()
+	right := LoginRequest{Username: user.Username, Password: burstPassword}
+	db := dbcore.GetDBInstance()
+	store := func(value string) {
+		t.Helper()
+		if err := db.Save(&config.ConfigItem{Key: config.DisablePasswordLoginKey, Value: value}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { store("false") })
+	refused := func(t *testing.T) {
+		t.Helper()
+		for range int(loginIPBurst) + 1 {
+			w := postLogin(router, factorTestIP, right)
+			if w.Code != http.StatusInternalServerError || answerMessage(t, w) != loginFaultMessage || hasCookie(w, "session_token") {
+				t.Fatalf("answer %d %s, want 500 and no session", w.Code, w.Body.String())
+			}
+		}
+		if sessions, lines := f.sessions(t), f.audit(t); sessions != 0 || len(lines) != 0 {
+			t.Fatalf("%d sessions and the audit lines %q", sessions, lines)
+		}
+		requireWholeLimit(t, factorTestIP, loginAccountKey(user.Username))
+	}
+
+	// The setting has to come out of the fault as it went in.
+	for _, tc := range []struct {
+		name, stored string
+		afterwards   int
+	}{
+		{"passwords are turned off", "true", http.StatusForbidden},
+		{"passwords are allowed", "false", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store(tc.stored)
+			failSettingsReads(t, func() { refused(t) })
+			if w := postLogin(router, factorTestIP, right); w.Code != tc.afterwards {
+				t.Fatalf("after the fault: %d %s, want %d", w.Code, w.Body.String(), tc.afterwards)
+			}
+			if err := accounts.DeleteAllSessions(); err != nil {
+				t.Fatal(err)
+			}
+			db.Where("uuid = ?", user.UUID).Delete(&models.Log{})
+		})
+	}
+	t.Run("a value that is neither", func(t *testing.T) {
+		store(`"maybe"`)
+		refused(t)
+	})
 }
 
 func TestSessionCookieSecureFollowsRequestScheme(t *testing.T) {

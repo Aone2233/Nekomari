@@ -59,6 +59,10 @@ Nekomari's own.
   panel cannot tell whether the site is private, visitors get an error.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
+- **A database fault could let passwords in although they were turned off.** With "Disable password login" on,
+  a login that arrived while the setting could not be read went on as if passwords were allowed. It still
+  needed the right password and, with 2FA, the code. Such a login now fails with `500`, creates no session
+  and does not use up a try.
 - **Anybody could fill the audit log by opening `/api/logout`.** Every request left a `logged out` line, also
   without a login, and lines stay for 30 days. Now only a logout that ends a session is recorded, and the line
   names the account. If the database fails during a logout, the panel says that the session has not ended;

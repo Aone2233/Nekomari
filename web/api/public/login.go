@@ -24,6 +24,10 @@ type LoginRequest struct {
 
 const sessionCookieMaxAge = 2592000
 
+// loginFaultMessage answers a login that failed because of the panel and not because of what
+// was entered.
+const loginFaultMessage = "Failed to check the login. Try again."
+
 func setSessionCookie(c *gin.Context, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     "session_token",
@@ -37,8 +41,14 @@ func setSessionCookie(c *gin.Context, value string, maxAge int) {
 }
 
 func Login(c *gin.Context) {
-	DisablePasswordLogin, _ := config.GetAs[bool](config.DisablePasswordLoginKey, false)
-	if DisablePasswordLogin {
+	disabled, err := config.GetAs[bool](config.DisablePasswordLoginKey, false)
+	if err != nil {
+		// Whether passwords are allowed is not known, so they are not.
+		logger.Errorf("login", "Failed to read whether password login is disabled: %v", err)
+		api.RespondError(c, http.StatusInternalServerError, loginFaultMessage)
+		return
+	}
+	if disabled {
 		api.RespondError(c, http.StatusForbidden, "Password login is disabled")
 		return
 	}
@@ -123,7 +133,7 @@ func Login(c *gin.Context) {
 func failLogin(c *gin.Context, attempt *attempts.Attempt, err error) {
 	attempt.Refund()
 	logger.Errorf("login", "Failed to check the second factor of a login: %v", err)
-	api.RespondError(c, http.StatusInternalServerError, "Failed to check the login. Try again.")
+	api.RespondError(c, http.StatusInternalServerError, loginFaultMessage)
 }
 
 func Logout(c *gin.Context) {

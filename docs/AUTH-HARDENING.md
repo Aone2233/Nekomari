@@ -21,6 +21,7 @@ real defect (H1, below).
 | Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
 | Limits on the auto-discovery key and the share link key | **Implemented**, unreleased — `internal/attempts/secret.go`, `internal/sharelink/sharelink.go` |
 | Shared keys from a source of randomness that is meant for secrets | **Implemented**, unreleased — `frontend/src/utils/randomKey.ts` |
+| No password login while the setting for it cannot be read | **Implemented**, unreleased — `web/api/public/login.go` (`Login`) |
 | Audit lines only for logouts that end a session | **Implemented**, unreleased — `database/accounts/sessions.go` (`EndSession`) |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
@@ -513,7 +514,11 @@ Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsks
 
 ### Interaction
 
-- `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
+- `DisablePasswordLogin` short-circuits before the limiter; skip throttling there. While the setting
+  cannot be read, the login form answers `500` at the same point: no password is checked, no session
+  is created and no try is used up. Until 2026-12-30 such a login went on as if passwords were
+  allowed. A stored value that is neither `true` nor `false` cannot be read either;
+  `nekomari permit-login` replaces it.
 - A provider sign-in without 2FA is refused while the buckets are empty and never charges them.
   With 2FA its codes are charged as described above.
 - A saturated KDF (`503`) does not consume an attempt.
@@ -537,6 +542,10 @@ address. Right logins that arrive together must all get in and leave the limit u
 database fault must not skip the second factor. `web/router/login_burst_test.go` spreads one
 burst over the panel and both guides. The bursts for the other endpoints in the table above are
 in `web/api/admin/2fa_test.go`, `oauth_secondfactor_test.go` and `oauth_test.go`.
+
+`web/api/public/login_test.go` (`TestLoginIsRefusedWhileTheSettingForItCannotBeRead`) sends more
+right passwords than the limit allows while the setting cannot be read, and then checks that there
+is no session and no audit line, that the limit is untouched and that the setting is what it was.
 
 `web/api/public/logout_test.go` pins what a logout leaves behind: 50 requests for each kind of token
 that ends nothing, the number of writes, ten logouts of one session at once, and a database that
