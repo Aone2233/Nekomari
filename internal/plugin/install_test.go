@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -187,5 +188,45 @@ func TestInstallZipAcceptsRelativeIcon(t *testing.T) {
 	}
 	if info.Icon != "icon.svg" || info.Pages[0].Icon != "page.svg" {
 		t.Fatalf("icons = %+v", info)
+	}
+}
+
+// InstallZip has no way to ask anyone, so it must refuse to swap running code and
+// must do it before the installed files or the running instance are touched.
+func TestInstallZipRefusesToReplaceAnEnabledPlugin(t *testing.T) {
+	withTempDataDir(t)
+	pack := func(short, version string) string {
+		return writePluginZip(t, map[string]string{
+			"komari-plugin.json": `{"name":"Demo","short":"` + short + `","version":"` + version + `"}`,
+			"script.js":          `function load() {}`,
+		})
+	}
+	if _, err := InstallZip(pack("demo", "1.0.0")); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnabled("demo", true, true); err != nil {
+		t.Fatal(err)
+	}
+	// "Demo" is the same directory as "demo" on a case-insensitive filesystem.
+	for _, short := range []string{"demo", "Demo"} {
+		_, err := InstallZip(pack(short, "2.0.0"))
+		if !errors.Is(err, ErrReplaceUnauthorized) || InstallChangedPlugin(err) {
+			t.Fatalf("InstallZip(%s) error = %v, want an untouched refusal", short, err)
+		}
+	}
+	info, err := Manifest("demo")
+	if err != nil || info.Version != "1.0.0" || global.instanceFor("demo") == nil {
+		t.Fatalf("after the refusal: version %q, running %v, err %v", info.Version, global.instanceFor("demo") != nil, err)
+	}
+
+	// Disabled again, the package is inert and needs nobody's permission.
+	if err := SetEnabled("demo", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallZip(pack("demo", "2.0.0")); err != nil {
+		t.Fatal(err)
+	}
+	if global.instanceFor("demo") != nil {
+		t.Fatal("installing over a disabled plugin started it")
 	}
 }

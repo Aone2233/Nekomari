@@ -24,8 +24,8 @@ func TestSensitivePurposeRequiresASecondFactorAtInit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := &Store{Root: t.TempDir(), MaxSize: ChunkSize * 2, FreeSpace: unlimitedFreeSpace}
 	handler := NewHandler(store, map[Purpose]Finalizer{
-		PurposeBackup: func(Session) (Result, error) { return Result{Message: "ok"}, nil },
-		PurposeTheme:  func(Session) (Result, error) { return Result{Message: "ok"}, nil },
+		PurposeBackup: func(*gin.Context, Session) (Result, error) { return Result{Message: "ok"}, nil },
+		PurposeTheme:  func(*gin.Context, Session) (Result, error) { return Result{Message: "ok"}, nil },
 	})
 	handler.SensitivePurposes = map[Purpose]bool{PurposeBackup: true}
 

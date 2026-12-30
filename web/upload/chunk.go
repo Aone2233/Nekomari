@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Aone2233/nekomari/web/api"
 	"github.com/Aone2233/nekomari/web/backup"
 	"github.com/google/uuid"
 )
@@ -169,7 +170,12 @@ func (s *Store) Merge(uploadID string) (Session, error) {
 
 // Complete holds admission through finalization, so cancel/merge cannot remove
 // an archive while an installer or backup restorer is reading it.
-func (s *Store) Complete(uploadID string, finalize Finalizer) (Result, error) {
+//
+// The upload is removed whatever the outcome, with one exception: a finalizer
+// that refused for want of a second factor has changed nothing, so the chunks
+// stay for the caller to complete the same upload with a code. The session TTL
+// and an explicit cancel still bound it.
+func (s *Store) Complete(uploadID string, finalize func(Session) (Result, error)) (Result, error) {
 	release, ok := s.acquire(opComplete)
 	if !ok {
 		return Result{}, ErrBusy
@@ -179,8 +185,15 @@ func (s *Store) Complete(uploadID string, finalize Finalizer) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	defer s.cancel(uploadID)
-	return finalize(session)
+	keep := false
+	defer func() {
+		if !keep {
+			_ = s.cancel(uploadID)
+		}
+	}()
+	result, err := finalize(session)
+	_, keep = api.Sensitive2FARefusal(err)
+	return result, err
 }
 
 func (s *Store) merge(uploadID string) (Session, error) {

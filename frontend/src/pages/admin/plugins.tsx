@@ -27,6 +27,8 @@ import { toast } from "sonner";
 import Loading from "@/components/loading";
 import InlineSvgIcon from "@/components/InlineSvgIcon";
 import UploadDialog from "@/components/UploadDialog";
+import PluginReplaceDialog from "@/components/admin/PluginReplaceDialog";
+import { useSecondFactorPrompt } from "@/hooks/useSecondFactorPrompt";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
 import { useAccount } from "@/contexts/AccountContext";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
@@ -89,6 +91,11 @@ export default function PluginsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const uploadTaskRef = useRef<ChunkUploadTask | null>(null);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+  const {
+    refusal: replaceRefusal,
+    ask: askReplaceCode,
+    answer: answerReplaceCode,
+  } = useSecondFactorPrompt();
   const [toggling, setToggling] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState<PluginInfo | null>(
     null,
@@ -140,7 +147,9 @@ export default function PluginsPage() {
     }
     setUploading(true);
     setUploadProgress(0);
-    const task = createChunkUploadTask("/api/admin/upload");
+    const task = createChunkUploadTask("/api/admin/upload", {
+      onSecondFactor: askReplaceCode,
+    });
     uploadTaskRef.current = task;
     try {
       await task.upload("plugin", file, setUploadProgress);
@@ -612,6 +621,8 @@ export default function PluginsPage() {
         onFileSelected={uploadPlugin}
         closeLabel={t("common.cancel", "Cancel")}
       />
+
+      <PluginReplaceDialog refusal={replaceRefusal} onAnswer={answerReplaceCode} />
 
       {/* 删除确认 */}
       <Dialog.Root

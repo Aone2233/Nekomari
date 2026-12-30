@@ -32,6 +32,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import Loading from "@/components/loading";
+import PluginReplaceDialog from "@/components/admin/PluginReplaceDialog";
+import { useSecondFactorPrompt } from "@/hooks/useSecondFactorPrompt";
+import { assertApiSuccess } from "@/lib/apiResponse";
+import { secondFactorRefusal } from "@/lib/secondFactor";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { resolveI18nText, type I18nText } from "@/utils/i18nText";
 import type { PluginInfo } from "@/types/plugin";
@@ -117,6 +121,11 @@ export default function PluginMarketPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
+  const {
+    refusal: replaceRefusal,
+    ask: askReplaceCode,
+    answer: answerReplaceCode,
+  } = useSecondFactorPrompt();
   const [pluginToUninstall, setPluginToUninstall] =
     useState<MarketPlugin | null>(null);
   const [deletingPlugin, setDeletingPlugin] = useState<string | null>(null);
@@ -207,18 +216,34 @@ export default function PluginMarketPage() {
     const key = `${plugin.source_id}:${plugin.short}`;
     setInstalling(key);
     try {
-      const payload = await request("/api/admin/plugin/market/install", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source_id: plugin.source_id,
-          short: plugin.short,
-        }),
-      });
-      toast.success(
-        payload.message ||
-          t("plugin.market_install_success", "Plugin installed"),
-      );
+      let code = "";
+      for (;;) {
+        const response = await fetch("/api/admin/plugin/market/install", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(code ? { "X-2FA-Code": code } : {}),
+          },
+          body: JSON.stringify({
+            source_id: plugin.source_id,
+            short: plugin.short,
+          }),
+        });
+        const payload: unknown = await response.json().catch(() => null);
+        // Refused before anything was installed: ask for a code and repeat.
+        const refusal = secondFactorRefusal(response.status, payload);
+        if (!refusal) {
+          const result = assertApiSuccess(response, payload);
+          toast.success(
+            result.message ||
+              t("plugin.market_install_success", "Plugin installed"),
+          );
+          break;
+        }
+        const answer = await askReplaceCode(refusal);
+        if (!answer) return;
+        code = answer;
+      }
       await loadCatalog();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
@@ -630,6 +655,8 @@ export default function PluginMarketPage() {
           </Flex>
         </Dialog.Content>
       </Dialog.Root>
+
+      <PluginReplaceDialog refusal={replaceRefusal} onAnswer={answerReplaceCode} />
 
       {/* 卸载确认 */}
       <Dialog.Root

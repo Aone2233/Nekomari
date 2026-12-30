@@ -13,13 +13,49 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 )
 
-// InstallZip validates a plugin ZIP and extracts it into DataDir/<short>.
+// ErrReplaceUnauthorized is returned by InstallZip when the package would
+// replace an enabled plugin and nobody authorized that.
+var ErrReplaceUnauthorized = errors.New("replacing an enabled plugin requires authorization")
+
+// ReplaceAuthorizer decides whether an enabled plugin may be replaced by the
+// package whose validated manifest it receives. An error refuses the install
+// before anything is unloaded or removed.
+type ReplaceAuthorizer func(models.Plugin) error
+
+// partialInstallError marks a failure that happened once the installer had
+// started changing the installed plugin. The text is the cause's own.
+type partialInstallError struct{ cause error }
+
+func (e *partialInstallError) Error() string { return e.cause.Error() }
+func (e *partialInstallError) Unwrap() error { return e.cause }
+
+// InstallChangedPlugin reports whether a failed install had already started
+// changing the installed plugin, so callers can record it.
+func InstallChangedPlugin(err error) bool {
+	var partial *partialInstallError
+	return errors.As(err, &partial)
+}
+
+// InstallZip installs a package but refuses to replace an enabled plugin. It
+// fails closed so a new caller cannot swap running code by forgetting the
+// check; request handlers use InstallZipAuthorized.
+func InstallZip(zipPath string) (models.Plugin, error) {
+	return InstallZipAuthorized(zipPath, nil)
+}
+
+// InstallZipAuthorized validates a plugin ZIP and extracts it into DataDir/<short>.
 // The archive must contain komari-plugin.json at its root. Archive limits
 // mirror the theme package format; path-traversal entries reject the whole
 // package instead of being skipped. Reinstalling over a running plugin
 // unloads it first and restores it to its persisted enabled state when the
 // extraction succeeds.
-func InstallZip(zipPath string) (models.Plugin, error) {
+//
+// That restore is why replacing an enabled plugin needs authorization: the
+// approval hash covers the declared permissions and not the code, so a package
+// with the same short and permissions runs at once under the old grant. A
+// package for a disabled or unknown plugin stays inert until SetEnabled, which
+// has its own gate.
+func InstallZipAuthorized(zipPath string, authorize ReplaceAuthorizer) (models.Plugin, error) {
 	var info models.Plugin
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -64,37 +100,58 @@ func InstallZip(zipPath string) (models.Plugin, error) {
 		return info, err
 	}
 
+	// Read once: the same answer decides the authorization and the restart, so a
+	// plugin that was disabled at the check is never started by this install.
+	restart := global.stateStore().get(info.Short).Enabled
+	if global.stateStore().anyEnabled(info.Short) {
+		if authorize == nil {
+			return info, ErrReplaceUnauthorized
+		}
+		if err := authorize(info); err != nil {
+			return info, err
+		}
+	}
+
+	if err := replacePlugin(info, r.File, restart); err != nil {
+		return info, &partialInstallError{cause: err}
+	}
+	return info, nil
+}
+
+// replacePlugin swaps the installed files for the validated archive and brings
+// the plugin back up when it was enabled.
+func replacePlugin(info models.Plugin, files []*zip.File, restart bool) error {
 	if err := global.unload(info.Short); err != nil && !errors.Is(err, errNotLoaded) {
-		return info, fmt.Errorf("failed to unload running plugin %q before reinstall: %w", info.Short, err)
+		return fmt.Errorf("failed to unload running plugin %q before reinstall: %w", info.Short, err)
 	}
 
 	dir := filepath.Join(DataDir, info.Short)
 	if err := os.RemoveAll(dir); err != nil {
-		return info, fmt.Errorf("failed to remove existing plugin directory: %v", err)
+		return fmt.Errorf("failed to remove existing plugin directory: %v", err)
 	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return info, fmt.Errorf("failed to create plugin directory: %v", err)
+		return fmt.Errorf("failed to create plugin directory: %v", err)
 	}
-	if err := extractPluginArchive(r.File, dir); err != nil {
+	if err := extractPluginArchive(files, dir); err != nil {
 		_ = os.RemoveAll(dir)
-		return info, err
+		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, info.Entry)); err != nil {
 		_ = os.RemoveAll(dir)
-		return info, fmt.Errorf("plugin entry %s does not exist", info.Entry)
+		return fmt.Errorf("plugin entry %s does not exist", info.Entry)
 	}
 	for _, page := range info.Pages {
 		if _, err := os.Stat(filepath.Join(dir, page.File)); err != nil {
 			_ = os.RemoveAll(dir)
-			return info, fmt.Errorf("plugin page %s does not exist", page.File)
+			return fmt.Errorf("plugin page %s does not exist", page.File)
 		}
 	}
-	if global.stateStore().get(info.Short).Enabled {
+	if restart {
 		if err := global.restartPlugin(info.Short); err != nil {
-			return info, fmt.Errorf("plugin reinstalled but reload failed: %w", err)
+			return fmt.Errorf("plugin reinstalled but reload failed: %w", err)
 		}
 	}
-	return info, nil
+	return nil
 }
 
 func validatePluginArchive(files []*zip.File) error {

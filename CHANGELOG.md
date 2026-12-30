@@ -6,6 +6,20 @@ This fork is based on Komari `1.5.0-fix1` (commit `0ca87aa`, the last release be
 upstream was archived); see [FORK.md](./FORK.md) for provenance. Releases below are
 Nekomari's own.
 
+## [Unreleased]
+
+- **Replacing an enabled plugin needed no second factor.** Enabling a plugin has asked for one since
+  2026-12-09, on the reasoning that an installed package does nothing until it is enabled. A reinstall
+  breaks that: the installer restarts an enabled plugin, and the approval covers its declared
+  permissions, not its code, so a package with the same short name and permissions ran immediately from
+  a session cookie alone. Uploads and market installs now refuse with `403` before touching the
+  installed plugin, and the panel asks for the code and continues without uploading the file again. New
+  and disabled plugins install as before, and accounts without 2FA see no change.
+- **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
+  version and where it came from, including an install that failed after it began changing files.
+- **Uploading a theme left no audit line.** The older import and the market install already wrote one;
+  the chunked upload now records the theme and its version too.
+
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 
 Panel-only. No schema change, no wire change, the Agent is untouched, and `latest`/`1.8` do not move.

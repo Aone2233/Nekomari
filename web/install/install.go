@@ -93,7 +93,7 @@ func (c *Controller) status(ctx *gin.Context) {
 	api.RespondSuccess(ctx, Status{State: state, Required: state != "completed"})
 }
 
-func (c *Controller) finalizeBackupUpload(session upload.Session) (upload.Result, error) {
+func (c *Controller) finalizeBackupUpload(_ *gin.Context, session upload.Session) (upload.Result, error) {
 	archive, err := os.Open(session.ArchivePath)
 	if err != nil {
 		return upload.Result{}, fmt.Errorf("open merged backup: %w", err)

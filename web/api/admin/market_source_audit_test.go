@@ -30,19 +30,7 @@ import (
 // claim a channel appeared or disappeared when nothing did.
 func TestMarketSourceMutationsWriteAuditLines(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	if dbcore.ReadyDBInstance() == nil {
-		t.Chdir(t.TempDir())
-		if err := os.MkdirAll("data", 0o755); err != nil {
-			t.Fatalf("create data directory: %v", err)
-		}
-		oldType, oldFile := flags.DatabaseType, flags.DatabaseFile
-		t.Cleanup(func() { flags.DatabaseType, flags.DatabaseFile = oldType, oldFile })
-		flags.DatabaseType = flags.DatabaseTypeSQLite
-		flags.DatabaseFile = "file:" + filepath.ToSlash(filepath.Join("data", "komari.db"))
-		if err := dbcore.Initialize(); err != nil {
-			t.Fatalf("initialise the test database: %v", err)
-		}
-	}
+	readyAuditDB(t)
 
 	for _, tc := range marketSourceAuditCases() {
 		t.Run(tc.label, func(t *testing.T) {
@@ -159,6 +147,24 @@ func createdSourceID(t *testing.T, recorder *httptest.ResponseRecorder) string {
 // assertMarketAuditLines compares the actor's whole audit history with the lines
 // the test expects, so a test cannot pass by finding one right line while a
 // misleading second one sits beside it.
+// readyAuditDB opens a temporary database unless an earlier test already did.
+func readyAuditDB(t *testing.T) {
+	t.Helper()
+	if dbcore.ReadyDBInstance() == nil {
+		t.Chdir(t.TempDir())
+		if err := os.MkdirAll("data", 0o755); err != nil {
+			t.Fatalf("create data directory: %v", err)
+		}
+		oldType, oldFile := flags.DatabaseType, flags.DatabaseFile
+		t.Cleanup(func() { flags.DatabaseType, flags.DatabaseFile = oldType, oldFile })
+		flags.DatabaseType = flags.DatabaseTypeSQLite
+		flags.DatabaseFile = "file:" + filepath.ToSlash(filepath.Join("data", "komari.db"))
+		if err := dbcore.Initialize(); err != nil {
+			t.Fatalf("initialise the test database: %v", err)
+		}
+	}
+}
+
 func assertMarketAuditLines(t *testing.T, actor string, want ...string) {
 	t.Helper()
 	var entries []models.Log
@@ -179,6 +185,6 @@ func assertMarketAuditLines(t *testing.T, actor string, want ...string) {
 		delete(missing, entry.Message)
 	}
 	for message := range missing {
-		t.Errorf("%s performed a source mutation with no audit line for %q", actor, message)
+		t.Errorf("%s performed an action with no audit line for %q", actor, message)
 	}
 }
