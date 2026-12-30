@@ -230,7 +230,8 @@ func TestRevocationHoldsAgainstConcurrentLookups(t *testing.T) {
 func TestPrincipalIsCurrentUntilAccessIsTakenAway(t *testing.T) {
 	password := "another-test-password"
 	for name, change := range map[string]func(account, token string) error{
-		"logout":                   func(_, token string) error { return DeleteSession(token) },
+		"logout":                   func(_, token string) error { _, err := EndSession(token); return err },
+		"session revoked":          func(_, token string) error { return DeleteSession(token) },
 		"all sessions revoked":     func(_, _ string) error { return DeleteAllSessions() },
 		"other sessions revoked":   func(account, _ string) error { return DeleteOtherSessions(account, "kept") },
 		"expired sessions removed": func(_, _ string) error { return RemoveExpiredSessions() },

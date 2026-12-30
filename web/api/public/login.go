@@ -128,8 +128,17 @@ func failLogin(c *gin.Context, attempt *attempts.Attempt, err error) {
 
 func Logout(c *gin.Context) {
 	session, _ := c.Cookie("session_token")
-	accounts.DeleteSession(session)
+	uuid, err := accounts.EndSession(session)
 	setSessionCookie(c, "", -1)
-	auditlog.Log(c.ClientIP(), "", "logged out", "logout")
+	if err != nil {
+		// The session may still work for anyone who has its token.
+		logger.Errorf("login", "Failed to end a session at logout: %v", err)
+		api.RespondError(c, http.StatusInternalServerError, "This browser is signed out, but the panel failed to end the session.")
+		return
+	}
+	// Anybody can open this address, so only a session that ended goes into the audit log.
+	if uuid != "" {
+		auditlog.Log(c.ClientIP(), uuid, "logged out", "logout")
+	}
 	c.Redirect(302, "/")
 }

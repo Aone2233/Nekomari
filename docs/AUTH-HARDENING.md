@@ -21,6 +21,7 @@ real defect (H1, below).
 | Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
 | Limits on the auto-discovery key and the share link key | **Implemented**, unreleased — `internal/attempts/secret.go`, `internal/sharelink/sharelink.go` |
 | Shared keys from a source of randomness that is meant for secrets | **Implemented**, unreleased — `frontend/src/utils/randomKey.ts` |
+| Audit lines only for logouts that end a session | **Implemented**, unreleased — `database/accounts/sessions.go` (`EndSession`) |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -470,6 +471,21 @@ not serialize it. Pinned by `TestSessionListNamesSessionsWithoutTheirTokens` and
 calls every `get` and `list` method as an admin and looks for session tokens, password hashes,
 2FA secrets, API keys and agent tokens in what comes back.
 
+### What a logout leaves behind
+
+`GET /api/logout` needs no login, so anybody can send it any token as often as they like.
+`accounts.EndSession` looks the token up, deletes the session and returns the account whose session
+it was. Only then does `Logout` write `logged out` to the audit log, with that account. Until
+2026-12-30 every request left such a line, without an account, and the lines stay for 30 days.
+
+- A token that signs nobody in ends nothing: no cookie, or one that is made up, expired or already
+  ended, or whose account is gone. The caller is sent to the home page as after any logout.
+- The lookup comes before the delete. It remembers unknown tokens for ten seconds, where a delete
+  takes the write lock of the database for each of them.
+- Of several logouts of one session that arrive together, only the one that deleted it is logged.
+- If the database fails, the session may still work for somebody who has its token. The answer is
+  `500` and says so, and nothing is logged as a logout. The browser forgets its cookie in any case.
+
 ### Where an agent token can be read
 
 Whoever holds a node's agent token can report as that node. `admin:getClientToken` is the way to
@@ -521,6 +537,11 @@ address. Right logins that arrive together must all get in and leave the limit u
 database fault must not skip the second factor. `web/router/login_burst_test.go` spreads one
 burst over the panel and both guides. The bursts for the other endpoints in the table above are
 in `web/api/admin/2fa_test.go`, `oauth_secondfactor_test.go` and `oauth_test.go`.
+
+`web/api/public/logout_test.go` pins what a logout leaves behind: 50 requests for each kind of token
+that ends nothing, the number of writes, ten logouts of one session at once, and a database that
+fails at the lookup or at the delete. `web/router/sessions_test.go`
+(`TestOnlyALogoutThatEndsASessionIsAudited`) repeats the main cases through the real router.
 
 `web/api/sensitive_2fa_limit_test.go` pins the limit on the codes of sensitive operations: 60
 wrong codes at once of which five are checked, right codes at once that all pass and cost

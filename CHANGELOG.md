@@ -59,6 +59,10 @@ Nekomari's own.
   panel cannot tell whether the site is private, visitors get an error.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
+- **Anybody could fill the audit log by opening `/api/logout`.** Every request left a `logged out` line, also
+  without a login, and lines stay for 30 days. Now only a logout that ends a session is recorded, and the line
+  names the account. If the database fails during a logout, the panel says that the session has not ended;
+  before, it reported and logged a normal logout.
 - **The buttons that generate keys used a source of randomness that is not meant for secrets.** This concerns
   the auto-discovery key and the key of a temporary share link. Both now come from the browser's
   cryptographic generator, with the same length and characters. Existing keys keep working; to replace one,
