@@ -3,6 +3,7 @@ package plugin
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -12,11 +13,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aone2233/nekomari/pkg/jsruntime"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/httpbody"
 	"github.com/dop251/goja"
+	"github.com/gorilla/websocket"
 )
 
 // hookKind identifies the HTTP hook phase.
@@ -35,6 +38,7 @@ type hookEntry struct {
 	host      *jsruntime.Host
 	matcher   *hookMatcher // nil matches every request
 	bodyLimit int64        // plugin-declared maxHTTPBodyBytes (0 = default)
+	asyncNote sync.Once    // see watchHook
 }
 
 // hookMatcher optionally restricts a hook to matching requests. A nil
@@ -155,14 +159,23 @@ func maxHookBodyLimit(hooks []*hookEntry) int64 {
 	return limit
 }
 
-// wrapHandler installs the hook chain around the application handler. WebSocket
-// upgrades pass through untouched because the response cannot be buffered.
+// wrapHandler installs the hook chain around the application handler.
 // Hooks with a path/method filter only run for matching requests; unfiltered
 // requests skip both the hook chain and its body buffering.
-func (m *Manager) wrapHandler(next http.Handler) http.Handler {
+//
+// The panel's own WebSocket endpoints have the ws hooks instead, so that a request hook
+// that fails does not cut off every agent.
+func (m *Manager) wrapHandler(panel http.Handler) http.Handler {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if front := m.front.Load(); front != nil {
+			front.ServeHTTP(w, r)
+		} else {
+			panel.ServeHTTP(w, r)
+		}
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isUpgradeRequest(r) {
-			next.ServeHTTP(w, r)
+		if opensPanelSocket(r) {
+			panel.ServeHTTP(w, r)
 			return
 		}
 		reqHooks := filterHooks(m.hooksOf(hookRequest), r)
@@ -179,6 +192,9 @@ func (m *Manager) wrapHandler(next http.Handler) http.Handler {
 				http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 				return
 			}
+			// A copy, because the server goes on using the original, for one thing to
+			// tell whether it is answering a HEAD request.
+			req = r.Clone(r.Context())
 			for _, hook := range reqHooks {
 				body, err = m.runRequestHook(req, body, hook)
 				if err != nil {
@@ -187,7 +203,8 @@ func (m *Manager) wrapHandler(next http.Handler) http.Handler {
 					return
 				}
 			}
-			req = requestWithBody(req, body)
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.ContentLength = int64(len(body))
 		}
 
 		if len(respHooks) == 0 {
@@ -195,7 +212,10 @@ func (m *Manager) wrapHandler(next http.Handler) http.Handler {
 			return
 		}
 		bw := newBufferedResponseWriter(w)
-		next.ServeHTTP(bw, req)
+		next.ServeHTTP(bw, withoutPageValidators(req))
+		if bw.wasHijacked() {
+			return
+		}
 		for _, hook := range respHooks {
 			if err := m.runResponseHook(req, bw, hook); err != nil {
 				m.logHookError(hook, err)
@@ -205,43 +225,104 @@ func (m *Manager) wrapHandler(next http.Handler) http.Handler {
 	})
 }
 
+// opensPanelSocket reports whether r starts a WebSocket on an endpoint that accepts one.
+// The headers alone prove nothing: any visitor can send them with any request, and a
+// plugin may guard a page with a request hook. An endpoint that is missing here only
+// gets its handshakes run through the request hooks.
+func opensPanelSocket(r *http.Request) bool {
+	if r.Method != http.MethodGet || !websocket.IsWebSocketUpgrade(r) {
+		return false
+	}
+	switch path := r.URL.Path; path {
+	case "/api/clients", "/api/clients/terminal", "/api/clients/v2/rpc", "/api/rpc2":
+		return true
+	default:
+		client, isClient := strings.CutPrefix(path, "/api/admin/client/")
+		client, isTerminal := strings.CutSuffix(client, "/terminal")
+		return isClient && isTerminal && !strings.Contains(client, "/")
+	}
+}
+
+// withoutPageValidators returns a request for a page without its cache validators. They
+// belong to the page as the handler writes it, so a 304 would leave the browser with a
+// copy from before a plugin was installed, changed or removed.
+func withoutPageValidators(r *http.Request) *http.Request {
+	if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return r
+	}
+	r = r.Clone(r.Context())
+	r.Header.Del("If-None-Match")
+	r.Header.Del("If-Modified-Since")
+	return r
+}
+
+// property returns a property of a script object, or nil when it is missing, undefined
+// or null.
+func property(obj *goja.Object, name string) goja.Value {
+	value := obj.Get(name)
+	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
+		return nil
+	}
+	return value
+}
+
+// bodyProperty returns the body a hook left on its object. null empties it.
+func bodyProperty(vm *goja.Runtime, obj *goja.Object, original []byte) []byte {
+	value := obj.Get("body")
+	if value == nil || goja.IsUndefined(value) {
+		return original
+	}
+	if goja.IsNull(value) {
+		return []byte{}
+	}
+	return append([]byte{}, contentBytes(vm, value)...)
+}
+
+// headersProperty returns the headers a hook left on its object.
+func headersProperty(vm *goja.Runtime, obj *goja.Object, original http.Header) http.Header {
+	var raw map[string]any
+	if value := property(obj, "headers"); value == nil || vm.ExportTo(value, &raw) != nil {
+		return original
+	}
+	return normalizeHeader(raw)
+}
+
 // runRequestHook runs one request hook on its plugin event loop, applies the
 // JS-side modifications to the request, and returns the (possibly replaced)
 // request body.
 func (m *Manager) runRequestHook(r *http.Request, body []byte, h *hookEntry) ([]byte, error) {
-	nextBody := body
+	name := "plugin request hook " + h.short
+	context := hookContext{remoteIP: m.clientIP(r), userAgent: r.UserAgent()}
+	// The changes are collected here and applied below. A hook that runs out of time
+	// keeps running, and must not touch a request that has moved on.
+	next, nextBody := *r, body
 	var hookErr error
-	queued, timedOut := runHookTurn(h.host, "plugin request hook "+h.short, func(vm *goja.Runtime) {
-		reqObj := hookRequestObject(vm, r, nextBody)
-		hookErr = h.host.RunJob(vm, "plugin request hook "+h.short, func() error {
-			_, err := h.fn(goja.Undefined(), reqObj)
-			return err
-		})
-		if hookErr != nil {
-			return
-		}
-		if value := reqObj.Get("method"); value != nil && !goja.IsUndefined(value) {
-			if method := strings.ToUpper(strings.TrimSpace(value.String())); method != "" {
-				r.Method = method
+	queued, timedOut := runHookTurn(h.host, h.host.Timeout(), func(vm *goja.Runtime) {
+		hookErr = h.host.RunJob(vm, name, func() error {
+			target := r.URL.RequestURI()
+			req := requestObject(vm, r, body, context.object(vm))
+			result, err := h.fn(goja.Undefined(), req)
+			if err != nil {
+				return err
 			}
-		}
-		if value := reqObj.Get("url"); value != nil && !goja.IsUndefined(value) {
-			if raw := strings.TrimSpace(value.String()); raw != "" {
-				if parsed, err := url.Parse(raw); err == nil {
-					r.URL = parsed
-					r.RequestURI = raw
+			m.watchHook(h, vm, result)
+			if value := property(req, "method"); value != nil {
+				if method := strings.ToUpper(strings.TrimSpace(value.String())); method != "" {
+					next.Method = method
 				}
 			}
-		}
-		if value := reqObj.Get("headers"); value != nil && !goja.IsUndefined(value) {
-			var raw map[string]any
-			if err := vm.ExportTo(value, &raw); err == nil {
-				r.Header = normalizeHeader(raw)
+			// Only a changed URL is parsed, the way the server parses a request line. For
+			// "//host/path" that differs from other URLs: it is all path.
+			if value := property(req, "url"); value != nil && value.String() != target {
+				raw := strings.TrimSpace(value.String())
+				if parsed, err := url.ParseRequestURI(raw); err == nil {
+					next.URL, next.RequestURI = parsed, raw
+				}
 			}
-		}
-		if value := reqObj.Get("body"); value != nil && !goja.IsUndefined(value) {
-			nextBody = []byte(value.String())
-		}
+			next.Header = headersProperty(vm, req, r.Header)
+			nextBody = bodyProperty(vm, req, body)
+			return nil
+		})
 	})
 	if !queued {
 		return body, errors.New("plugin runtime is closed")
@@ -249,38 +330,40 @@ func (m *Manager) runRequestHook(r *http.Request, body []byte, h *hookEntry) ([]
 	if timedOut {
 		return body, errors.New("plugin request hook timed out")
 	}
-	return nextBody, hookErr
+	if hookErr != nil {
+		return body, hookErr
+	}
+	r.Method, r.URL, r.RequestURI, r.Header = next.Method, next.URL, next.RequestURI, next.Header
+	return nextBody, nil
 }
 
 // runResponseHook runs one response hook on its plugin event loop and applies
 // the JS-side modifications to the captured response.
 func (m *Manager) runResponseHook(r *http.Request, bw *bufferedResponseWriter, h *hookEntry) error {
+	name := "plugin response hook " + h.short
+	context := hookContext{remoteIP: m.clientIP(r), userAgent: r.UserAgent()}
+	status, header, body := bw.status(), bw.Header().Clone(), bw.bodyBytes()
+	// The script gets readable text. If it leaves that alone, the client gets the
+	// original bytes.
+	readable, ok := decodeBody(header, body, bw.limit)
+	if !ok {
+		readable = body
+	}
+	nextStatus, nextHeader, nextBody := status, header, readable
 	var hookErr error
-	queued, timedOut := runHookTurn(h.host, "plugin response hook "+h.short, func(vm *goja.Runtime) {
-		resObj := hookResponseObject(vm, bw)
-		hookErr = h.host.RunJob(vm, "plugin response hook "+h.short, func() error {
-			_, err := h.fn(goja.Undefined(), hookRequestObject(vm, r, nil), resObj)
-			return err
-		})
-		if hookErr != nil {
-			return
-		}
-		status := bw.status()
-		if value := resObj.Get("statusCode"); value != nil && !goja.IsUndefined(value) {
-			status = int(value.ToInteger())
-		}
-		header := bw.Header().Clone()
-		if value := resObj.Get("headers"); value != nil && !goja.IsUndefined(value) {
-			var raw map[string]any
-			if err := vm.ExportTo(value, &raw); err == nil {
-				header = normalizeHeader(raw)
+	queued, timedOut := runHookTurn(h.host, h.host.Timeout(), func(vm *goja.Runtime) {
+		hookErr = h.host.RunJob(vm, name, func() error {
+			res := hookResponseObject(vm, status, header, readable)
+			result, err := h.fn(goja.Undefined(), requestObject(vm, r, nil, context.object(vm)), res)
+			if err != nil {
+				return err
 			}
-		}
-		responseBody := bw.bodyBytes()
-		if value := resObj.Get("body"); value != nil && !goja.IsUndefined(value) {
-			responseBody = []byte(value.String())
-		}
-		bw.apply(status, header, responseBody)
+			m.watchHook(h, vm, result)
+			nextStatus = statusProperty(res, status)
+			nextHeader = headersProperty(vm, res, header)
+			nextBody = bodyProperty(vm, res, readable)
+			return nil
+		})
 	})
 	if !queued {
 		return errors.New("plugin runtime is closed")
@@ -289,23 +372,79 @@ func (m *Manager) runResponseHook(r *http.Request, bw *bufferedResponseWriter, h
 		return errors.New("plugin response hook timed out")
 	}
 	if bw.passedThrough() {
-		_, _ = m.logStore(h.short).Write([]byte(
-			fmt.Sprintf("[plugin] response exceeded the %d-byte hook buffer limit and was sent to the client unmodified\n", maxHookBufferBytes)))
+		m.logLine(h.short, fmt.Sprintf("response exceeded the %d-byte hook buffer limit and was sent to the client unmodified", maxHookBufferBytes))
 	}
-	return hookErr
+	if hookErr != nil {
+		return hookErr
+	}
+	if bytes.Equal(nextBody, readable) {
+		nextBody = body
+	} else {
+		dropBodyHeaders(nextHeader, header)
+	}
+	bw.apply(nextStatus, nextHeader, nextBody)
+	return nil
 }
 
-// runHookTurn queues one hook callback on the plugin event loop and waits
-// for it with the runtime timeout. It reports whether the job was queued and
-// whether it timed out.
-func runHookTurn(host *jsruntime.Host, name string, job func(vm *goja.Runtime)) (queued, timedOut bool) {
-	return runHookTurnTimeout(host, name, host.Timeout(), job)
+// dropBodyHeaders removes what the headers still say about a body that was replaced. A
+// stale Content-Length truncates or hangs the client, and a stale ETag keeps the
+// replaced body in caches after the plugin is gone. Go computes the length again.
+func dropBodyHeaders(header, original http.Header) {
+	header.Del("Content-Length")
+	for _, name := range []string{"Content-Encoding", "ETag", "Last-Modified", "Accept-Ranges"} {
+		if header.Get(name) == original.Get(name) {
+			header.Del(name)
+		}
+	}
 }
 
-// runHookTurnTimeout is runHookTurn with an explicit wait budget. The
-// callback keeps running on the plugin loop after a timeout; the waiter gives
-// up and the caller falls back to passing the message through.
-func runHookTurnTimeout(host *jsruntime.Host, name string, timeout time.Duration, job func(vm *goja.Runtime)) (queued, timedOut bool) {
+// decodeBody returns the text of a response body, or false when the host cannot undo
+// its encoding within limit bytes.
+func decodeBody(header http.Header, body []byte, limit int) ([]byte, bool) {
+	switch strings.ToLower(header.Get("Content-Encoding")) {
+	case "", "identity":
+		return body, true
+	case "gzip":
+		reader, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, false
+		}
+		text, err := io.ReadAll(io.LimitReader(reader, int64(limit)+1))
+		return text, err == nil && len(text) <= limit
+	default:
+		return nil, false
+	}
+}
+
+// watchHook logs the failure of an async hook, and once per hook that it was still
+// running when the panel moved on. Nothing waits for it, so what it changes or returns
+// after its first real await has no effect, which would otherwise go unnoticed.
+func (m *Manager) watchHook(h *hookEntry, vm *goja.Runtime, result goja.Value) {
+	if m.watchPromise(h.host, vm, h.short, string(h.kind)+" hook", result) {
+		return
+	}
+	h.asyncNote.Do(func() {
+		m.logLine(h.short, string(h.kind)+" hook is async: what it changes or returns after waiting for a promise is ignored")
+	})
+}
+
+// runHookTurn queues one hook callback on the plugin event loop and waits for it. It
+// reports whether the job was queued and whether the wait timed out. A callback that is
+// running at that point goes on; one that did not start yet is dropped, so a plugin that
+// is slower than its traffic does not pile up work whose result nobody uses.
+func runHookTurn(host *jsruntime.Host, timeout time.Duration, job func(vm *goja.Runtime)) (queued, timedOut bool) {
+	var abandoned atomic.Bool
+	queued, timedOut = runLateHookTurn(host, timeout, func(vm *goja.Runtime) {
+		if !abandoned.Load() {
+			job(vm)
+		}
+	})
+	abandoned.Store(timedOut)
+	return queued, timedOut
+}
+
+// runLateHookTurn is runHookTurn for a callback that must run even when it is late.
+func runLateHookTurn(host *jsruntime.Host, timeout time.Duration, job func(vm *goja.Runtime)) (queued, timedOut bool) {
 	done := make(chan struct{})
 	if !host.RunOnLoop(func(vm *goja.Runtime) {
 		defer close(done)
@@ -356,41 +495,34 @@ var newHookTimer = func(d time.Duration) hookTimer {
 }
 
 func (m *Manager) logHookError(h *hookEntry, err error) {
-	_, _ = m.logStore(h.short).Write([]byte("[plugin] hook error: " + err.Error() + "\n"))
+	m.logLine(h.short, "hook error: "+err.Error())
 }
 
-// hookRequestObject builds the mutable JS request object.
-func hookRequestObject(vm *goja.Runtime, r *http.Request, body []byte) *goja.Object {
+// requestObject builds the mutable JS request object.
+func requestObject(vm *goja.Runtime, r *http.Request, body []byte, context *goja.Object) *goja.Object {
 	req := vm.NewObject()
 	_ = req.Set("method", r.Method)
 	_ = req.Set("url", r.URL.RequestURI())
 	_ = req.Set("headers", headerToMap(r.Header))
-	query := make(map[string]string, len(r.URL.Query()))
+	query := make(map[string]string)
 	for name, values := range r.URL.Query() {
 		query[name] = strings.Join(values, ",")
 	}
 	_ = req.Set("query", query)
 	_ = req.Set("body", string(body))
-	_ = req.Set("context", hookRequestContext(vm, r))
+	_ = req.Set("context", context)
 	return req
 }
 
 // hookResponseObject builds the mutable JS response object from the captured
 // response.
-func hookResponseObject(vm *goja.Runtime, bw *bufferedResponseWriter) *goja.Object {
+func hookResponseObject(vm *goja.Runtime, status int, header http.Header, body []byte) *goja.Object {
 	res := vm.NewObject()
-	_ = res.Set("statusCode", bw.status())
+	_ = res.Set("statusCode", status)
 	_ = res.Set("statusMessage", "")
-	_ = res.Set("headers", headerToMap(bw.Header()))
-	_ = res.Set("body", string(bw.bodyBytes()))
+	_ = res.Set("headers", headerToMap(header))
+	_ = res.Set("body", string(body))
 	return res
-}
-
-func requestWithBody(r *http.Request, body []byte) *http.Request {
-	clone := r.Clone(r.Context())
-	clone.Body = io.NopCloser(bytes.NewReader(body))
-	clone.ContentLength = int64(len(body))
-	return clone
 }
 
 func normalizeHeader(raw map[string]any) http.Header {
@@ -473,7 +605,16 @@ func (b *bufferedResponseWriter) passedThrough() bool {
 	return b.passthrough
 }
 
+func (b *bufferedResponseWriter) wasHijacked() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.hijacked
+}
+
 func (b *bufferedResponseWriter) Header() http.Header { return b.header }
+
+// Unwrap lets http.ResponseController reach the connection's deadlines.
+func (b *bufferedResponseWriter) Unwrap() http.ResponseWriter { return b.underlying }
 
 func (b *bufferedResponseWriter) WriteHeader(code int) {
 	b.mu.Lock()
@@ -527,6 +668,10 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 func (b *bufferedResponseWriter) status() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.statusLocked()
+}
+
+func (b *bufferedResponseWriter) statusLocked() int {
 	if !b.wroteHeader {
 		return http.StatusOK
 	}
@@ -545,19 +690,11 @@ func (b *bufferedResponseWriter) apply(status int, header http.Header, body []by
 	if b.streaming {
 		return // already streamed to the client; hooks cannot rewrite it
 	}
-	bodyChanged := !bytes.Equal(body, b.body.Bytes())
 	b.statusCode = status
 	b.wroteHeader = true
 	b.header = header
 	b.body.Reset()
 	_, _ = b.body.Write(body)
-	if bodyChanged {
-		// The rewritten body differs from the original response; a
-		// Content-Length copied from it is now stale and would truncate or
-		// hang the client. Drop it so Go recomputes the length (or falls
-		// back to chunked encoding).
-		b.header.Del("Content-Length")
-	}
 }
 
 func (b *bufferedResponseWriter) flushTo(w http.ResponseWriter) {
@@ -566,7 +703,7 @@ func (b *bufferedResponseWriter) flushTo(w http.ResponseWriter) {
 		b.mu.Unlock()
 		return // passthrough already forwarded everything
 	}
-	status, body, header := b.statusCode, append([]byte(nil), b.body.Bytes()...), b.header.Clone()
+	status, body, header := b.statusLocked(), append([]byte(nil), b.body.Bytes()...), b.header.Clone()
 	b.mu.Unlock()
 	for name, values := range header {
 		for _, value := range values {
@@ -594,7 +731,8 @@ func (b *bufferedResponseWriter) Flush() {
 		// First Flush: switch to passthrough mode and forward the buffered
 		// response to the real writer immediately.
 		b.streaming = true
-		status, body, header := b.statusCode, append([]byte(nil), b.body.Bytes()...), b.header.Clone()
+		b.forwarded = true
+		status, body, header := b.statusLocked(), append([]byte(nil), b.body.Bytes()...), b.header.Clone()
 		b.mu.Unlock()
 		b.writeThrough(status, header)
 		_, _ = b.underlying.Write(body)
@@ -614,13 +752,6 @@ func (b *bufferedResponseWriter) writeThrough(status int, header http.Header) {
 		}
 	}
 	b.underlying.WriteHeader(status)
-}
-
-func (b *bufferedResponseWriter) ReadFrom(r io.Reader) (int64, error) {
-	if !b.wroteHeader {
-		b.WriteHeader(http.StatusOK)
-	}
-	return io.Copy(b, r)
 }
 
 func (b *bufferedResponseWriter) CloseNotify() <-chan bool {

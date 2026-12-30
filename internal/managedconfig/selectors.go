@@ -119,24 +119,22 @@ func ResolveForOutput(values map[string]any, items []models.ManagedThemeConfigur
 	return nil
 }
 
-func NodeIDs(value any) []string {
-	raw, ok := value.(string)
-	if !ok {
-		return nil
-	}
-	var ids []string
-	if json.Unmarshal([]byte(raw), &ids) != nil {
-		return nil
-	}
-	return ids
-}
+func NodeIDs(value any) []string { return selected[string](value) }
 
-func PingTaskIDs(value any) []uint {
-	raw, ok := value.(string)
-	if !ok {
-		return nil
+func PingTaskIDs(value any) []uint { return selected[uint](value) }
+
+// selected reads a selector's value: the JSON text that the admin pages save, or an array
+// such as ResolveForOutput returns, which a client may send back as it got it.
+func selected[T any](value any) []T {
+	raw, isText := value.(string)
+	if !isText {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil
+		}
+		raw = string(encoded)
 	}
-	var ids []uint
+	var ids []T
 	if json.Unmarshal([]byte(raw), &ids) != nil {
 		return nil
 	}

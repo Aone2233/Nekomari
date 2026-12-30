@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Box, Button, Flex, Heading, Tabs } from "@radix-ui/themes";
+import { Box, Button, Flex, Heading, Tabs, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
 import {
   SettingCard,
@@ -19,6 +19,7 @@ import SelectorDialog from "@/components/SelectorDialog";
 import { useNodeList } from "@/contexts/NodeListContext";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import type { I18nText } from "@/utils/i18nText";
+import { plainHtml } from "@/utils/plainHtml";
 
 export interface ConfigFormItem {
   key?: string;
@@ -49,10 +50,10 @@ interface PingTaskResponse {
 
 const MAX_SELECTED_NAMES_LENGTH = 50;
 
+// The form writes a selection as JSON text; the panel answers with the array itself.
 function parseSelectionValue(value: unknown): string[] {
-  if (typeof value !== "string") return [];
   try {
-    const source = JSON.parse(value);
+    const source = typeof value === "string" ? JSON.parse(value) : value;
     if (!Array.isArray(source)) return [];
     return source
       .filter(
@@ -130,8 +131,62 @@ function ConfigSelectionField({
   );
 }
 
+// Keeps the text as it was typed. "1.0" is the number 1, and writing "1" back into the
+// field would turn 1.05 into 15.
+function ConfigNumberField({
+  title,
+  description,
+  value,
+  onValueChange,
+}: {
+  title?: string;
+  description?: string;
+  value: unknown;
+  onValueChange: (value: number | undefined) => void;
+}) {
+  const [text, setText] = useState("");
+  const shown = value === undefined ? "" : String(value);
+  return (
+    <SettingCardShortTextInput
+      title={title}
+      description={description}
+      type="number"
+      showSaveButton={false}
+      value={text !== "" && Number(text) === value ? text : shown}
+      onChange={(e) => {
+        setText(e.target.value);
+        onValueChange(e.target.value === "" ? undefined : Number(e.target.value));
+      }}
+    />
+  );
+}
+
+// The theme or plugin supplies this text, and it may be a whole settings page in a frame.
+function ConfigText({ html, runHtml }: { html: string; runHtml: boolean }) {
+  const { t } = useTranslation();
+  const plain = useMemo(() => (runHtml ? undefined : plainHtml(html)), [html, runHtml]);
+  return (
+    <>
+      <Box
+        className="km-config-textbox"
+        dangerouslySetInnerHTML={{ __html: plain ? plain.html : html }}
+      />
+      {plain?.reduced && (
+        <Text size="1" color="gray">
+          {t(
+            "plugin.config_text_reduced",
+            "Shown without scripts, frames and styling, because the plugin is switched off or was not approved for them.",
+          )}
+        </Text>
+      )}
+    </>
+  );
+}
+
 interface ConfigFormTabsProps {
   items: ConfigFormItem[];
+  /** Whether HTML in the items may run, with the session of whoever opens the form. */
+  runHtml: boolean;
   values: Record<string, any>;
   onValueChange: (key: string, value: any) => void;
   resolveText: (value?: I18nText) => string | undefined;
@@ -158,6 +213,7 @@ const SPY_LINE_OFFSET = 16;
  */
 const ConfigFormTabs = ({
   items,
+  runHtml,
   values,
   onValueChange,
   resolveText,
@@ -339,13 +395,7 @@ const ConfigFormTabs = ({
     const title = resolveText(item.name);
     const description = resolveText(item.help);
     if (item.type === "textbox") {
-      return (
-        <Box
-          key={`textbox-${index}`}
-          className="km-config-textbox"
-          dangerouslySetInnerHTML={{ __html: title || "" }}
-        />
-      );
+      return <ConfigText key={`textbox-${index}`} html={title || ""} runHtml={runHtml} />;
     }
 
     const key = item.key!;
@@ -416,18 +466,11 @@ const ConfigFormTabs = ({
       case "number":
         return (
           <Box key={key} id={key}>
-            <SettingCardShortTextInput
+            <ConfigNumberField
               title={title}
               description={description}
-              type="number"
-              showSaveButton={false}
-              value={value !== undefined ? String(value) : ""}
-              onChange={(e) =>
-                onValueChange(
-                  key,
-                  e.target.value === "" ? undefined : Number(e.target.value),
-                )
-              }
+              value={value}
+              onValueChange={(nextValue) => onValueChange(key, nextValue)}
             />
           </Box>
         );

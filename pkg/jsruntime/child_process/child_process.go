@@ -204,23 +204,35 @@ func (m *Module) childOptions(vm *goja.Runtime, value goja.Value) childCommandOp
 	return options
 }
 
+// childWaitDelay is how long a synchronous call waits for the output of a child that is
+// gone, when a process that left the child's group still holds it open.
+const childWaitDelay = 2 * time.Second
+
+// childExecCommand prepares a child that its timeout or the returned function ends,
+// together with the processes it started.
 func childExecCommand(command string, arguments []string, options childCommandOptions) (*exec.Cmd, context.CancelFunc) {
-	ctx := context.Background()
-	cancel := func() {}
+	var ctx context.Context
+	var cancel context.CancelFunc
 	if options.timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, options.timeout)
+		ctx, cancel = context.WithTimeout(context.Background(), options.timeout)
+	} else {
+		ctx, cancel = context.WithCancel(context.Background())
 	}
 	if options.shell {
 		line := command
 		if len(arguments) > 0 {
 			line += " " + strings.Join(arguments, " ")
 		}
+		command, arguments = "/bin/sh", []string{"-c", line}
 		if runtime.GOOS == "windows" {
-			return exec.CommandContext(ctx, "cmd.exe", "/d", "/s", "/c", line), cancel
+			command, arguments = "cmd.exe", []string{"/d", "/s", "/c", line}
 		}
-		return exec.CommandContext(ctx, "/bin/sh", "-c", line), cancel
 	}
-	return exec.CommandContext(ctx, command, arguments...), cancel
+	cmd := exec.CommandContext(ctx, command, arguments...)
+	cmd.Dir, cmd.Env = options.cwd, options.env
+	isolate(cmd)
+	cmd.Cancel = func() error { return killTree(cmd) }
+	return cmd, cancel
 }
 
 func (m *Module) childOutputLimit(options childCommandOptions) int {
@@ -233,8 +245,6 @@ func (m *Module) childOutputLimit(options childCommandOptions) int {
 func (m *Module) spawnChild(vm *goja.Runtime, command string, arguments []string, options childCommandOptions) *goja.Object {
 	child := events.NewEmitter(vm)
 	cmd, cancel := childExecCommand(command, arguments, options)
-	cmd.Dir = options.cwd
-	cmd.Env = options.env
 	stdin, stdinErr := cmd.StdinPipe()
 	stdoutReader, stdoutErr := cmd.StdoutPipe()
 	stderrReader, stderrErr := cmd.StderrPipe()
@@ -262,7 +272,7 @@ func (m *Module) spawnChild(vm *goja.Runtime, command string, arguments []string
 		return child
 	}
 	_ = child.Set("pid", cmd.Process.Pid)
-	resourceID := m.runtime.AddResource(func() { _ = cmd.Process.Kill(); cancel() })
+	resourceID := m.runtime.AddResource(func() { _ = killTree(cmd); cancel() })
 	if resourceID == 0 {
 		_ = stdin.Close()
 		_ = stdoutReader.Close()
@@ -466,7 +476,6 @@ func (m *Module) execChild(vm *goja.Runtime, command string, arguments []string,
 	_ = child.Set("pid", goja.Undefined())
 	_ = child.Set("killed", false)
 	cmd, cancel := childExecCommand(command, arguments, options)
-	cmd.Dir, cmd.Env = options.cwd, options.env
 	outputLimit := m.childOutputLimit(options)
 	stdout := &childOutputBuffer{limit: outputLimit, stream: "stdout", cancel: cancel}
 	stderr := &childOutputBuffer{limit: outputLimit, stream: "stderr", cancel: cancel}
@@ -484,7 +493,7 @@ func (m *Module) execChild(vm *goja.Runtime, command string, arguments []string,
 		return child
 	}
 	_ = child.Set("pid", cmd.Process.Pid)
-	resourceID := m.runtime.AddResource(func() { _ = cmd.Process.Kill(); cancel() })
+	resourceID := m.runtime.AddResource(func() { _ = killTree(cmd); cancel() })
 	if resourceID == 0 {
 		go func() { _ = cmd.Wait() }()
 		return child
@@ -536,15 +545,28 @@ type childSyncResult struct {
 	pid      int
 }
 
+// runChildSync blocks the event loop, which nothing can interrupt meanwhile. So the child
+// gets no longer than a turn of the script may take, and closing the runtime ends it.
 func (m *Module) runChildSync(command string, arguments []string, options childCommandOptions) childSyncResult {
+	if limit := m.runtime.Timeout(); options.timeout <= 0 || options.timeout > limit {
+		options.timeout = limit
+	}
 	cmd, cancel := childExecCommand(command, arguments, options)
 	defer cancel()
-	cmd.Dir, cmd.Env = options.cwd, options.env
+	cmd.WaitDelay = childWaitDelay
 	outputLimit := m.childOutputLimit(options)
 	stdout := &childOutputBuffer{limit: outputLimit, stream: "stdout", cancel: cancel}
 	stderr := &childOutputBuffer{limit: outputLimit, stream: "stderr", cancel: cancel}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		resourceID := m.runtime.AddResource(func() { _ = killTree(cmd) })
+		err = cmd.Wait()
+		m.runtime.RemoveResource(resourceID)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the child itself succeeded
+	}
 	err = errors.Join(err, stdout.err, stderr.err)
 	result := childSyncResult{stdout: stdout.Bytes(), stderr: stderr.Bytes(), err: err, exitCode: 0}
 	if cmd.Process != nil {

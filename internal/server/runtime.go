@@ -132,7 +132,7 @@ func (a *App) BuildRouter() error {
 
 	// Plugins are loaded after the router exists so server.route can bind
 	// routes; a failed plugin only disables itself and is logged.
-	plugin.Init(r)
+	plugin.Init(r, configureTrustedProxies)
 	if err := plugin.LoadAll(); err != nil {
 		logger.ErrorArgs("server", "Failed to load some plugins:", err)
 	}
@@ -166,6 +166,7 @@ func (a *App) Run() error {
 	// response: plugin hooks can still rewrite the body, then the registered
 	// head/body fragments are embedded into every text/html page.
 	a.server = newHTTPServer(a.listenAddr, plugin.HTMLInjectHandler(plugin.WrapHandler(a.engine)))
+	a.server.RegisterOnShutdown(plugin.EndStreams)
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(quit)

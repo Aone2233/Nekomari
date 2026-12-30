@@ -1,7 +1,7 @@
 package plugin
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,16 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/pkg/jsruntime"
 	"github.com/Aone2233/nekomari/pkg/jsruntime/httpbody"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/dop251/goja"
-	"github.com/dop251/goja_nodejs/buffer"
 	"github.com/dop251/goja_nodejs/require"
 	"github.com/gin-gonic/gin"
 )
@@ -64,9 +60,6 @@ import (
 // allowRoutes, allowHooks, allowHTMLInject and allowSystemRPC permissions
 // respectively; a missing permission fails at load time (route/hook/inject)
 // or rejects the call.
-//
-// The host engine keeps a registered route slot after unload; requests then
-// receive 404 until the plugin is loaded again.
 func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.Registry, inst *Instance) {
 	registry.RegisterNativeModule("server", func(vm *goja.Runtime, module *goja.Object) {
 		exports := vm.NewObject()
@@ -86,7 +79,7 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 			if !inst.info.Permissions.AllowRoutes {
 				panic(vm.NewTypeError("server.route requires the \"route\" permission (allowRoutes)"))
 			}
-			if err := m.registerRoute(inst.info.Short, method, path, handler); err != nil {
+			if err := m.bind(inst, method, path, func(c *gin.Context) { m.serveRoute(c, inst, handler) }); err != nil {
 				panic(vm.NewGoError(err))
 			}
 			return goja.Undefined()
@@ -136,7 +129,7 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 			if v, ok := opts["spa"]; ok {
 				spa, _ = v.(bool)
 			}
-			if err := m.registerStatic(inst.info.Short, mount, dir, spa); err != nil {
+			if err := m.registerStatic(inst, mount, dir, spa); err != nil {
 				panic(vm.NewGoError(err))
 			}
 			return goja.Undefined()
@@ -146,10 +139,14 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 			if method == "" {
 				panic(vm.NewTypeError("server.call requires an RPC method name"))
 			}
-			params := callParams(call)
 			promise, resolve, reject := vm.NewPromise()
 			if !inst.info.Permissions.AllowSystemRPC {
 				_ = reject(vm.NewGoError(errors.New("server.call requires the \"system RPC\" permission (allowSystemRPC)")))
+				return vm.ToValue(promise)
+			}
+			params, err := callParams(call)
+			if err != nil {
+				_ = reject(vm.NewGoError(fmt.Errorf("server.call %s: %w", method, err)))
 				return vm.ToValue(promise)
 			}
 			callCtx, done, ok := m.async.start()
@@ -157,22 +154,30 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 				_ = reject(vm.NewGoError(errors.New("server.call is unavailable during shutdown")))
 				return vm.ToValue(promise)
 			}
+			if inst.changing.Load() {
+				callCtx = context.WithValue(callCtx, changingKey{}, inst.info.Short)
+			}
 			go func() {
 				defer done()
 				meta := &rpc.ContextMeta{Permission: rpc.RoleAdmin, Principal: rpc.PrincipalFromRole(rpc.RoleAdmin)}
 				ctx := rpc.NewContextWithMeta(callCtx, meta)
 				resp := rpc.CallWithContext(ctx, nil, method, params)
+				var result any
+				var err error
+				if resp.Error == nil {
+					result, err = normalizeRPCValue(resp.Result)
+				}
 				host.RunOnLoop(func(vm *goja.Runtime) {
-					if resp.Error != nil {
-						_ = reject(jsRPCError(vm, resp.Error))
-						return
-					}
-					result, err := normalizeRPCValue(resp.Result)
-					if err != nil {
-						_ = reject(vm.NewGoError(err))
-						return
-					}
-					_ = resolve(result)
+					_ = host.RunJob(vm, "server.call "+method, func() error {
+						switch {
+						case resp.Error != nil:
+							return reject(jsRPCError(vm, resp.Error))
+						case err != nil:
+							return reject(vm.NewGoError(err))
+						default:
+							return resolve(result)
+						}
+					})
 				})
 			}()
 			return vm.ToValue(promise)
@@ -226,7 +231,7 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 			if !ok {
 				panic(vm.NewTypeError("server.cron requires a function handler"))
 			}
-			if err := m.registerCron(inst.info.Short, spec, fn); err != nil {
+			if err := m.registerCron(inst, spec, fn); err != nil {
 				panic(vm.NewGoError(err))
 			}
 			return goja.Undefined()
@@ -256,11 +261,12 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 				defer done()
 				data, err := GetConfiguration(inst.info.Short)
 				host.RunOnLoop(func(vm *goja.Runtime) {
-					if err != nil {
-						_ = reject(vm.NewGoError(err))
-						return
-					}
-					_ = resolve(data)
+					_ = host.RunJob(vm, "server.getConfig", func() error {
+						if err != nil {
+							return reject(vm.NewGoError(err))
+						}
+						return resolve(data)
+					})
 				})
 			}()
 			return vm.ToValue(promise)
@@ -269,27 +275,24 @@ func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.R
 	})
 }
 
-// callParams converts JS arguments into JSON-RPC params: no params, a single
-// value, or a positional array. Values that cannot be exported (for example
-// circular objects) are skipped so the call rejects instead of panicking.
-func callParams(call goja.FunctionCall) any {
-	switch n := len(call.Arguments); {
-	case n <= 1:
-		return nil
-	case n == 2:
-		exported, _ := exportJSValue(call.Argument(1))
-		return exported
-	default:
-		params := make([]any, 0, n-1)
-		for i := 1; i < n; i++ {
-			exported, err := exportJSValue(call.Argument(i))
-			if err != nil {
-				return nil
-			}
-			params = append(params, exported)
-		}
-		return params
+// callParams converts JS arguments into JSON-RPC params: no params, a single value, or
+// a positional array.
+func callParams(call goja.FunctionCall) (any, error) {
+	if len(call.Arguments) < 2 {
+		return nil, nil
 	}
+	params := make([]any, 0, len(call.Arguments)-1)
+	for _, argument := range call.Arguments[1:] {
+		param, err := plainJSValue(argument)
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, param)
+	}
+	if len(params) == 1 {
+		return params[0], nil
+	}
+	return params, nil
 }
 
 func jsRPCError(vm *goja.Runtime, e *rpc.JsonRpcError) *goja.Object {
@@ -301,429 +304,108 @@ func jsRPCError(vm *goja.Runtime, e *rpc.JsonRpcError) *goja.Object {
 	return obj
 }
 
+// normalizeRPCValue turns a value into what a JSON-RPC peer would have received. The
+// result shares nothing with the original.
 func normalizeRPCValue(value any) (any, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("serialize RPC result: %w", err)
+		return nil, fmt.Errorf("serialize RPC value: %w", err)
 	}
 
 	var normalized any
 	if err := json.Unmarshal(data, &normalized); err != nil {
-		return nil, fmt.Errorf("decode RPC result: %w", err)
+		return nil, fmt.Errorf("decode RPC value: %w", err)
 	}
 	return normalized, nil
 }
 
-// registerRoute registers (or reuses) a gin route slot for one plugin. It is
-// called from the plugin's own event loop during script evaluation and takes
-// the manager lock itself. The critical section is short and never waits on
-// the event loop, so no lock cycle is possible.
-func (m *Manager) registerRoute(short, method, path string, handler goja.Callable) (err error) {
-	key := method + " " + path
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	inst, ok := m.instances[short]
-	if !ok {
-		return fmt.Errorf("plugin %q is not loaded", short)
+// serveRoute hands one request to a script's route handler on the plugin event loop.
+// The handler receives (req, res); the response is written once res.end() runs or the
+// runtime timeout elapses, or piece by piece when the script sets res.streaming.
+func (m *Manager) serveRoute(c *gin.Context, inst *Instance, handler goja.Callable) {
+	inst.mu.RLock()
+	host := inst.host
+	alive := inst.runtime != nil
+	inst.mu.RUnlock()
+	if !alive || host == nil {
+		c.Status(http.StatusNotFound)
+		return
 	}
-	if m.engine == nil {
-		return fmt.Errorf("plugin manager has no HTTP engine")
+	limit := inst.info.Permissions.MaxHTTPBodyBytes
+	if limit < 1 {
+		limit = defaultMaxHTTPBodyBytes
 	}
-	if m.routes[short] == nil {
-		m.routes[short] = make(map[string]bool)
+	body, err := httpbody.ReadAll(c.Request.Body, limit)
+	if err != nil {
+		c.Status(http.StatusRequestEntityTooLarge)
+		_, _ = c.Writer.WriteString(err.Error())
+		return
 	}
-	slotExists := m.routes[short][key]
-	inst.mu.Lock()
-	if !slotExists && inst.handlers[key] != nil {
-		inst.mu.Unlock()
-		return nil // already registered in this load
-	}
-	inst.handlers[key] = handler
-	inst.mu.Unlock()
-	if slotExists {
-		return nil // gin slot from an earlier load stays; the handler slot is refreshed
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			inst.mu.Lock()
-			delete(inst.handlers, key)
-			inst.mu.Unlock()
-			err = fmt.Errorf("register route %s %s: %v", method, path, r)
-		}
-	}()
-	m.engine.Handle(method, path, m.routeHandler(short))
-	m.routes[short][key] = true
-	return nil
-}
 
-// routeHandler bridges one gin request into the plugin event loop. The
-// handler receives (req, res); the response is written once res.end() runs
-// or the runtime timeout elapses.
-func (m *Manager) routeHandler(short string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		inst := m.instanceFor(short)
-		if inst == nil {
-			c.Status(http.StatusNotFound)
-			return
+	// The script may get its turn, or still be busy, after this function has returned.
+	// By then gin has given c to another request, with another user's identity.
+	request := c.Copy()
+	short, name := inst.info.Short, "route "+c.Request.Method+" "+c.FullPath()
+	res := newRouteResponse(host.Timeout(), inst.stopping)
+	queued := host.RunOnLoop(func(vm *goja.Runtime) {
+		if res.refused.Load() {
+			return // the client was told that it failed
 		}
-		key := c.Request.Method + " " + c.FullPath()
-		inst.mu.RLock()
-		handler := inst.handlers[key]
-		host := inst.host
-		alive := inst.runtime != nil
-		limit := inst.info.Permissions.MaxHTTPBodyBytes
-		inst.mu.RUnlock()
-		if !alive || handler == nil || host == nil {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		if limit < 1 {
-			limit = defaultMaxHTTPBodyBytes
-		}
-		body, err := httpbody.ReadAll(c.Request.Body, limit)
-		if err != nil {
-			c.Status(http.StatusRequestEntityTooLarge)
-			_, _ = c.Writer.WriteString(err.Error())
-			return
-		}
-
-		state := &routeResponse{
-			headers:    make(http.Header),
-			statusCode: http.StatusOK,
-			done:       make(chan struct{}),
-			chunks:     make(chan []byte, 4),
-			abortCh:    make(chan struct{}),
-		}
-		queued := host.RunOnLoop(func(vm *goja.Runtime) {
-			req := routeRequest(vm, c, body)
-			res := routeResponseObject(vm, state)
-			runErr := host.RunJob(vm, "plugin route "+short, func() error {
-				_, callErr := handler(goja.Undefined(), req, res)
-				return callErr
+		err := host.RunJob(vm, "plugin "+name+" of "+short, func() error {
+			result, err := handler(goja.Undefined(), routeRequest(vm, request, body), res.object(vm))
+			if err != nil {
+				return err
+			}
+			host.Settle(vm, result, func(_ goja.Value, err error) {
+				if err != nil {
+					m.logLine(short, name+" failed: "+err.Error())
+					res.fail()
+				}
 			})
-			if runErr != nil {
-				state.finish(http.StatusInternalServerError, nil)
-			}
+			return nil
 		})
-		if !queued {
-			c.Status(http.StatusServiceUnavailable)
-			return
+		if err != nil {
+			res.fail()
 		}
-
-		writeFinal := func(status int, body []byte) {
-			state.mu.Lock()
-			if status != 0 {
-				state.statusCode = status
-			}
-			if body != nil {
-				_, _ = state.body.Write(body)
-			}
-			for name, values := range state.headers {
-				for _, value := range values {
-					c.Header(name, value)
-				}
-			}
-			statusCode := state.statusCode
-			responseBody := append([]byte(nil), state.body.Bytes()...)
-			state.mu.Unlock()
-			c.Status(statusCode)
-			_, _ = c.Writer.Write(responseBody)
-		}
-
-		// Streaming pump: with res.streaming = true every res.write is sent back
-		// to the client and flushed immediately; normal mode buffers and writes
-		// once at res.end(). When the client disconnects, aborted is set so the
-		// plugin script can stop producing via res.isAborted().
-		idle := time.NewTimer(host.Timeout())
-		defer idle.Stop()
-		committed := false
-		for {
-			select {
-			case chunk := <-state.chunks:
-				if !committed {
-					state.mu.Lock()
-					for name, values := range state.headers {
-						for _, value := range values {
-							c.Header(name, value)
-						}
-					}
-					statusCode := state.statusCode
-					state.mu.Unlock()
-					c.Status(statusCode)
-					committed = true
-				}
-				_, _ = c.Writer.Write(chunk)
-				if flusher, ok := c.Writer.(http.Flusher); ok {
-					flusher.Flush()
-				}
-				if !idle.Stop() {
-					select {
-					case <-idle.C:
-					default:
-					}
-				}
-				idle.Reset(host.Timeout())
-			case <-state.done:
-				if !committed {
-					writeFinal(0, nil)
-				}
-				return
-			case <-c.Request.Context().Done():
-				state.aborted.Store(true)
-				close(state.abortCh)
-				return
-			case <-idle.C:
-				if state.isStreaming() {
-					// Streaming idle timeout: end the stream and notify JS
-					state.aborted.Store(true)
-					close(state.abortCh)
-					return
-				}
-				writeFinal(http.StatusGatewayTimeout, []byte("plugin route handler timed out"))
-				return
-			}
-		}
+	})
+	if !queued {
+		c.Status(http.StatusServiceUnavailable)
+		return
 	}
+	res.send(c, host, m.streamsEnd())
 }
 
-// staticConfig is the current static folder config of one mount path. It is
-// stored on the Instance so the gin slot (which survives unload) always reads
-// the config of the latest load.
-type staticConfig struct {
-	dir string // absolute folder path inside the plugin directory
-	spa bool   // fall back to index.html for unmatched paths
-}
-
-// registerStatic serves a folder from the plugin directory at a mount path.
-// It registers GET and HEAD slots for both the mount path and its wildcard
-// so /ui and /ui/anything both reach the folder. Like registerRoute, the gin
-// slots survive unload (they return 404) and are reused on reload; the
-// handler always resolves the current config from the instance.
-func (m *Manager) registerStatic(short, mount, dir string, spa bool) (err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	inst, ok := m.instances[short]
-	if !ok {
-		return fmt.Errorf("plugin %q is not loaded", short)
-	}
-	if m.engine == nil {
-		return fmt.Errorf("plugin manager has no HTTP engine")
-	}
+// registerStatic serves a folder from the plugin directory at a mount path. Requests to
+// the mount path get its index.html, requests below it the matching file. With spa
+// enabled, any unmatched path (including directories without an index.html) falls back
+// to index.html so client-side routers work.
+func (m *Manager) registerStatic(inst *Instance, mount, dir string, spa bool) error {
 	absDir := filepath.Join(inst.dir, dir)
 	if !withinDir(absDir, inst.dir) {
 		return fmt.Errorf("static folder %q must be inside the plugin directory", dir)
 	}
-	fi, statErr := os.Stat(absDir)
-	if statErr != nil || !fi.IsDir() {
+	if fi, err := os.Stat(absDir); err != nil || !fi.IsDir() {
 		return fmt.Errorf("static folder %q does not exist", dir)
 	}
-	if m.routes[short] == nil {
-		m.routes[short] = make(map[string]bool)
-	}
-	inst.mu.Lock()
-	inst.statics[mount] = &staticConfig{dir: absDir, spa: spa}
-	inst.mu.Unlock()
-
-	key := "STATIC " + mount
-	if m.routes[short][key] {
-		return nil // gin slots from an earlier load stay; the config was refreshed above
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			inst.mu.Lock()
-			delete(inst.statics, mount)
-			inst.mu.Unlock()
-			err = fmt.Errorf("register static %s: %v", mount, r)
+	handler := func(c *gin.Context) {
+		name := strings.TrimPrefix(strings.TrimPrefix(c.Request.URL.Path, mount), "/")
+		file, _, err := openInside(inst.info.Short, dir, name)
+		if err != nil && spa {
+			file, _, err = openInside(inst.info.Short, dir, "index.html")
 		}
-	}()
-	handler := m.staticHandler(short, mount)
-	for _, method := range []string{http.MethodGet, http.MethodHead} {
-		m.engine.Handle(method, mount, handler)
-		m.engine.Handle(method, mount+"/*filepath", handler)
-	}
-	m.routes[short][key] = true
-	return nil
-}
-
-// staticHandler serves files from a static folder. Requests to the mount
-// path resolve to index.html; requests into subpaths resolve to the matching
-// file. With spa enabled, any unmatched path (including directories without
-// an index.html) falls back to index.html so client-side routers work.
-func (m *Manager) staticHandler(short, mount string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		inst := m.instanceFor(short)
-		if inst == nil {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		inst.mu.RLock()
-		cfg := inst.statics[mount]
-		inst.mu.RUnlock()
-		if cfg == nil {
-			c.Status(http.StatusNotFound)
-			return
-		}
-		name := strings.TrimPrefix(c.Request.URL.Path, mount)
-		name = strings.TrimPrefix(name, "/")
-		target, err := resolveStaticFile(cfg.dir, name)
 		if err != nil {
-			if !cfg.spa {
-				c.Status(http.StatusNotFound)
-				return
+			c.Status(http.StatusNotFound)
+			return
+		}
+		defer file.Close()
+		serveOpened(c.Writer, c.Request, file)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, path := range []string{mount, mount + "/*filepath"} {
+			if err := m.bind(inst, method, path, handler); err != nil {
+				return fmt.Errorf("register static %s: %w", mount, err)
 			}
-			target = filepath.Join(cfg.dir, "index.html")
-		}
-		c.File(target)
-	}
-}
-
-// resolveStaticFile maps a request path to a file inside a static folder,
-// rejecting traversal. A directory resolves to its index.html.
-func resolveStaticFile(dir, name string) (string, error) {
-	if name == "" {
-		name = "index.html"
-	}
-	if !filepath.IsLocal(name) {
-		return "", fmt.Errorf("invalid static path %q", name)
-	}
-	full := filepath.Join(dir, name)
-	if !withinDir(full, dir) {
-		return "", fmt.Errorf("invalid static path %q", name)
-	}
-	fi, err := os.Stat(full)
-	if err != nil {
-		return "", err
-	}
-	if fi.IsDir() {
-		full = filepath.Join(full, "index.html")
-		if _, err := os.Stat(full); err != nil {
-			return "", err
 		}
 	}
-	return full, nil
-}
-
-// routeResponse is the Go side of the JS response object. It mirrors the
-// minimal nodeHTTPResponse pattern from the jsruntime http module. When
-// res.streaming is enabled, chunks are pushed through a channel and written
-// back to the client immediately instead of being buffered.
-type routeResponse struct {
-	mu         sync.Mutex
-	headers    http.Header
-	body       bytes.Buffer
-	statusCode int
-	ended      bool
-	done       chan struct{}
-
-	streaming bool
-	chunks    chan []byte
-	aborted   atomic.Bool
-	abortCh   chan struct{}
-}
-
-func (state *routeResponse) markStreaming() {
-	state.mu.Lock()
-	state.streaming = true
-	state.mu.Unlock()
-}
-
-func (state *routeResponse) isStreaming() bool {
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	return state.streaming
-}
-
-// pushChunk delivers a streamed chunk to the HTTP pump. It returns false
-// when the client connection is gone so the script can stop producing.
-func (state *routeResponse) pushChunk(p []byte) bool {
-	select {
-	case state.chunks <- p:
-		return true
-	case <-state.abortCh:
-		return false
-	}
-}
-
-func (state *routeResponse) finish(status int, body []byte) {
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if state.ended {
-		return
-	}
-	if status != 0 {
-		state.statusCode = status
-	}
-	if body != nil {
-		_, _ = state.body.Write(body)
-	}
-	state.ended = true
-	close(state.done)
-}
-
-func routeRequest(vm *goja.Runtime, c *gin.Context, body []byte) *goja.Object {
-	req := hookRequestObject(vm, c.Request, body)
-	_ = req.Set("context", routeRequestContext(vm, c))
-	return req
-}
-
-func routeResponseObject(vm *goja.Runtime, state *routeResponse) *goja.Object {
-	res := vm.NewObject()
-	_ = res.Set("statusCode", http.StatusOK)
-	_ = res.Set("statusMessage", "")
-	_ = res.Set("streaming", false)
-	_ = res.Set("isAborted", func() bool { return state.aborted.Load() })
-	_ = res.Set("setHeader", func(name string, value goja.Value) *goja.Object {
-		state.mu.Lock()
-		defer state.mu.Unlock()
-		var values []string
-		if err := vm.ExportTo(value, &values); err == nil {
-			state.headers[name] = values
-		} else {
-			state.headers.Set(name, value.String())
-		}
-		return res
-	})
-	_ = res.Set("getHeader", func(name string) goja.Value {
-		state.mu.Lock()
-		defer state.mu.Unlock()
-		values := state.headers.Values(name)
-		if len(values) == 0 {
-			return goja.Undefined()
-		}
-		if len(values) == 1 {
-			return vm.ToValue(values[0])
-		}
-		return vm.ToValue(values)
-	})
-	_ = res.Set("removeHeader", func(name string) {
-		state.mu.Lock()
-		state.headers.Del(name)
-		state.mu.Unlock()
-	})
-	_ = res.Set("write", func(call goja.FunctionCall) goja.Value {
-		data := buffer.Bytes(vm, call.Argument(0))
-		if value := res.Get("streaming"); value != nil && value.ToBoolean() {
-			state.markStreaming()
-			_ = state.pushChunk(data)
-			return vm.ToValue(true)
-		}
-		state.mu.Lock()
-		_, _ = state.body.Write(data)
-		state.mu.Unlock()
-		return vm.ToValue(true)
-	})
-	_ = res.Set("end", func(call goja.FunctionCall) goja.Value {
-		state.mu.Lock()
-		if len(call.Arguments) > 0 && !goja.IsUndefined(call.Argument(0)) && !goja.IsNull(call.Argument(0)) {
-			_, _ = state.body.WriteString(call.Argument(0).String())
-		}
-		state.statusCode = int(res.Get("statusCode").ToInteger())
-		if !state.ended {
-			state.ended = true
-			close(state.done)
-		}
-		state.mu.Unlock()
-		return res
-	})
-	return res
+	return nil
 }

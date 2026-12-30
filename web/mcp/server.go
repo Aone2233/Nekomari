@@ -1,9 +1,10 @@
 // Package mcp exposes the panel's RPC registry to Model Context Protocol clients.
 //
-// Why a thin bridge and not a second API: every tool here ends in jsonrpc.Dispatch, the same gate
-// /api/rpc2 uses -- private-site check, rpc.CheckPrincipal, then the query budget. An MCP client
-// therefore holds exactly the permissions of the principal that authenticated the request, and a
-// method added to the registry becomes callable without a second definition to drift from.
+// Why a thin bridge and not a second API: every call here ends in jsonrpc.CallFromGin and passes the
+// gates of /api/rpc2 -- the second factor of a sensitive method, the private-site check,
+// rpc.CheckPrincipal, then the query budget. An MCP client therefore holds exactly the permissions of
+// the principal that authenticated the request, and a method added to the registry becomes callable
+// without a second definition to drift from.
 //
 // The shape is borrowed from komari-monitor/komari's web/mcp (search + describe + one generic
 // call, with input schemas derived from the method metadata that already exists); the
@@ -149,8 +150,8 @@ type toolError struct {
 }
 
 // callTool runs one tool. The permission check happens twice on purpose: once here so the caller
-// gets a clear MCP error instead of a result body that looks like data, and once inside
-// jsonrpc.Dispatch, which is the gate that actually owns the decision.
+// gets a clear MCP error instead of a result body that looks like data, and once behind
+// jsonrpc.CallFromGin, which is the gate that actually owns the decision.
 func callTool(c *gin.Context, p *rpc.Principal, raw json.RawMessage) (any, *toolError) {
 	var params struct {
 		Name      string         `json:"name"`
@@ -183,9 +184,7 @@ func callTool(c *gin.Context, p *rpc.Principal, raw json.RawMessage) (any, *tool
 		if !rpc.CheckPrincipal(p, method) {
 			return errorResult("permission denied: " + method), nil
 		}
-		meta := &rpc.ContextMeta{Principal: p, Permission: p.PrimaryRole()}
-		req := &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Method: method, Params: params.Arguments["params"]}
-		out := jsonrpc.Dispatch(c.Request.Context(), meta, req)
+		out := jsonrpc.CallFromGin(c, method, params.Arguments["params"])
 		if out == nil {
 			return nil, &toolError{codeInternal, "no response from dispatch"}
 		}

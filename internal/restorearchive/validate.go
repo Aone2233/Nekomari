@@ -126,16 +126,21 @@ func ValidateArchive(archivePath string) error {
 	return nil
 }
 
+// ValidName reports whether a restore accepts a file or folder of this name, relative
+// to the data directory. ZIP names use forward slashes; alternate Windows paths and
+// streams are refused on every platform.
+func ValidName(name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.ContainsAny(name, "\\:\x00")
+}
+
 func restoreEntryName(entry *zip.File) (string, bool, error) {
 	name := strings.TrimPrefix(entry.Name, "./")
 	isDir := entry.FileInfo().IsDir()
 	if isDir {
 		name = strings.TrimSuffix(name, "/")
 	}
-	// ZIP names use forward slashes. Reject alternate Windows paths, streams,
-	// duplicate spellings, links and special files on every platform.
-	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") ||
-		(!isDir && !entry.Mode().IsRegular()) {
+	// Links and special files are refused as well.
+	if !ValidName(name) || (!isDir && !entry.Mode().IsRegular()) {
 		return "", false, fmt.Errorf("invalid backup entry %q", entry.Name)
 	}
 	root := strings.SplitN(name, "/", 2)[0]

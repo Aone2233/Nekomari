@@ -61,9 +61,10 @@ func TestThemeStagingPreservesOld(t *testing.T) {
 			t.Fatalf("unexpected staging residue: %v %v", entries, err)
 		}
 	}
-	for _, name := range []string{"assets/main.js/child", "assets/main.js", "komari-theme.json"} {
+	// The last two are names that a restore refuses, and with them the whole backup.
+	for _, name := range []string{"assets/main.js/child", "assets/main.js", "komari-theme.json", "assets/12:30.svg", "assets/\xb2\xe2.svg"} {
 		if _, err := extractAndValidateTheme(themeInstallFixture(t, "bad", name)); err == nil {
-			t.Errorf("accepted conflicting %s", name)
+			t.Errorf("accepted %q", name)
 		}
 		assertContent("old")
 	}

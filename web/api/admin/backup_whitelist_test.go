@@ -1,8 +1,14 @@
 package admin
 
 import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -106,5 +112,64 @@ func TestPluginStorageSurvivesTheBackupPath(t *testing.T) {
 	}
 	if string(body) != `{"counter":7}` {
 		t.Fatalf("archived plugin state = %q", body)
+	}
+}
+
+// A backup is only worth something if a restore accepts it and plugins work afterwards.
+func TestBackupOfPluginDataCanBeRestored(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file names, links and mode bits")
+	}
+	t.Chdir(t.TempDir())
+	storage := filepath.Join("data", "plugin-data", "demo")
+	if err := os.MkdirAll(storage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, mode := range map[string]os.FileMode{"tool": 0o755, "notes.txt": 0o600} {
+		if err := os.WriteFile(filepath.Join(storage, name), []byte(name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("deleted", filepath.Join(storage, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	archive := func() (*zip.Reader, error) {
+		content := t.TempDir()
+		if err := copyWhitelistedFilesFrom("data", content); err != nil {
+			return nil, err
+		}
+		var out bytes.Buffer
+		writer := zip.NewWriter(&out)
+		if err := errors.Join(walkDirToZip(writer, content), writer.Close()); err != nil {
+			t.Fatal(err)
+		}
+		return zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	}
+
+	files, err := archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := make(map[string]bool)
+	for _, file := range files.File {
+		if !file.FileInfo().IsDir() {
+			executable[file.Name] = file.Mode()&0o111 != 0
+		}
+	}
+	if want := map[string]bool{"plugin-data/demo/tool": true, "plugin-data/demo/notes.txt": false}; !maps.Equal(executable, want) {
+		t.Errorf("files in the backup, and whether they are executable: %v, want %v", executable, want)
+	}
+
+	for _, name := range []string{"12:30.json", `a\b.json`, "\xb2\xe2.txt"} {
+		path := filepath.Join(storage, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := archive(); err == nil || !strings.Contains(err.Error(), strconv.Quote(path)) {
+			t.Errorf("a backup that no restore accepts: %v, want an error that names %q", err, path)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

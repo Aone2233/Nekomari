@@ -2,6 +2,7 @@ package jsonrpc
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,56 @@ func TestAdminSetPluginEnabledPermissionGate(t *testing.T) {
 	}
 }
 
+// Pages need an approval like a permission, and until then the panel is told not to run the
+// HTML in a plugin's forms. A plugin that declares neither has nothing to approve, so what
+// it says once it is running stays without script.
+func TestAdminPluginHTMLNeedsApproval(t *testing.T) {
+	withTempPluginDir(t)
+	call := func(handler rpc.Handler, params map[string]any) map[string]any {
+		t.Helper()
+		result, jerr := handler(t.Context(), &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Params: params})
+		if jerr != nil {
+			t.Fatal(jerr)
+		}
+		raw, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]any
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			t.Fatal(err)
+		}
+		return answer
+	}
+	for short, more := range map[string]string{"paged": `,"pages":[{"type":"redirect","url":"/a","title":"A"}]`, "plain": ""} {
+		installTestPlugin(t, `{"name":"Demo","short":"`+short+`","version":"1.0.0"`+more+`}`, `function load() {
+			require("server").registerNotificationChannel("`+short+`", {name: "Pager", data: [{type: "textbox", name: "<b>Hi"}]}, () => {});
+		}`)
+		t.Cleanup(func() { _ = plugin.Delete(short) })
+		asks := call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": true})["requires_approval"] == true
+		if asks != (more != "") {
+			t.Errorf("%s asks for an approval: %v", short, asks)
+		}
+		if call(adminGetPluginConfiguration, map[string]any{"short": short})["run_html"] != false {
+			t.Errorf("the settings text of %s may run script before anyone agreed", short)
+		}
+		call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": true, "approved": true})
+		if runs := call(adminGetPluginConfiguration, map[string]any{"short": short})["run_html"]; runs != asks {
+			t.Errorf("the settings text of %s may run script: %v", short, runs)
+		}
+		choice, _ := call(adminListPluginNotificationChoices, nil)["plugin:"+short+":"+short].(map[string]any)
+		if choice["name"] != "Pager" || choice["run_html"] != asks {
+			t.Errorf("the channel of %s: %v", short, choice)
+		}
+	}
+	plugins, _ := adminListPlugins(t.Context(), nil)
+	for _, info := range plugins.([]plugin.Info) {
+		if info.OwnHTML != (info.Short == "paged") {
+			t.Errorf("%s is listed with HTML of its own: %v", info.Short, info.OwnHTML)
+		}
+	}
+}
+
 func TestAdminPluginConfigurationRoundTrip(t *testing.T) {
 	withTempPluginDir(t)
 	installTestPlugin(t, `{"name":"Cfg","short":"cfg","version":"1.0.0","configuration":{"type":"managed","data":[{"key":"greeting","name":"Greeting","type":"string","default":"hi"}]}}`, "function load() {}")
@@ -77,7 +128,7 @@ func TestAdminPluginConfigurationRoundTrip(t *testing.T) {
 	}
 
 	// 保存后读取
-	if _, jerr := adminSetPluginConfiguration(nil, &rpc.JsonRpcRequest{
+	if _, jerr := adminSetPluginConfiguration(t.Context(), &rpc.JsonRpcRequest{
 		Version: rpc.RPC_VERSION,
 		Method:  "admin:setPluginConfiguration",
 		Params:  map[string]any{"short": "cfg", "data": map[string]any{"greeting": "saved"}},
@@ -105,7 +156,7 @@ func TestAdminPluginConfigurationKeepsSavedDataWhenReloadFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, jerr := adminSetPluginConfiguration(nil, &rpc.JsonRpcRequest{
+	_, jerr := adminSetPluginConfiguration(t.Context(), &rpc.JsonRpcRequest{
 		Version: rpc.RPC_VERSION,
 		Method:  "admin:setPluginConfiguration",
 		Params:  map[string]any{"short": "cfg", "data": map[string]any{"greeting": "saved-before-reload-error"}},
@@ -120,6 +171,53 @@ func TestAdminPluginConfigurationKeepsSavedDataWhenReloadFails(t *testing.T) {
 	}
 	if values["greeting"] != "saved-before-reload-error" {
 		t.Fatalf("saved configuration was rolled back: %#v", values)
+	}
+}
+
+// A plugin's code has run by the time enabling it fails, and a saved configuration stays
+// saved, so both are recorded. A plugin that is not there leaves no trace.
+func TestAdminPluginAuditCoversFailures(t *testing.T) {
+	withTempPluginDir(t)
+	installTestPlugin(t, `{"name":"Demo","short":"demo","version":"1.0.0"}`, "function load() {}")
+	db := dbcore.GetDBInstance()
+	call := func(handler rpc.Handler, params map[string]any, wantCode int, wantAudit string) {
+		t.Helper()
+		if err := db.Where("1 = 1").Delete(&models.Log{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		code := 0
+		if _, err := handler(t.Context(), &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Params: params}); err != nil {
+			code = err.Code
+		}
+		var rows []models.Log
+		if err := db.Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		audit := ""
+		for _, row := range rows {
+			audit += row.Message
+		}
+		if code != wantCode || audit != wantAudit {
+			t.Errorf("%v: code %d and audit %q, want %d and %q", params, code, audit, wantCode, wantAudit)
+		}
+	}
+	call(adminSetPluginEnabled, map[string]any{"short": "demo", "enabled": true}, 0, "enable plugin:demo")
+	if err := os.WriteFile(filepath.Join(plugin.DataDir, "demo", "script.js"), []byte(`function load() { throw new Error("boom"); }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	call(adminSetPluginConfiguration, map[string]any{"short": "demo", "data": map[string]any{"a": 1}}, rpc.InternalError, "set plugin configuration:demo")
+	call(adminSetPluginEnabled, map[string]any{"short": "demo", "enabled": true}, rpc.InternalError, "enable plugin:demo (failed)")
+	call(adminDeletePlugin, map[string]any{"short": "demo"}, 0, "delete plugin:demo")
+
+	for _, short := range []string{"demo", "missing", "../missing"} {
+		call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": true}, rpc.NotFound, "")
+		call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": false}, rpc.NotFound, "")
+		call(adminDeletePlugin, map[string]any{"short": short}, rpc.NotFound, "")
+		call(adminSetPluginConfiguration, map[string]any{"short": short, "data": map[string]any{"a": 1}}, rpc.NotFound, "")
+		var stored int64
+		if err := db.Model(&models.PluginConfiguration{}).Where("short = ?", short).Count(&stored).Error; err != nil || stored != 0 {
+			t.Errorf("%d stored configurations for %q, which is not installed (%v)", stored, short, err)
+		}
 	}
 }
 

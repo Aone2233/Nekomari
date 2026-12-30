@@ -727,3 +727,41 @@ func TestRestoreSnapshotArchiveIsComplete(t *testing.T) {
 	requireContent(t, filepath.Join(dataDir, ".restore-state-earlier"), "retained journal evidence")
 	requireNoPartialArtifacts(t, dataDir)
 }
+
+// Plugins keep tools in their data, which have to start again after a restore.
+func TestRestoreKeepsExecutables(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix mode bits")
+	}
+	path := filepath.Join(t.TempDir(), "backup.zip")
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(out)
+	for name, mode := range map[string]os.FileMode{"tool": 0o755, "notes.txt": 0o600, "old-backup.txt": 0} {
+		header := &zip.FileHeader{Name: name}
+		if mode != 0 {
+			header.SetMode(mode)
+		}
+		if _, err := writer.CreateHeader(header); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(writer.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := unzipToDir(path, dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"tool": true, "notes.txt": false, "old-backup.txt": false} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode()&0o111 != 0; got != want {
+			t.Errorf("%s: mode %v, want executable %v", name, info.Mode(), want)
+		}
+	}
+}

@@ -24,7 +24,6 @@ type nodeHTTPResponse struct {
 	headers    http.Header
 	body       bytes.Buffer
 	statusCode int
-	statusText string
 	ended      bool
 	done       chan struct{}
 }
@@ -393,9 +392,15 @@ func (m *Module) httpServerResponse(vm *goja.Runtime, state *nodeHTTPResponse) *
 		}
 	})
 	_ = hooks.Set("finish", func(response *goja.Object, callback goja.Callable) {
+		status := int64(0)
+		if code := bridge.Property(response, "statusCode"); code != nil {
+			status = code.ToInteger()
+		}
+		if status < 200 || status > 999 {
+			status = http.StatusInternalServerError // net/http panics at what is no final status
+		}
 		state.mu.Lock()
-		state.statusCode = int(response.Get("statusCode").ToInteger())
-		state.statusText = response.Get("statusMessage").String()
+		state.statusCode = int(status)
 		if !state.ended {
 			state.ended = true
 			close(state.done)
@@ -511,8 +516,11 @@ func listenArguments(vm *goja.Runtime, call goja.FunctionCall) (string, goja.Cal
 	port := int(call.Argument(0).ToInteger())
 	callbackIndex := 1
 	if object, ok := call.Argument(0).(*goja.Object); ok {
-		port = int(object.Get("port").ToInteger())
-		if value := object.Get("host"); !goja.IsUndefined(value) {
+		port = 0
+		if value := bridge.Property(object, "port"); value != nil {
+			port = int(value.ToInteger())
+		}
+		if value := bridge.Property(object, "host"); value != nil {
 			host = value.String()
 		}
 	} else if value := call.Argument(1); !goja.IsUndefined(value) {

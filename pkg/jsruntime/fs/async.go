@@ -27,10 +27,8 @@ type fsReadDirResult struct {
 }
 
 type fsReadResult struct {
-	count  int
 	data   []byte
 	target goja.Value
-	offset int
 }
 
 type fsWriteResult struct {
@@ -80,7 +78,7 @@ func (m *Module) prepareFSAsync(vm *goja.Runtime, name string, arguments []goja.
 		}
 	case "writeFile", "appendFile":
 		pathName := fsArgument(arguments, 0).String()
-		data := append([]byte(nil), buffer.Bytes(vm, fsArgument(arguments, 1))...)
+		data := append([]byte(nil), fsContent(vm, fsArgument(arguments, 1), fsArgument(arguments, 2))...)
 		mode := fsMode(fsArgument(arguments, 2), 0o666)
 		appendMode := name == "appendFile"
 		return fsAsyncOperation{run: func() (any, error) {
@@ -333,64 +331,35 @@ func (m *Module) prepareFSAsync(vm *goja.Runtime, name string, arguments []goja.
 	case "read":
 		fd := int(fsArgument(arguments, 0).ToInteger())
 		target := fsArgument(arguments, 1)
-		offset := int(fsArgument(arguments, 2).ToInteger())
-		length := int(fsArgument(arguments, 3).ToInteger())
-		positionValue := fsArgument(arguments, 4)
-		hasPosition := !goja.IsNull(positionValue) && !goja.IsUndefined(positionValue)
-		position := positionValue.ToInteger()
-		bufferLength := len(buffer.Bytes(vm, target))
-		if offset < 0 || length < 0 || offset+length > bufferLength {
-			panic(vm.NewTypeError("buffer range is out of bounds"))
+		part := func() []byte {
+			return bufferPart(vm, buffer.Bytes(vm, target), fsArgument(arguments, 2), fsArgument(arguments, 3))
 		}
+		length, position := len(part()), positionArgument(fsArgument(arguments, 4))
 		return fsAsyncOperation{run: func() (any, error) {
 			file, err := m.fsFile(fd)
 			if err != nil {
 				return nil, err
 			}
+			// Read into memory of its own: the script may use its buffer meanwhile.
 			data := make([]byte, length)
-			var count int
-			if hasPosition {
-				count, err = file.ReadAt(data, position)
-			} else {
-				count, err = file.Read(data)
-			}
-			if errors.Is(err, io.EOF) {
-				err = nil
-			}
-			return fsReadResult{count: count, data: data[:count], target: target, offset: offset}, err
+			count, err := position.read(file, data)
+			return fsReadResult{data: data[:count], target: target}, err
 		}, values: func(vm *goja.Runtime, result any) []goja.Value {
 			value := result.(fsReadResult)
-			copy(buffer.Bytes(vm, value.target)[value.offset:], value.data)
-			return []goja.Value{vm.ToValue(value.count), value.target}
+			copy(part(), value.data)
+			return []goja.Value{vm.ToValue(len(value.data)), value.target}
 		}}
 	case "write":
 		fd := int(fsArgument(arguments, 0).ToInteger())
 		target := fsArgument(arguments, 1)
-		data := append([]byte(nil), buffer.Bytes(vm, target)...)
-		positionValue := fsArgument(arguments, 4)
-		if _, isString := target.Export().(string); !isString {
-			offset := int(fsArgument(arguments, 2).ToInteger())
-			length := int(fsArgument(arguments, 3).ToInteger())
-			if offset < 0 || length < 0 || offset+length > len(data) {
-				panic(vm.NewTypeError("buffer range is out of bounds"))
-			}
-			data = data[offset : offset+length]
-		} else {
-			positionValue = fsArgument(arguments, 2)
-		}
-		hasPosition := !goja.IsNull(positionValue) && !goja.IsUndefined(positionValue)
-		position := positionValue.ToInteger()
+		source, position := writeArguments(vm, arguments[min(1, len(arguments)):])
+		data := append([]byte(nil), source...)
 		return fsAsyncOperation{run: func() (any, error) {
 			file, err := m.fsFile(fd)
 			if err != nil {
 				return nil, err
 			}
-			var count int
-			if hasPosition {
-				count, err = file.WriteAt(data, position)
-			} else {
-				count, err = file.Write(data)
-			}
+			count, err := position.write(file, data)
 			return fsWriteResult{count: count, target: target}, err
 		}, values: func(vm *goja.Runtime, result any) []goja.Value {
 			value := result.(fsWriteResult)

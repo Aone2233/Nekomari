@@ -37,7 +37,9 @@ func toolsFor(p *rpc.Principal) []map[string]any {
 		{
 			"name": "rpc_call",
 			"description": "Run one permitted RPC method and return its result. Permissions are the caller's " +
-				"own; a method outside this principal's role and scopes answers permission denied.",
+				"own; a method outside this principal's role and scopes answers permission denied. If a method " +
+				"answers that a 2FA code is required, ask the user for a current one and repeat the call with " +
+				"it as 2fa_code in params.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"method"},

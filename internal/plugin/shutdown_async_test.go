@@ -41,9 +41,7 @@ func TestPluginShutdownCancelsAndJoinsUnawaitedRPC(t *testing.T) {
 	if err := SetEnabled("demo", true, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := global.closeAll(); err != nil {
-		t.Fatal(err)
-	}
+	global.closeAll()
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):

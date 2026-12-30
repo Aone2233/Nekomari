@@ -3,7 +3,6 @@ package plugin
 import (
 	"net"
 	"net/http"
-	"strings"
 
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/dop251/goja"
@@ -45,13 +44,17 @@ func routeRequestContext(vm *goja.Runtime, c *gin.Context) *goja.Object {
 	return ctx
 }
 
-// hookRequestContext builds the JS request context at the raw HTTP layer
-// (before the gin identity middleware runs): only network metadata is
-// available there.
-func hookRequestContext(vm *goja.Runtime, r *http.Request) *goja.Object {
+// hookContext is what the JS request context holds at the raw HTTP layer (before the gin
+// identity middleware runs): only network metadata is available there.
+type hookContext struct {
+	remoteIP  string
+	userAgent string
+}
+
+func (h hookContext) object(vm *goja.Runtime) *goja.Object {
 	ctx := vm.NewObject()
-	_ = ctx.Set("remote_ip", remoteIP(r))
-	_ = ctx.Set("user_agent", r.Header.Get("User-Agent"))
+	_ = ctx.Set("remote_ip", h.remoteIP)
+	_ = ctx.Set("user_agent", h.userAgent)
 	return ctx
 }
 
@@ -77,17 +80,17 @@ func principalTypeString(t rpc.PrincipalType) string {
 	}
 }
 
-// remoteIP mirrors gin's ClientIP for the raw request layer: first
-// X-Forwarded-For entry, then X-Real-IP, then the RemoteAddr host.
-func remoteIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		if first, _, ok := strings.Cut(forwarded, ","); ok {
-			return strings.TrimSpace(first)
-		}
-		return strings.TrimSpace(forwarded)
-	}
-	if real := r.Header.Get("X-Real-IP"); real != "" {
-		return strings.TrimSpace(real)
+// clientIP resolves the client address of a request that did not reach the router yet,
+// by the router's own rules: a forwarding header counts only when it comes from a
+// trusted proxy, because anyone can send one.
+func (m *Manager) clientIP(r *http.Request) string {
+	m.mu.RLock()
+	engine := m.engine
+	m.mu.RUnlock()
+	if engine != nil {
+		c := gin.CreateTestContextOnly(nil, engine)
+		c.Request = r
+		return c.ClientIP()
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

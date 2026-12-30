@@ -1,9 +1,12 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/Aone2233/nekomari/internal/restorearchive"
 )
 
 // backupWhitelist 定义需要备份的 ./data/ 下文件/目录（相对路径）。
@@ -58,8 +61,15 @@ func copyWhitelistedFilesFrom(dataDir, tempDir string) error {
 }
 
 // copyDir 递归复制目录到目标路径。
+//
+// 恢复流程不接受的文件名在这里就报错并指明是哪个文件：否则备份会显示成功，直到需要
+// 恢复的那一刻才发现整个归档被拒绝。遍历期间消失的文件（插件的临时文件）和悬空的符号
+// 链接没有内容可备份，直接跳过。
 func copyDir(srcDir, dstDir string) error {
 	return filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -70,10 +80,16 @@ func copyDir(srcDir, dstDir string) error {
 		if rel == "." {
 			return nil
 		}
+		if !restorearchive.ValidName(filepath.ToSlash(rel)) {
+			return fmt.Errorf("a backup with the file name %q could not be restored; rename or delete it first", path)
+		}
 		dst := filepath.Join(dstDir, rel)
 		if info.IsDir() {
 			return os.MkdirAll(dst, 0755)
 		}
-		return copyFile(path, dst)
+		if err := copyFile(path, dst); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	})
 }

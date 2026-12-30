@@ -115,9 +115,12 @@ export default function PluginsPage() {
   const loadList = useCallback(async () => {
     try {
       const result = await call<any, PluginInfo[]>("admin:listPlugins");
-      setPlugins(Array.isArray(result) ? result : []);
+      const list = Array.isArray(result) ? result : [];
+      setPlugins(list);
+      return list;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      return [];
     }
   }, [call]);
 
@@ -134,6 +137,12 @@ export default function PluginsPage() {
       }
     })();
   }, [loadList]);
+
+  // 操作失败后也要刷新：新版本可能已经装好，只是没能启动而被停用。
+  const showChanges = () => {
+    refreshNavigation();
+    return loadList();
+  };
 
   const uploadPlugin = async (file: File) => {
     if (!file.name.endsWith(".zip")) {
@@ -156,7 +165,7 @@ export default function PluginsPage() {
       toast.success(t("plugin.uploaded", "Plugin uploaded"));
       setUploadDialogOpen(false);
       setUploadProgress(0);
-      await loadList();
+      await showChanges();
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         toast.error(
@@ -164,6 +173,7 @@ export default function PluginsPage() {
             ": " +
             (error instanceof Error ? error.message : String(error)),
         );
+        await showChanges();
       }
     } finally {
       setUploading(false);
@@ -193,7 +203,9 @@ export default function PluginsPage() {
         ...(twoFactorCode ? { "2fa_code": twoFactorCode } : {}),
       });
       if (enabled && result?.requires_approval) {
-        setPendingApproval(plugin);
+        // 重新读取清单：列表加载之后插件可能已经更新，而批准的是现在安装的版本。
+        const list = await loadList();
+        setPendingApproval(list.find((item) => item.short === plugin.short) ?? plugin);
         return;
       }
       toast.success(
@@ -201,11 +213,10 @@ export default function PluginsPage() {
           ? t("plugin.enable_success", "Plugin enabled")
           : t("plugin.disable_success", "Plugin disabled"),
       );
-      refreshNavigation();
-      await loadList();
+      await showChanges();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
-      await loadList(); // 启动失败自动禁用，刷新后行内显示 last_error
+      await showChanges(); // 启动失败自动禁用，刷新后行内显示 last_error
     } finally {
       setToggling(null);
     }
@@ -282,9 +293,10 @@ export default function PluginsPage() {
       await call("admin:deletePlugin", { short: plugin.short });
       toast.success(t("plugin.deleted", "Plugin deleted"));
       setPluginToDelete(null);
-      await loadList();
+      await showChanges();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      await showChanges();
     } finally {
       setDeleting(false);
     }
@@ -294,8 +306,7 @@ export default function PluginsPage() {
   // server.registerRPC、server.getConfig、插件目录内文件读写默认授予，不弹确认。
   const permissionLabels = (plugin: PluginInfo): string[] => {
     const labels: string[] = [];
-    const p = plugin.permissions;
-    if (!p) return labels;
+    const p = plugin.permissions ?? {};
     if (p.allowSystemRPC)
       labels.push(t("plugin.permission.allowSystemRPC", "Call system RPC"));
     if (p.allowRoutes)
@@ -320,6 +331,13 @@ export default function PluginsPage() {
         t(
           "plugin.permission.allowAllFileAccess",
           "Access files outside the plugin directory",
+        ),
+      );
+    if (plugin.own_html)
+      labels.push(
+        t(
+          "plugin.permission.ownHTML",
+          "Show its own pages and HTML, which can act with your admin session",
         ),
       );
     return labels;

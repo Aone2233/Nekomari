@@ -216,7 +216,7 @@ func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
 	// Market: refused before the catalog is even fetched, then installed.
 	archive := pluginProbeZip(t, "3.0.0", "")
 	digest := sha256.Sum256(archive)
-	fetches := 0
+	fetches, listed := 0, "3.0.1"
 	var market *httptest.Server
 	market = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		fetches++
@@ -225,7 +225,7 @@ func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"plugins": []map[string]any{{
-			"name": "Probe", "short": "replace-probe", "version": "3.0.0", "author": "test",
+			"name": "Probe", "short": "replace-probe", "version": listed, "author": "test",
 			"url": market.URL, "download": market.URL + "/p.zip", "sha256": hex.EncodeToString(digest[:]),
 		}}})
 	}))
@@ -245,6 +245,13 @@ func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
 		t.Fatalf("a refused market install made %d requests", fetches)
 	}
 	assertInstalled("2.0.0")
+	// A package that is not the one in the catalog is refused, not installed first.
+	if got := post("/api/admin/plugin/market/install", install, totpCode()); got.code != http.StatusBadRequest {
+		t.Fatalf("market install of another version = %d %s", got.code, got.body)
+	}
+	assertInstalled("2.0.0")
+	assertAudit(want...)
+	listed = "3.0.0"
 	if got := post("/api/admin/plugin/market/install", install, totpCode()); got.code != http.StatusOK {
 		t.Fatalf("market install with a code = %d %s", got.code, got.body)
 	}

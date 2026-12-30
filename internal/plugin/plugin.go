@@ -28,12 +28,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/scheduler"
 	"github.com/Aone2233/nekomari/pkg/jsruntime"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/connection"
 	"github.com/dop251/goja"
 	"github.com/dop251/goja_nodejs/require"
@@ -59,6 +61,13 @@ const (
 	defaultLogBufferSize          = 64 << 10
 
 	stateFileName = "state.json"
+
+	// unloadTimeout bounds one unload() hook. A plugin may give itself hours for its
+	// own work, but the request that stops it has to come back.
+	unloadTimeout = 30 * time.Second
+	// shutdownUnloadTimeout leaves the other stores time to close within the server's
+	// cleanup budget.
+	shutdownUnloadTimeout = 10 * time.Second
 )
 
 // maxHookBufferBytes caps how much of a response the hook chain buffers
@@ -85,12 +94,12 @@ const (
 )
 
 // ErrPermissionApprovalRequired is returned when enabling a plugin whose
-// declared permissions have not been approved, or changed since approval.
-var ErrPermissionApprovalRequired = errors.New("plugin permissions require approval")
+// declared permissions or pages have not been approved, or changed since approval.
+var ErrPermissionApprovalRequired = errors.New("plugin permissions or pages require approval")
 
 var errNotLoaded = errors.New("plugin is not loaded")
 
-// ErrNotInstalled is returned when deleting a plugin that is not installed.
+// ErrNotInstalled is returned when switching or deleting a plugin that is not installed.
 var ErrNotInstalled = errors.New("plugin is not installed")
 
 // Info describes one installed plugin for the admin surface.
@@ -99,38 +108,47 @@ type Info struct {
 	Enabled   bool   `json:"enabled"`
 	Running   bool   `json:"running"`
 	LastError string `json:"last_error"`
+	OwnHTML   bool   `json:"own_html"` // see declaresPages; part of what enabling it approves
 }
 
 // Manager owns the installed plugin set: load/unload lifecycle, persisted
 // state, per-plugin logs, and the host engine used by server.route.
 type Manager struct {
-	mu           sync.RWMutex
-	async        asyncCalls
-	shutdownMu   sync.Mutex
-	shutdownDone chan struct{}
-	shutdownErr  error
-	engine       *gin.Engine
-	instances    map[string]*Instance
-	routes       map[string]map[string]bool // short -> "METHOD path" -> gin slot registered
-	hooks        []*hookEntry               // http request/response hooks in registration order
-	injects      []*injectEntry             // html head/body fragments in registration order
+	mu            sync.RWMutex
+	async         asyncCalls
+	shutdownMu    sync.Mutex
+	shutdownDone  chan struct{}
+	streamsInit   sync.Once
+	streamsStop   sync.Once
+	streams       chan struct{}              // see streamsEnd
+	engine        *gin.Engine                // the panel's; it has all its routes before a plugin is loaded
+	engineOptions []gin.OptionFunc           // how the panel configured it
+	front         atomic.Pointer[gin.Engine] // see setRoutesLocked; nil while no plugin has a route
+	instances     map[string]*Instance
+	routes        []pluginRoute  // in registration order
+	hooks         []*hookEntry   // http request/response hooks in registration order
+	injects       []*injectEntry // html head/body fragments in registration order
 
 	stateMu sync.Mutex
 	state   *State
 
 	logsMu sync.Mutex
 	logs   map[string]*LogBuffer
+
+	opsMu sync.Mutex
+	ops   map[string]*sync.Mutex // folded short -> held while the plugin is changed
 }
 
 // Instance is one loaded plugin runtime plus its host bindings.
 type Instance struct {
 	mu                   sync.RWMutex
+	changing             atomic.Bool   // from the start of loading to the end of load(), and from unload() on
+	stopping             chan struct{} // closed once the plugin is being unloaded
+	stopOnce             sync.Once
 	info                 models.Plugin
 	dir                  string
 	runtime              *jsruntime.Runtime
 	host                 *jsruntime.Host
-	handlers             map[string]goja.Callable // "METHOD path" -> current route handler
-	statics              map[string]*staticConfig // mount path -> static folder config
 	rpcMethods           map[string]goja.Callable // registered RPC method -> JS handler
 	cronJobs             []string                 // scheduler job names, removed on unload
 	notificationChannels map[string]*pluginNotificationChannel
@@ -139,15 +157,19 @@ type Instance struct {
 // global is the process-wide plugin manager.
 var global = &Manager{
 	instances: make(map[string]*Instance),
-	routes:    make(map[string]map[string]bool),
 	logs:      make(map[string]*LogBuffer),
 }
 
-// Init wires the manager to the HTTP engine and into every WebSocket
-// connection. It must be called before any plugin is loaded.
-func Init(engine *gin.Engine) {
+// Init wires the manager to the panel's HTTP engine and into every WebSocket
+// connection. It must be called before any plugin is loaded and after the engine got its
+// routes and middleware. The routes of plugins are served by engines of their own, see
+// WrapHandler; options is how the panel configured its engine, so that they agree on
+// things like the client's address.
+func Init(engine *gin.Engine, options ...gin.OptionFunc) {
 	global.mu.Lock()
-	global.engine = engine
+	global.engine, global.engineOptions = engine, options
+	global.routes = nil
+	global.front.Store(nil)
 	global.mu.Unlock()
 	connection.SetFrameInterceptor(global)
 }
@@ -160,7 +182,8 @@ func LoadAll() error {
 }
 
 // SetEnabled is the single switch entry point. Enabling a plugin whose
-// declared permissions differ from the approved hash requires approved=true.
+// declared permissions differ from the approved hash, or whose pages nobody
+// approved yet, requires approved=true.
 func SetEnabled(short string, enabled, approved bool) error {
 	return global.setEnabled(short, enabled, approved)
 }
@@ -168,14 +191,19 @@ func SetEnabled(short string, enabled, approved bool) error {
 // Reload unloads and loads an enabled plugin. The load hook completes before
 // this function returns; a failed load is persisted as the plugin's last
 // error and disables the plugin, matching the normal enable/startup path.
-func Reload(short string) error {
+//
+// It does nothing for a call that the plugin makes from its own load() or unload(), for
+// example to save a setting: that hook would wait for a reload that waits for the hook.
+func Reload(ctx context.Context, short string) error {
+	if changing, _ := ctx.Value(changingKey{}).(string); changing == short {
+		return nil
+	}
 	return global.reload(short)
 }
 
-// CloseAll unloads every loaded plugin. Used during server shutdown.
-func CloseAll() error {
-	return global.closeAll()
-}
+// changingKey marks the context of a call that a plugin makes while it is being loaded or
+// unloaded. The value is its short name.
+type changingKey struct{}
 
 // CloseAllContext starts unload once and joins it before fencing server.call.
 // If a plugin ignores the deadline, later cleanups must not close its stores.
@@ -191,24 +219,31 @@ func (m *Manager) closeAllContext(ctx context.Context) error {
 	if m.shutdownDone == nil {
 		m.shutdownDone = make(chan struct{})
 		go func() {
-			err := m.closeAll()
-			m.shutdownMu.Lock()
-			m.shutdownErr = err
-			close(m.shutdownDone)
-			m.shutdownMu.Unlock()
+			defer close(m.shutdownDone)
+			m.closeAll()
 		}()
 	}
 	done := m.shutdownDone
 	m.shutdownMu.Unlock()
 	select {
 	case <-done:
-		m.shutdownMu.Lock()
-		err := m.shutdownErr
-		m.shutdownMu.Unlock()
-		return errors.Join(err, m.async.stop(ctx))
+		return m.async.stop(ctx)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// EndStreams ends the responses that plugin routes are streaming. The server calls it
+// when shutdown starts, because it waits for open requests and a stream may never end.
+func EndStreams() {
+	global.streamsEnd()
+	global.streamsStop.Do(func() { close(global.streams) })
+}
+
+// streamsEnd is closed by EndStreams.
+func (m *Manager) streamsEnd() <-chan struct{} {
+	m.streamsInit.Do(func() { m.streams = make(chan struct{}) })
+	return m.streams
 }
 
 // List returns the installed plugins with their enabled/running state.
@@ -233,8 +268,8 @@ func Delete(short string) error {
 	return global.delete(short)
 }
 
-// WrapHandler installs the plugin HTTP hook chain around the application
-// handler. Request hooks run before the handler and may modify the request;
+// WrapHandler installs the routes of plugins and their HTTP hook chain in front of the
+// engine that Init got. Request hooks run before the handler and may modify the request;
 // response hooks run after the handler and may modify status/headers/body.
 func WrapHandler(next http.Handler) http.Handler {
 	return global.wrapHandler(next)
@@ -285,6 +320,49 @@ func (m *Manager) getLogs(short string) string {
 	return buf.String()
 }
 
+// logLine adds one host message to a plugin's log.
+func (m *Manager) logLine(short, text string) {
+	_, _ = m.logStore(short).Write([]byte("[plugin] " + text + "\n"))
+}
+
+// watchPromise logs the rejection of a promise that nothing waits for. Without it an
+// async callback fails silently, while the same error thrown at once is logged. It
+// reports whether the value was final already.
+func (m *Manager) watchPromise(host *jsruntime.Host, vm *goja.Runtime, short, what string, value goja.Value) (settled bool) {
+	host.Settle(vm, value, func(_ goja.Value, err error) {
+		settled = true
+		if err != nil {
+			m.logLine(short, what+" failed: "+err.Error())
+		}
+	})
+	return settled
+}
+
+// lockPlugin serializes the operations that change one plugin, so two requests never
+// load, replace or delete the same files at once. Short names are folded because they
+// are one directory on a case-insensitive filesystem. Shutdown does not take it.
+func (m *Manager) lockPlugin(short string) (unlock func()) {
+	short = strings.ToLower(short)
+	m.opsMu.Lock()
+	if m.ops == nil {
+		m.ops = make(map[string]*sync.Mutex)
+	}
+	op := m.ops[short]
+	if op == nil {
+		op = new(sync.Mutex)
+		m.ops[short] = op
+	}
+	m.opsMu.Unlock()
+	op.Lock()
+	return op.Unlock
+}
+
+// markStopping releases the plugin's event loop from requests that are slow to take
+// a streamed chunk, and tells streaming handlers that their response is over.
+func (inst *Instance) markStopping() {
+	inst.stopOnce.Do(func() { close(inst.stopping) })
+}
+
 func (m *Manager) instanceFor(short string) *Instance {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -298,7 +376,7 @@ func (m *Manager) instanceFor(short string) *Instance {
 // instance is dropped and its hooks and RPC methods are cleaned up.
 func (m *Manager) load(short string) error {
 	dir := filepath.Join(DataDir, short)
-	info, err := readManifest(dir)
+	info, err := readInstalled(short)
 	if err != nil {
 		return err
 	}
@@ -314,7 +392,8 @@ func (m *Manager) load(short string) error {
 	logs.Reset()
 	_, _ = logs.Write([]byte("[plugin] loading " + short + "\n"))
 
-	inst := &Instance{info: info, dir: dir, handlers: make(map[string]goja.Callable), statics: make(map[string]*staticConfig)}
+	inst := &Instance{info: info, dir: dir, stopping: make(chan struct{})}
+	inst.changing.Store(true)
 	m.mu.Lock()
 	if _, ok := m.instances[short]; ok {
 		m.mu.Unlock()
@@ -340,6 +419,7 @@ func (m *Manager) load(short string) error {
 		MaxChildOutputBytes: info.Permissions.MaxChildOutputBytes,
 		Timeout:             time.Duration(info.Permissions.TimeoutSeconds) * time.Second,
 		Console:             logs,
+		OnCrash:             func(err error) { m.crashed(short, inst, err) },
 		ConfigureHost: func(host *jsruntime.Host, registry *require.Registry) {
 			inst.mu.Lock()
 			inst.host = host
@@ -356,13 +436,12 @@ func (m *Manager) load(short string) error {
 	inst.runtime = rt
 	inst.mu.Unlock()
 
-	if rt.HasFunction("load") {
-		if err := rt.CallVoid("load"); err != nil {
-			rt.Close()
-			m.dropInstance(short, inst)
-			return fmt.Errorf("plugin %q load() failed: %w", short, err)
-		}
+	if err := rt.CallHook("load", 0); err != nil {
+		rt.Close()
+		m.dropInstance(short, inst)
+		return fmt.Errorf("plugin %q load() failed: %w", short, err)
 	}
+	inst.changing.Store(false)
 	m.mu.Lock()
 	stillLoaded := m.instances[short] == inst
 	m.mu.Unlock()
@@ -376,10 +455,10 @@ func (m *Manager) load(short string) error {
 }
 
 // dropInstance removes a failed load from the manager: it detaches the
-// instance, unregisters its RPC methods, and clears its route slots and
-// hooks. Gin route slots from the failed load stay inert, mirroring the
-// unload behavior. The caller must not hold any Manager lock.
+// instance, unregisters its RPC methods, and removes its routes and hooks.
+// The caller must not hold any Manager lock.
 func (m *Manager) dropInstance(short string, inst *Instance) {
+	inst.markStopping()
 	m.unregisterNotificationChannels(inst)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -387,6 +466,7 @@ func (m *Manager) dropInstance(short string, inst *Instance) {
 		return // replaced by a newer load or already unloaded
 	}
 	delete(m.instances, short)
+	m.dropRoutesLocked(short)
 	inst.mu.Lock()
 	for method := range inst.rpcMethods {
 		rpc.Unregister(method)
@@ -394,8 +474,6 @@ func (m *Manager) dropInstance(short string, inst *Instance) {
 	removeCronJobs(inst.cronJobs)
 	inst.runtime = nil
 	inst.host = nil
-	clear(inst.handlers)
-	clear(inst.statics)
 	clear(inst.rpcMethods)
 	inst.cronJobs = nil
 	inst.mu.Unlock()
@@ -417,8 +495,8 @@ func removeCronJobs(names []string) {
 // the script can still call other registered RPC methods. After the hook the
 // remaining state is detached under the lock and the runtime is closed.
 // Calls to server.call made from unload() itself are rejected with a clean
-// "not loaded" error instead of deadlocking.
-func (m *Manager) unload(short string) error {
+// "not loaded" error instead of deadlocking. The hook gets no longer than limit.
+func (m *Manager) unload(short string, limit time.Duration) error {
 	m.mu.Lock()
 	inst, ok := m.instances[short]
 	if !ok {
@@ -426,7 +504,10 @@ func (m *Manager) unload(short string) error {
 		return fmt.Errorf("%w: %q", errNotLoaded, short)
 	}
 	delete(m.instances, short)
+	m.dropRoutesLocked(short)
 	m.mu.Unlock()
+	inst.changing.Store(true)
+	inst.markStopping()
 	m.unregisterNotificationChannels(inst)
 
 	inst.mu.RLock()
@@ -434,10 +515,8 @@ func (m *Manager) unload(short string) error {
 	inst.mu.RUnlock()
 	var unloadErr error
 	if rt != nil {
-		if rt.HasFunction("unload") {
-			if err := rt.CallVoid("unload"); err != nil {
-				unloadErr = fmt.Errorf("plugin %q unload() failed: %w", short, err)
-			}
+		if err := rt.CallHook("unload", limit); err != nil {
+			unloadErr = fmt.Errorf("plugin %q unload() failed: %w", short, err)
 		}
 	}
 	m.mu.Lock()
@@ -448,8 +527,6 @@ func (m *Manager) unload(short string) error {
 	removeCronJobs(inst.cronJobs)
 	inst.runtime = nil
 	inst.host = nil
-	clear(inst.handlers)
-	clear(inst.statics)
 	clear(inst.rpcMethods)
 	inst.cronJobs = nil
 	inst.mu.Unlock()
@@ -459,73 +536,120 @@ func (m *Manager) unload(short string) error {
 	if rt != nil {
 		rt.Close()
 	}
-	_, _ = m.logStore(short).Write([]byte("[plugin] unloaded " + short + "\n"))
+	m.logLine(short, "unloaded "+short)
 	return unloadErr
 }
 
-func (m *Manager) closeAll() error {
+// stop unloads a plugin that is about to be reloaded, replaced or deleted. A failing
+// unload() hook does not call that off: the runtime is closed either way, and turning
+// back here would leave a plugin that is enabled but not running.
+func (m *Manager) stop(short string) {
+	m.stopWithin(short, unloadTimeout)
+}
+
+func (m *Manager) stopWithin(short string, limit time.Duration) {
+	if err := m.unload(short, limit); err != nil && !errors.Is(err, errNotLoaded) {
+		m.logLine(short, err.Error())
+		logger.Warn("plugin", err.Error())
+	}
+}
+
+// crashed disables a plugin whose runtime ended itself, see jsruntime.Options.OnCrash.
+// Left enabled, it would do nothing until the panel restarts and then crash again.
+func (m *Manager) crashed(short string, inst *Instance, cause error) {
+	defer m.lockPlugin(short)()
+	if m.instanceFor(short) != inst {
+		return // load() reported it already, or the plugin is being stopped
+	}
+	m.stop(short)
+	st := m.stateStore().get(short)
+	st.Enabled = false
+	st.LastError = cause.Error()
+	if err := m.stateStore().set(short, st); err != nil {
+		logger.Warn("plugin", fmt.Sprintf("plugin %q crashed but will start again with the panel: %v", short, err))
+	}
+}
+
+// closeAll unloads every plugin for the shutdown of the server. A failing unload() hook
+// is logged and not reported: the server treats an error as a plugin that still runs,
+// and would then keep back the report flush and a staged restore for no reason.
+func (m *Manager) closeAll() {
 	m.mu.RLock()
 	shorts := make([]string, 0, len(m.instances))
 	for short := range m.instances {
 		shorts = append(shorts, short)
 	}
 	m.mu.RUnlock()
-	var errs []error
+	var plugins sync.WaitGroup
 	for _, short := range shorts {
-		if err := m.unload(short); err != nil {
-			errs = append(errs, err)
-		}
+		plugins.Go(func() { m.stopWithin(short, shutdownUnloadTimeout) })
 	}
-	return errors.Join(errs...)
+	plugins.Wait()
 }
 
 func (m *Manager) setEnabled(short string, enabled, approved bool) error {
-	dir := filepath.Join(DataDir, short)
-	info, err := readManifest(dir)
+	if !validShort(short) {
+		return fmt.Errorf("%w: invalid plugin short %q", ErrNotInstalled, short)
+	}
+	defer m.lockPlugin(short)()
+	if !enabled {
+		return m.disable(short)
+	}
+	info, err := readInstalled(short)
 	if err != nil {
 		return err
 	}
-	if !enabled {
-		st := m.stateStore().get(short)
-		st.Enabled = false
-		if err := m.unload(short); err != nil && !errors.Is(err, errNotLoaded) {
-			st.LastError = err.Error()
-		}
-		m.stateStore().set(short, st)
-		return nil
-	}
-	if m.instanceFor(short) != nil {
-		// Already running: enabling is idempotent. Re-running load() would
-		// fail with "already loaded" and auto-disable the plugin.
-		st := m.stateStore().get(short)
-		st.Enabled = true
-		st.LastError = ""
-		m.stateStore().set(short, st)
-		return nil
-	}
-
-	hash := approvalPermissionsHash(info.Permissions)
 	st := m.stateStore().get(short)
-	if permissionsRequireApproval(info.Permissions) && st.ApprovedPermissionsHash != hash {
-		if !approved {
-			return ErrPermissionApprovalRequired
+	// Enabling a running plugin is idempotent. Re-running load() would fail with
+	// "already loaded" and auto-disable it.
+	if m.instanceFor(short) == nil {
+		if approvalMissing(info, st) {
+			if !approved {
+				return ErrPermissionApprovalRequired
+			}
+			st.approve(info)
+			if err := m.stateStore().set(short, st); err != nil {
+				return err
+			}
 		}
-		st.ApprovedPermissionsHash = hash
-		m.stateStore().set(short, st)
-	}
-	if err := m.load(short); err != nil {
-		st.Enabled = false
-		st.LastError = err.Error()
-		m.stateStore().set(short, st)
-		return err
+		if err := m.load(short); err != nil {
+			st.Enabled = false
+			st.LastError = err.Error()
+			return errors.Join(err, m.stateStore().set(short, st))
+		}
 	}
 	st.Enabled = true
 	st.LastError = ""
-	m.stateStore().set(short, st)
+	if err := m.stateStore().set(short, st); err != nil {
+		return fmt.Errorf("plugin %q is running but will not start with the panel: %w", short, err)
+	}
+	return nil
+}
+
+// disable stops a plugin. It saves the state before the unload() hook runs, because one
+// that hangs must not leave the plugin enabled for the next start. The manifest is not
+// needed, so a plugin with damaged files can still be stopped.
+func (m *Manager) disable(short string) error {
+	if m.instanceFor(short) == nil {
+		if err := requireInstalled(short); err != nil {
+			return err
+		}
+	}
+	st := m.stateStore().get(short)
+	st.Enabled = false
+	saveErr := m.stateStore().set(short, st)
+	if err := m.unload(short, unloadTimeout); err != nil && !errors.Is(err, errNotLoaded) {
+		st.LastError = err.Error()
+		saveErr = m.stateStore().set(short, st)
+	}
+	if saveErr != nil {
+		return fmt.Errorf("plugin %q is stopped but may start again with the panel: %w", short, saveErr)
+	}
 	return nil
 }
 
 func (m *Manager) loadAll() error {
+	finishInterruptedInstalls()
 	entries, err := os.ReadDir(DataDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -533,73 +657,57 @@ func (m *Manager) loadAll() error {
 		}
 		return err
 	}
+	if err := m.stateStore().load(); err != nil {
+		return err
+	}
 	var errs []error
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		short := entry.Name()
-		st := m.stateStore().get(short)
-		if !st.Enabled || m.instanceFor(short) != nil {
-			continue
-		}
-		info, err := readManifest(filepath.Join(DataDir, short))
-		if err != nil {
-			errs = append(errs, m.disableWithError(short, st, err))
-			continue
-		}
-		if permissionsRequireApproval(info.Permissions) &&
-			st.ApprovedPermissionsHash != approvalPermissionsHash(info.Permissions) {
-			errs = append(errs, m.disableWithError(short, st, ErrPermissionApprovalRequired))
-			continue
-		}
-		if err := m.load(short); err != nil {
-			errs = append(errs, m.disableWithError(short, st, err))
-			continue
+		if entry.IsDir() {
+			errs = append(errs, m.startIfEnabled(entry.Name()))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// restartPlugin brings a plugin back to its persisted enabled state after a
-// reinstall. A failed reload or a changed approval hash auto-disables the
-// plugin and keeps the error visible, mirroring the startup load path.
-func (m *Manager) restartPlugin(short string) error {
-	st := m.stateStore().get(short)
-	info, err := readManifest(filepath.Join(DataDir, short))
-	if err != nil {
-		return m.disableWithError(short, st, err)
-	}
-	if permissionsRequireApproval(info.Permissions) &&
-		st.ApprovedPermissionsHash != approvalPermissionsHash(info.Permissions) {
-		return m.disableWithError(short, st, ErrPermissionApprovalRequired)
-	}
-	if err := m.load(short); err != nil {
-		return m.disableWithError(short, st, err)
-	}
-	st.Enabled = true
-	st.LastError = ""
-	m.stateStore().set(short, st)
-	return nil
-}
-
-func (m *Manager) reload(short string) error {
-	if !m.stateStore().get(short).Enabled {
+func (m *Manager) startIfEnabled(short string) error {
+	defer m.lockPlugin(short)()
+	if !m.stateStore().get(short).Enabled || m.instanceFor(short) != nil {
 		return nil
-	}
-	if err := m.unload(short); err != nil && !errors.Is(err, errNotLoaded) {
-		return err
 	}
 	return m.restartPlugin(short)
 }
 
-// disableWithError persists the auto-disable state for one plugin and wraps
-// the load failure for the startup error summary.
-func (m *Manager) disableWithError(short string, st PluginState, err error) error {
-	st.Enabled = false
-	st.LastError = err.Error()
-	m.stateStore().set(short, st)
-	return fmt.Errorf("plugin %q: %w", short, err)
+// restartPlugin loads an enabled plugin at startup, after a reload and after a
+// reinstall. A failed load or a missing approval auto-disables the plugin and
+// keeps the error visible. The caller holds the plugin's lock.
+func (m *Manager) restartPlugin(short string) error {
+	st := m.stateStore().get(short)
+	info, err := readInstalled(short)
+	if err == nil && approvalMissing(info, st) {
+		err = ErrPermissionApprovalRequired
+	}
+	if err == nil {
+		err = m.load(short)
+	}
+	if err != nil {
+		st.Enabled = false
+		st.LastError = err.Error()
+		return fmt.Errorf("plugin %q: %w", short, errors.Join(err, m.stateStore().set(short, st)))
+	}
+	if st.LastError == "" {
+		return nil
+	}
+	st.LastError = ""
+	return m.stateStore().set(short, st)
+}
+
+func (m *Manager) reload(short string) error {
+	defer m.lockPlugin(short)()
+	if !m.stateStore().get(short).Enabled {
+		return nil
+	}
+	m.stop(short)
+	return m.restartPlugin(short)
 }
 
 func (m *Manager) list() []Info {
@@ -613,7 +721,7 @@ func (m *Manager) list() []Info {
 			continue
 		}
 		short := entry.Name()
-		info, err := readManifest(filepath.Join(DataDir, short))
+		info, err := readInstalled(short)
 		if err != nil {
 			continue // mirror the theme list: skip unreadable entries
 		}
@@ -623,95 +731,59 @@ func (m *Manager) list() []Info {
 			Enabled:   st.Enabled,
 			Running:   m.instanceFor(short) != nil,
 			LastError: st.LastError,
+			OwnHTML:   declaresPages(info),
 		})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Short < infos[j].Short })
 	return infos
 }
 
-// Delete removes an installed plugin: it unloads the runtime, deletes the
-// plugin directory and clears its persisted state. Registered gin route
-// slots stay inert (404) until the server restarts.
+// delete removes an installed plugin: it unloads the runtime, clears the persisted
+// state and deletes the plugin's files, stored data and saved configuration.
 func (m *Manager) delete(short string) error {
-	if err := m.unload(short); err != nil && !errors.Is(err, errNotLoaded) {
-		return err
-	}
 	if !validShort(short) {
-		return fmt.Errorf("invalid plugin short %q", short)
+		return fmt.Errorf("%w: invalid plugin short %q", ErrNotInstalled, short)
 	}
-	dir := filepath.Join(DataDir, short)
-	if _, err := os.Stat(dir); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("%w: %q", ErrNotInstalled, short)
+	defer m.lockPlugin(short)()
+	if m.instanceFor(short) == nil {
+		if err := requireInstalled(short); err != nil {
+			return err
 		}
+	}
+	m.stop(short)
+	// The state goes first. When a later step fails, what is left is a disabled plugin
+	// that can be deleted again, not an approval waiting for the next package that
+	// happens to use this name.
+	if err := m.stateStore().delete(short); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if err := os.RemoveAll(filepath.Join(DataDir, short)); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(filepath.Join(StorageDir, short)); err != nil {
 		return err
 	}
-	m.stateStore().delete(short)
+	if err := deleteConfiguration(short); err != nil {
+		return err
+	}
+	m.logsMu.Lock()
+	delete(m.logs, short)
+	m.logsMu.Unlock()
 	return nil
+}
+
+// requireInstalled reports ErrNotInstalled when the plugin has no directory.
+func requireInstalled(short string) error {
+	_, err := os.Stat(filepath.Join(DataDir, short))
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %q", ErrNotInstalled, short)
+	}
+	return err
 }
 
 // Manifest returns the parsed manifest of an installed plugin.
 func Manifest(short string) (models.Plugin, error) {
-	if !validShort(short) {
-		return models.Plugin{}, fmt.Errorf("invalid plugin short %q", short)
-	}
-	return readManifest(filepath.Join(DataDir, short))
-}
-
-// ResolvePublicFile returns the absolute path of a file that belongs to a
-// public iframe page of an installed plugin. Public pages are served without
-// authentication: the plugin must be enabled and the requested file must live
-// inside the directory of a page declared with visibility=public, so the page
-// HTML and its relative assets are reachable without exposing the whole
-// plugin directory.
-func ResolvePublicFile(short, name string) (string, error) {
-	if !validShort(short) {
-		return "", fmt.Errorf("invalid plugin short %q", short)
-	}
-	if !global.stateStore().get(short).Enabled {
-		return "", fmt.Errorf("plugin %q is not enabled", short)
-	}
-	info, err := readManifest(filepath.Join(DataDir, short))
-	if err != nil {
-		return "", err
-	}
-	name = filepath.Clean(strings.TrimPrefix(name, "/"))
-	for _, page := range info.Pages {
-		if page.Visibility != models.PageVisibilityPublic || page.Type != models.PageTypeIframe {
-			continue
-		}
-		dir := filepath.Dir(page.File)
-		if dir == "." || name == dir || strings.HasPrefix(name, dir+string(os.PathSeparator)) {
-			return ResolveFile(short, name)
-		}
-	}
-	return "", fmt.Errorf("plugin page %q is not public", name)
-}
-
-// ResolveFile returns the absolute path of a file inside an installed plugin
-// directory, rejecting traversal. Used to serve injected plugin pages.
-func ResolveFile(short, name string) (string, error) {
-	if !validShort(short) {
-		return "", fmt.Errorf("invalid plugin short %q", short)
-	}
-	if !filepath.IsLocal(name) {
-		return "", fmt.Errorf("invalid plugin file path %q", name)
-	}
-	dir := filepath.Join(DataDir, short)
-	full := filepath.Join(dir, name)
-	if !withinDir(full, dir) {
-		return "", fmt.Errorf("invalid plugin file path %q", name)
-	}
-	if _, err := os.Stat(full); err != nil {
-		return "", err
-	}
-	return full, nil
+	return readInstalled(short)
 }
 
 // hooksOf returns a snapshot of the hooks with the given kind.

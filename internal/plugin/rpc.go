@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Aone2233/nekomari/pkg/jsruntime"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/dop251/goja"
 )
@@ -61,78 +62,107 @@ func (m *Manager) rpcHandler(short, method string) rpc.Handler {
 			return nil, &rpc.JsonRpcError{Code: rpc.MethodNotFound, Message: "method not found", Data: method}
 		}
 
-		resultCh := make(chan any, 1)
-		errCh := make(chan *rpc.JsonRpcError, 1)
+		type answer struct {
+			result any
+			err    *rpc.JsonRpcError
+		}
+		answers := make(chan answer, 1)
+		reply := func(result any, err *rpc.JsonRpcError) {
+			select {
+			case answers <- answer{result, err}:
+			default: // already answered
+			}
+		}
+		// The caller keeps its parameters, and may be another plugin.
+		params, err := normalizeRPCValue(req.Params)
+		if err != nil {
+			return nil, &rpc.JsonRpcError{Code: rpc.InvalidParams, Message: err.Error()}
+		}
+		closed := &rpc.JsonRpcError{Code: rpc.Unavailable, Message: "plugin runtime is closed"}
 		queued := host.RunOnLoop(func(vm *goja.Runtime) {
 			_ = host.RunJob(vm, "plugin rpc "+method, func() error {
-				params := vm.ToValue(req.Params)
-				if params == nil {
-					params = goja.Null()
-				}
-				value, callErr := handler(goja.Undefined(), params)
+				value, callErr := handler(goja.Undefined(), vm.ToValue(params))
 				if callErr != nil {
-					errCh <- jsErrorToRPCError(vm, callErr)
+					reply(nil, jsErrorToRPCError(callErr))
 					return nil // error is captured, do not double-report
 				}
-				exported, exportErr := exportJSValue(value)
-				if exportErr != nil {
-					errCh <- &rpc.JsonRpcError{Code: rpc.InternalError, Message: exportErr.Error()}
-					return nil
-				}
-				resultCh <- exported
+				host.Settle(vm, value, func(value goja.Value, err error) {
+					if err != nil {
+						reply(nil, jsErrorToRPCError(err))
+						return
+					}
+					result, err := plainJSValue(value)
+					if err != nil {
+						reply(nil, &rpc.JsonRpcError{Code: rpc.InternalError, Message: err.Error()})
+						return
+					}
+					reply(result, nil)
+				})
 				return nil
 			})
 		})
 		if !queued {
-			return nil, &rpc.JsonRpcError{Code: rpc.Unavailable, Message: "plugin runtime is closed"}
+			return nil, closed
 		}
 		timer := time.NewTimer(host.Timeout())
 		defer timer.Stop()
 		select {
-		case result := <-resultCh:
-			return result, nil
-		case rpcErr := <-errCh:
-			return nil, rpcErr
+		case got := <-answers:
+			return got.result, got.err
+		case <-host.Closed():
+			return nil, closed
+		case <-ctx.Done():
+			return nil, &rpc.JsonRpcError{Code: rpc.Cancelled, Message: ctx.Err().Error()}
 		case <-timer.C:
 			return nil, &rpc.JsonRpcError{Code: rpc.DeadlineExceeded, Message: "plugin RPC handler timed out"}
 		}
 	}
 }
 
-// exportJSValue exports a goja value into a JSON-RPC result. Circular
-// structures and other export failures become an error instead of panicking
-// inside the event loop.
-func exportJSValue(value goja.Value) (result any, err error) {
+// plainJSValue turns a script's value into plain JSON data before it leaves the event
+// loop. An exported object may still be the one the script goes on using, and encoding
+// it on another goroutine while the script changes it ends the whole process. Values
+// that JSON does not know, such as NaN, functions and cycles, become an error here
+// instead of an empty response later.
+func plainJSValue(value goja.Value) (result any, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result = nil
 			err = fmt.Errorf("export JavaScript value: %v", recovered)
 		}
 	}()
-	return value.Export(), nil
+	if value == nil {
+		return nil, nil
+	}
+	return normalizeRPCValue(value.Export())
 }
 
-// jsErrorToRPCError converts a thrown JavaScript error into a JSON-RPC error,
-// honoring optional code/data properties.
-func jsErrorToRPCError(vm *goja.Runtime, err error) *rpc.JsonRpcError {
+// jsErrorToRPCError converts a JavaScript error, thrown or used to reject a
+// promise, into a JSON-RPC error, honoring optional code/data properties.
+func jsErrorToRPCError(err error) *rpc.JsonRpcError {
 	code := rpc.InternalError
 	message := err.Error()
 	var data any
+	var thrown goja.Value
 	var exception *goja.Exception
+	var rejection *jsruntime.RejectionError
 	if errors.As(err, &exception) {
-		if obj, ok := exception.Value().(*goja.Object); ok {
-			if value := obj.Get("code"); value != nil && !goja.IsUndefined(value) {
-				if n := value.ToInteger(); n != 0 {
-					code = int(n)
-				}
+		thrown = exception.Value()
+	} else if errors.As(err, &rejection) {
+		thrown = rejection.Reason
+	}
+	if obj, ok := thrown.(*goja.Object); ok {
+		if value := obj.Get("code"); value != nil && !goja.IsUndefined(value) {
+			if n := value.ToInteger(); n != 0 {
+				code = int(n)
 			}
-			if value := obj.Get("message"); value != nil && !goja.IsUndefined(value) && value.String() != "" {
-				message = value.String()
-			}
-			if value := obj.Get("data"); value != nil && !goja.IsUndefined(value) {
-				if exported, exportErr := exportJSValue(value); exportErr == nil {
-					data = exported
-				}
+		}
+		if value := obj.Get("message"); value != nil && !goja.IsUndefined(value) && value.String() != "" {
+			message = value.String()
+		}
+		if value := obj.Get("data"); value != nil && !goja.IsUndefined(value) {
+			if plain, err := plainJSValue(value); err == nil {
+				data = plain
 			}
 		}
 	}

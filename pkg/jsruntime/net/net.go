@@ -233,11 +233,7 @@ func netListenArguments(vm *goja.Runtime, call goja.FunctionCall) (string, goja.
 	port := int(call.Argument(0).ToInteger())
 	callbackIndex := 1
 	if object, ok := call.Argument(0).(*goja.Object); ok {
-		port = int(object.Get("port").ToInteger())
-		if value := object.Get("host"); !goja.IsUndefined(value) {
-			host = value.String()
-		}
-		callbackIndex = 1
+		host, port = addressOptions(object)
 	} else if value := call.Argument(1); !goja.IsUndefined(value) {
 		if _, ok := goja.AssertFunction(value); !ok {
 			host = value.String()
@@ -248,15 +244,24 @@ func netListenArguments(vm *goja.Runtime, call goja.FunctionCall) (string, goja.
 	return net.JoinHostPort(host, strconv.Itoa(port)), callback
 }
 
+// addressOptions reads { host, port }. A port that is left out is 0.
+func addressOptions(options *goja.Object) (host string, port int) {
+	host = "127.0.0.1"
+	if value := bridge.Property(options, "host"); value != nil {
+		host = value.String()
+	}
+	if value := bridge.Property(options, "port"); value != nil {
+		port = int(value.ToInteger())
+	}
+	return host, port
+}
+
 func (m *Module) netConnect(vm *goja.Runtime, call goja.FunctionCall) *goja.Object {
 	host := "127.0.0.1"
 	port := int(call.Argument(0).ToInteger())
 	callbackIndex := 1
 	if object, ok := call.Argument(0).(*goja.Object); ok {
-		port = int(object.Get("port").ToInteger())
-		if value := object.Get("host"); !goja.IsUndefined(value) {
-			host = value.String()
-		}
+		host, port = addressOptions(object)
 	} else if _, ok := goja.AssertFunction(call.Argument(1)); !ok && !goja.IsUndefined(call.Argument(1)) {
 		host = call.Argument(1).String()
 		callbackIndex = 2

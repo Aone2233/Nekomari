@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -129,37 +131,126 @@ func formatConsoleValues(values []goja.Value) string {
 	if len(values) == 0 {
 		return ""
 	}
-	args := make([]any, 0, len(values))
+	if goja.IsString(values[0]) && strings.Contains(values[0].String(), "%") {
+		return formatConsoleString(values[0].String(), values[1:])
+	}
+	parts := make([]string, 0, len(values))
 	for _, value := range values {
-		args = append(args, value.Export())
-	}
-	if format, ok := args[0].(string); ok && strings.Contains(format, "%") {
-		return formatConsoleString(format, args[1:])
-	}
-	parts := make([]string, 0, len(args))
-	for _, arg := range args {
-		parts = append(parts, formatConsoleValue(arg))
+		parts = append(parts, formatConsoleValue(value))
 	}
 	return strings.Join(parts, " ")
 }
 
-func formatConsoleValue(value any) string {
-	switch value := value.(type) {
+// formatConsoleValue renders text as it is, an error with its stack and other objects as
+// JSON.
+func formatConsoleValue(value goja.Value) string {
+	printer := consolePrinter{left: maxConsoleValues}
+	switch printable := printer.printable(value).(type) {
 	case nil:
 		return "null"
 	case string:
-		return value
-	case error:
-		return value.Error()
-	}
-
-	if data, err := json.Marshal(value); err == nil {
+		return printable
+	default:
+		data, err := json.Marshal(printable)
+		if err != nil {
+			return value.String()
+		}
 		return string(data)
 	}
-	return fmt.Sprint(value)
 }
 
-func formatConsoleString(format string, args []any) string {
+// The limits of one printed value. Objects that refer to each other have endless ways
+// through them, and a getter may return a new object each time.
+const (
+	maxConsoleDepth  = 16
+	maxConsoleValues = 10000
+)
+
+type consolePrinter struct {
+	within []*goja.Object // the objects around the current value
+	left   int            // how many more values to print
+}
+
+// printable turns a script value into one that encoding/json can write: an error becomes
+// its stack, a function its name, and an object inside itself a note.
+func (p *consolePrinter) printable(value goja.Value) any {
+	p.left--
+	if value == nil {
+		return nil // a hole in an array
+	}
+	object, isObject := value.(*goja.Object)
+	if !isObject {
+		return jsonOr(value.Export(), value)
+	}
+	for _, outer := range p.within {
+		if outer.SameAs(object) {
+			return "[Circular]"
+		}
+	}
+	if _, isFunction := goja.AssertFunction(object); isFunction {
+		return strings.TrimSpace("[Function "+propertyText(object, "name")) + "]"
+	}
+	if object.ClassName() == "Error" {
+		if stack := strings.TrimSpace(propertyText(object, "stack")); stack != "" {
+			return stack
+		}
+		return object.String()
+	}
+	if len(p.within) == maxConsoleDepth {
+		return "[Object]"
+	}
+	p.within = append(p.within, object)
+	defer func() { p.within = p.within[:len(p.within)-1] }()
+	switch object.ExportType() {
+	case reflect.TypeFor[[]any]():
+		items := []any{}
+		length := object.Get("length").ToInteger()
+		for i := int64(0); i < length && p.left > 0; i++ {
+			items = append(items, p.printable(object.Get(strconv.FormatInt(i, 10))))
+		}
+		if more := length - int64(len(items)); more > 0 {
+			items = append(items, fmt.Sprintf("... %d more", more))
+		}
+		return items
+	case reflect.TypeFor[map[string]any]():
+		fields := make(map[string]any)
+		for _, name := range object.Keys() {
+			if p.left <= 0 {
+				fields["..."] = "more"
+				break
+			}
+			fields[name] = p.printable(object.Get(name))
+		}
+		return fields
+	default: // a date, a map, a buffer or a value of the host
+		return jsonOr(object.Export(), object)
+	}
+}
+
+func propertyText(object *goja.Object, name string) string {
+	value := object.Get(name)
+	if value == nil || goja.IsUndefined(value) {
+		return ""
+	}
+	return value.String()
+}
+
+// jsonOr returns exported if encoding/json can write it, and otherwise value as text.
+func jsonOr(exported any, value goja.Value) any {
+	switch exported := exported.(type) {
+	case nil, string, bool, int64:
+		return exported
+	case error:
+		return exported.Error()
+	}
+	data, err := json.Marshal(exported)
+	if err != nil { // NaN, or a map that contains itself
+		return value.String()
+	}
+	return json.RawMessage(data)
+}
+
+func formatConsoleString(format string, args []goja.Value) string {
 	var builder strings.Builder
 	argIndex := 0
 	for i := 0; i < len(format); i++ {
@@ -178,24 +269,20 @@ func formatConsoleString(format string, args []any) string {
 			}
 			continue
 		}
-		if argIndex >= len(args) {
-			builder.WriteByte('%')
+		if argIndex >= len(args) || !strings.ContainsRune("soOjdif", rune(format[i])) {
+			builder.WriteByte('%') // such as the percent sign in "50% used"
 			builder.WriteByte(format[i])
 			continue
 		}
 		arg := args[argIndex]
 		argIndex++
 		switch format[i] {
-		case 's', 'o', 'O':
-			builder.WriteString(formatConsoleValue(arg))
 		case 'd', 'i':
-			builder.WriteString(fmt.Sprintf("%d", toConsoleInteger(arg)))
+			builder.WriteString(fmt.Sprintf("%d", toConsoleInteger(arg.Export())))
 		case 'f':
-			builder.WriteString(fmt.Sprintf("%f", toConsoleFloat(arg)))
+			builder.WriteString(fmt.Sprintf("%f", toConsoleFloat(arg.Export())))
 		default:
-			builder.WriteByte('%')
-			builder.WriteByte(format[i])
-			builder.WriteString(fmt.Sprint(arg))
+			builder.WriteString(formatConsoleValue(arg))
 		}
 	}
 	if argIndex < len(args) {

@@ -3,6 +3,7 @@ package messageSender
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"reflect"
@@ -98,11 +99,8 @@ func SendTextMessage(message string, title string) error {
 	if err != nil {
 		return err
 	}
-	if found, err := CallNotificationChannel(context.Background(), method, Notification{Title: title, Message: message}); found {
+	if handled, err := sendToPlugin(method, Notification{Title: title, Message: message}, "Message sent: ", "Failed to send message"); handled {
 		return err
-	}
-	if strings.HasPrefix(method, "plugin:") {
-		return fmt.Errorf("configured plugin notification channel is unavailable")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -120,6 +118,29 @@ func SendTextMessage(message string, title string) error {
 	return err
 }
 
+// sendToPlugin delivers through a plugin's channel, with the attempts and the audit rows
+// that the built-in providers have. It reports false if method names a built-in provider.
+func sendToPlugin(method string, notification Notification, sent, failed string) (bool, error) {
+	for attempt := 1; ; attempt++ {
+		found, err := CallNotificationChannel(context.Background(), method, notification)
+		if !found {
+			if !strings.HasPrefix(method, "plugin:") {
+				return false, nil
+			}
+			err = errors.New("configured plugin notification channel is unavailable")
+		}
+		if err == nil {
+			auditlog.Log("", "", sent+notification.Title, "info")
+			return true, nil
+		}
+		// After a timeout the message may be on its way: do not send it twice.
+		if !found || attempt == 3 || errors.Is(err, ErrChannelTimeout) {
+			auditlog.Log("", "", fmt.Sprintf("%s through %s (attempt %d): %v,%s", failed, method, attempt, err, notification.Title), "error")
+			return true, err
+		}
+	}
+}
+
 // SendNotification 是通知发送的统一实现：解析事件中的客户端 UUID（外部传入可只含
 // UUID 字段）后委托 SendEvent。内部调用与 admin:sendNotification RPC 共用此实现。
 func SendNotification(event models.EventMessage) error {
@@ -130,6 +151,7 @@ func SendNotification(event models.EventMessage) error {
 				continue
 			}
 			if full, err := clients.GetClientByUUID(c.UUID); err == nil {
+				full.Token = "" // the agent's credential is no part of a message
 				eventClients = append(eventClients, full)
 			}
 		}
@@ -163,11 +185,8 @@ func SendEvent(event models.EventMessage) error {
 		return err
 	}
 	messageTemplate := parseTemplate(cfg[config.NotificationTemplateKey].(string), event)
-	if found, err := CallNotificationChannel(context.Background(), method, Notification{Event: event, Title: fmt.Sprint(event.Event), Message: messageTemplate}); found {
+	if handled, err := sendToPlugin(method, Notification{Event: event, Title: fmt.Sprint(event.Event), Message: messageTemplate}, "Event message sent: ", "Failed to send event message"); handled {
 		return err
-	}
-	if strings.HasPrefix(method, "plugin:") {
-		return fmt.Errorf("configured plugin notification channel is unavailable")
 	}
 	mu.Lock()
 	defer mu.Unlock()

@@ -3,6 +3,7 @@ package jsonrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	"github.com/pquerna/otp/totp"
 	"gorm.io/gorm"
 )
 
@@ -248,6 +250,68 @@ func TestCannotDeleteYourOwnAccount(t *testing.T) {
 	}
 	if _, jerr := adminDeleteUser(ctx, other); jerr != nil {
 		t.Fatalf("deleting another admin was refused: %+v", jerr)
+	}
+}
+
+// A session alone must not be enough to leave an administrator behind when its account has 2FA:
+// neither a new account, nor a raised role on one that exists. Accounts without 2FA go on as
+// before, and no API key has a scope for either.
+func TestMakingAnAdministratorNeedsASecondFactor(t *testing.T) {
+	withCode := createStepUpAccount(t, "creator-2fa", "Creator-2fa-Passw0rd")
+	secret, _, err := accounts.Generate2Fa()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Enable2Fa(withCode.UUID, secret); err != nil {
+		t.Fatal(err)
+	}
+	code, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	plain := createStepUpAccount(t, "creator-plain", "Creator-plain-Passw0rd")
+	db := dbcore.GetDBInstance()
+	for i, test := range []struct {
+		name      string
+		principal *rpc.Principal
+		code      string
+		allowed   bool
+	}{
+		{"no code", rpc.NewUserPrincipal(withCode.UUID), "", false},
+		{"a wrong code", rpc.NewUserPrincipal(withCode.UUID), wrong, false},
+		{"a valid code", rpc.NewUserPrincipal(withCode.UUID), code, true},
+		{"an account without 2FA", rpc.NewUserPrincipal(plain.UUID), "", true},
+		{"an API key", rpc.NewAPIKeyPrincipal(), "", false},
+	} {
+		for _, method := range []string{"admin:createUser", "admin:setUserRole"} {
+			username := fmt.Sprintf("made-by-%d", i)
+			params := map[string]any{"username": username, "password": "Made-by-Passw0rd", "role": models.UserRoleAdmin}
+			t.Cleanup(func() { db.Where("username = ?", username).Delete(&models.User{}) })
+			if method == "admin:setUserRole" {
+				username = fmt.Sprintf("raised-by-%d", i)
+				seedRoleUser(t, username, username, models.UserRoleViewer)
+				params = map[string]any{"uuid": username, "role": models.UserRoleAdmin}
+			}
+			if test.code != "" {
+				params["2fa_code"] = test.code
+			}
+			meta := &rpc.ContextMeta{Principal: test.principal, Permission: test.principal.PrimaryRole(), UserUUID: test.principal.UserUUID}
+			response := dispatchWithSensitive(context.Background(), nil, meta, &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Method: method, Params: params})
+			if refused := response.Error != nil && response.Error.Code == rpc.PermissionDenied; refused == test.allowed {
+				t.Errorf("%s with %s: %+v, want allowed %v", method, test.name, response, test.allowed)
+			}
+			var found int64
+			if err := db.Model(&models.User{}).Where("username = ? AND role = ?", username, models.UserRoleAdmin).Count(&found).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (found == 1) != test.allowed {
+				t.Errorf("%s with %s: %d administrators afterwards, want allowed %v", method, test.name, found, test.allowed)
+			}
+		}
 	}
 }
 

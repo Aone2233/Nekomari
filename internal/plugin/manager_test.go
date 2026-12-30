@@ -60,7 +60,7 @@ func TestManagerSwitchRouteCallAndLogs(t *testing.T) {
 	defer rpc.Unregister("plugin:testEcho")
 
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plug?x=7", nil))
+	WrapHandler(engine).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/plug?x=7", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("route status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -77,12 +77,12 @@ func TestManagerSwitchRouteCallAndLogs(t *testing.T) {
 		t.Fatalf("logs missing console output: %q", logs)
 	}
 
-	// Disabling runs unload() and makes the route slot return 404.
+	// Disabling runs unload() and takes the route away.
 	if err := SetEnabled("demo", false, false); err != nil {
 		t.Fatal(err)
 	}
 	rec2 := httptest.NewRecorder()
-	engine.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/plug", nil))
+	WrapHandler(engine).ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/plug", nil))
 	if rec2.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 after unload, got %d", rec2.Code)
 	}
@@ -90,12 +90,12 @@ func TestManagerSwitchRouteCallAndLogs(t *testing.T) {
 		t.Fatalf("logs missing unload marker: %q", logs)
 	}
 
-	// Re-enabling reuses the route slot (approval already stored).
+	// Enabling it again needs no new approval.
 	if err := SetEnabled("demo", true, false); err != nil {
 		t.Fatal(err)
 	}
 	rec3 := httptest.NewRecorder()
-	engine.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/plug?x=9", nil))
+	WrapHandler(engine).ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/plug?x=9", nil))
 	if rec3.Code != http.StatusOK || !strings.Contains(rec3.Body.String(), "9") {
 		t.Fatalf("reload route status = %d, body = %s", rec3.Code, rec3.Body.String())
 	}
@@ -232,11 +232,9 @@ func TestCloseAllUnloadsEverything(t *testing.T) {
 	if err := SetEnabled("demo", true, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := CloseAll(); err != nil {
-		t.Fatal(err)
-	}
+	global.closeAll()
 	if inst := global.instanceFor("demo"); inst != nil {
-		t.Fatal("plugin still loaded after CloseAll")
+		t.Fatal("plugin still loaded after closeAll")
 	}
 	if logs := GetLogs("demo"); !strings.Contains(logs, "bye") {
 		t.Fatalf("unload hook not called: %q", logs)

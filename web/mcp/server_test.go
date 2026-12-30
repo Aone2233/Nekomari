@@ -8,21 +8,24 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Aone2233/nekomari/cmd/flags"
+	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/dbcore"
+	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
+	"github.com/pquerna/otp/totp"
 )
 
 var configOnce sync.Once
 
 // Configure config once for the package: jsonrpc.Dispatch reads the private-site setting before it
 // checks anything else, so a dispatcher without a config store is a nil dereference rather than a
-// "not configured" answer. A throwaway SQLite database is enough; the panel's real store is the same
-// shape.
+// "not configured" answer. A throwaway SQLite database is enough, and the accounts live in it too.
 //
 // In memory rather than a file under t.TempDir(): the handle is held for the whole package by
 // configOnce, because every test shares one store, so on Windows the first test's TempDir cleanup
@@ -32,11 +35,9 @@ var configOnce sync.Once
 func ensureConfig(t *testing.T) {
 	t.Helper()
 	configOnce.Do(func() {
-		db, err := gorm.Open(sqlite.Open("file:mcp_config?mode=memory&cache=shared"), &gorm.Config{})
-		if err != nil {
-			t.Fatalf("open config db: %v", err)
-		}
-		config.SetDb(db)
+		flags.DatabaseType = flags.DatabaseTypeSQLite
+		flags.DatabaseFile = "file:mcp_config?mode=memory&cache=shared"
+		config.SetDb(dbcore.GetDBInstance())
 	})
 }
 
@@ -228,5 +229,73 @@ func TestBuildInputSchemaKeepsAlternativesAndRequired(t *testing.T) {
 	required, _ := schema["required"].([]string)
 	if len(required) != 1 || required[0] != "uuid" {
 		t.Fatalf("required = %v", required)
+	}
+}
+
+// Until 2026-12-29 this endpoint called the dispatcher behind the check that /api/rpc2 has, so an
+// account with 2FA was asked for no code here, whatever the method, and the audit log did not say
+// who had called.
+func TestSensitiveMethodsNeedASecondFactorHereToo(t *testing.T) {
+	t.Setenv(enabledEnv, "1")
+	ensureConfig(t)
+	caller, err := accounts.CreateAccount("mcp-caller", "Mcp-caller-Passw0rd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := newRouter(rpc.NewUserPrincipal(caller.UUID))
+	call := func(method string, params map[string]any) (string, bool) {
+		arguments, err := json.Marshal(map[string]any{"method": method, "params": params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return toolResult(t, decode(t, post(t, router, callToolBody(7, "rpc_call", string(arguments)))))
+	}
+	create := func(name, code string) (string, bool) {
+		return call("admin:createUser", map[string]any{"username": name, "password": "Made-by-mcp-Passw0rd", "role": "admin", "2fa_code": code})
+	}
+	if text, isError := create("mcp-before-2fa", ""); isError {
+		t.Fatalf("an account without 2FA was refused: %s", text)
+	}
+
+	secret, _, err := accounts.Generate2Fa()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Enable2Fa(caller.UUID, secret); err != nil {
+		t.Fatal(err)
+	}
+	methods := rpc.SensitiveMethods()
+	if len(methods) == 0 {
+		t.Fatal("no method is marked sensitive")
+	}
+	for _, method := range methods {
+		if text, isError := call(method, nil); !isError || text != "2FA code is required" {
+			t.Errorf("%s without a code answered %q", method, text)
+		}
+	}
+	code, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	if text, isError := create("mcp-wrong-code", wrong); !isError || text != "Invalid 2FA code" {
+		t.Errorf("a wrong code answered %q", text)
+	}
+	if text, isError := create("mcp-right-code", code); isError {
+		t.Errorf("a valid code was refused: %s", text)
+	}
+	if text, isError := call("admin:listUsers", nil); isError || !strings.Contains(text, "mcp-right-code") || strings.Contains(text, "mcp-wrong-code") {
+		t.Errorf("a method that needs no code answered %q", text)
+	}
+
+	var line models.Log
+	if err := dbcore.GetDBInstance().Where("message LIKE ?", "user: create account%mcp-right-code%").First(&line).Error; err != nil {
+		t.Fatal(err)
+	}
+	if line.UUID != caller.UUID || line.IP == "" {
+		t.Errorf("the audit log names %q at %q, want %q and an address", line.UUID, line.IP, caller.UUID)
 	}
 }

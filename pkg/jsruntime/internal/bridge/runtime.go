@@ -4,10 +4,13 @@ package bridge
 
 import (
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/dop251/goja"
 	"github.com/dop251/goja_nodejs/eventloop"
 )
@@ -26,11 +29,14 @@ type Runtime struct {
 	callbackMu sync.RWMutex
 	runTurn    TurnRunner
 	report     ErrorReporter
+	onCrash    func(error)
+	crash      atomic.Pointer[error] // see contain
 
 	resourceMu      sync.Mutex
 	resourceID      uint64
 	resources       map[uint64]func()
 	resourcesClosed bool
+	closed          chan struct{}
 }
 
 func New(loop *eventloop.EventLoop, timeout time.Duration) *Runtime {
@@ -38,6 +44,7 @@ func New(loop *eventloop.EventLoop, timeout time.Duration) *Runtime {
 		loop:      loop,
 		timeout:   timeout,
 		resources: make(map[uint64]func()),
+		closed:    make(chan struct{}),
 	}
 }
 
@@ -57,8 +64,31 @@ func (r *Runtime) SetErrorReporter(report ErrorReporter) {
 	r.callbackMu.Unlock()
 }
 
+// SetCrashHandler sets what is told, on a goroutine of its own, that the runtime is
+// finished; see contain.
+func (r *Runtime) SetCrashHandler(onCrash func(error)) {
+	r.callbackMu.Lock()
+	r.onCrash = onCrash
+	r.callbackMu.Unlock()
+}
+
+// RunOnLoop queues job on the event loop and reports whether the loop still runs. A job
+// calls the script through RunJob; whatever goes wrong around that is contained here.
 func (r *Runtime) RunOnLoop(job func(*goja.Runtime)) bool {
-	return r.loop.RunOnLoop(job)
+	return r.loop.RunOnLoop(func(vm *goja.Runtime) {
+		if err := r.contain(vm, func() error { job(vm); return nil }); err != nil {
+			r.reportError(vm, "event loop", err)
+		}
+	})
+}
+
+func (r *Runtime) reportError(vm *goja.Runtime, name string, err error) {
+	r.callbackMu.RLock()
+	report := r.report
+	r.callbackMu.RUnlock()
+	if report != nil {
+		report(vm, name, err)
+	}
 }
 
 func (r *Runtime) RunTurn(vm *goja.Runtime, job func() error) error {
@@ -76,19 +106,17 @@ func (r *Runtime) RunJob(vm *goja.Runtime, name string, job func() error) error 
 	if !r.ResourcesOpen() {
 		return nil
 	}
-	err := RunWithDeadline(vm, time.Now().Add(r.timeout), func() error {
+	if crash := r.crash.Load(); crash != nil {
+		return *crash // reported when it happened
+	}
+	err := r.RunWithDeadline(vm, time.Now().Add(r.timeout), func() error {
 		return r.RunTurn(vm, job)
 	})
 	if err != nil {
 		if code, ok := ExitCodeFromError(err); ok && code == 0 {
 			return nil
 		}
-		r.callbackMu.RLock()
-		report := r.report
-		r.callbackMu.RUnlock()
-		if report != nil {
-			report(vm, name, err)
-		}
+		r.reportError(vm, name, err)
 	}
 	return err
 }
@@ -116,6 +144,10 @@ func (r *Runtime) ResourcesOpen() bool {
 	return open
 }
 
+// Closed is closed when the runtime starts closing. RunJob skips every job after
+// that, so whoever waits for a script to answer must stop waiting.
+func (r *Runtime) Closed() <-chan struct{} { return r.closed }
+
 func (r *Runtime) RemoveResource(id uint64) {
 	if id == 0 {
 		return
@@ -132,6 +164,7 @@ func (r *Runtime) CloseResources() {
 		return
 	}
 	r.resourcesClosed = true
+	close(r.closed)
 	resources := make([]func(), 0, len(r.resources))
 	for id, close := range r.resources {
 		resources = append(resources, close)
@@ -145,8 +178,45 @@ func (r *Runtime) CloseResources() {
 	}
 }
 
-// RunWithDeadline interrupts synchronous JavaScript that exceeds deadline.
-func RunWithDeadline(vm *goja.Runtime, deadline time.Time, fn func() error) error {
+// contain runs fn and turns what it panics with into an error. What Go code throws the
+// way a script does is an ordinary script error, even outside of any script function.
+// Everything else is a defect in the host that leaves the VM in an unknown state, so the
+// runtime runs nothing after it. Without this, one plugin would end the whole process,
+// and again after every restart.
+func (r *Runtime) contain(vm *goja.Runtime, fn func() error) (err error) {
+	defer func() {
+		switch cause := recover().(type) {
+		case nil:
+		case *goja.InterruptedError:
+			err = cause
+		case *goja.StackOverflowError:
+			err = cause
+		default:
+			crash := fmt.Errorf("JavaScript runtime crashed: %v", cause)
+			logger.Error("JavaScript", crash.Error(), "stack", string(debug.Stack()))
+			if r.crash.CompareAndSwap(nil, &crash) {
+				r.callbackMu.RLock()
+				onCrash := r.onCrash
+				r.callbackMu.RUnlock()
+				if onCrash != nil {
+					go onCrash(crash)
+				}
+			}
+			err = crash
+		}
+	}()
+	if exception := vm.Try(func() { err = fn() }); exception != nil {
+		return exception
+	}
+	return err
+}
+
+// RunWithDeadline runs Go code that calls the script, and interrupts a script that is
+// still busy at the deadline.
+func (r *Runtime) RunWithDeadline(vm *goja.Runtime, deadline time.Time, fn func() error) error {
+	if crash := r.crash.Load(); crash != nil {
+		return *crash
+	}
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return ErrExecutionTimeout
@@ -164,7 +234,7 @@ func RunWithDeadline(vm *goja.Runtime, deadline time.Time, fn func() error) erro
 		}
 	})
 
-	err := fn()
+	err := r.contain(vm, fn)
 	if running.CompareAndSwap(true, false) {
 		if !timer.Stop() {
 			<-timerDone
@@ -176,5 +246,19 @@ func RunWithDeadline(vm *goja.Runtime, deadline time.Time, fn func() error) erro
 	if timedOut.Load() {
 		return ErrExecutionTimeout
 	}
+	var overflow *goja.StackOverflowError
+	if errors.As(err, &overflow) {
+		return fmt.Errorf("RangeError: Maximum call stack size exceeded%w", err) // goja gives only the place
+	}
 	return err
+}
+
+// Property returns a property of a script's object, or nil when it is missing, undefined
+// or null. goja returns a nil interface for a missing one, on which any method panics.
+func Property(object *goja.Object, name string) goja.Value {
+	value := object.Get(name)
+	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
+		return nil
+	}
+	return value
 }

@@ -160,8 +160,10 @@ also expired still needs the `disable2FA` CLI command on the host.
 
 `rpc.MarkSensitive` (`pkg/rpc/sensitive.go`) is the registry, and
 `web/rpc/jsonrpc/transport.go` is the **single** place it is consulted: every HTTP
-entry point (API, WebSocket, and the gin handlers bridged with `CallFromGin`) goes
-through `dispatchWithSensitive` before the handler runs. The reviewed list is pinned
+entry point (API, WebSocket, and the gin handlers bridged with `CallFromGin`, the MCP
+endpoint among them) goes through `dispatchWithSensitive` before the handler runs.
+`jsonrpc.Dispatch` lies behind that check, so a handler outside the package must not call
+it with a request. The reviewed list is pinned
 by `TestSensitiveMethodsAreAnExplicitList`, and
 `TestEverySensitiveMethodRefusesASessionWithoutASecondFactor` walks that whole list
 to prove each one refuses a session that has 2FA and no code. Accounts without 2FA
@@ -198,6 +200,21 @@ code before opening the file picker, and `frontend/src/lib/chunkUpload.ts` carri
 open, and so do packages for a plugin that is new or disabled: those are inert until
 the plugin is enabled, and enabling is gated.
 
+**Creating an account and changing a role joined the list on 2026-12-29**
+(`admin:createUser`, `admin:setUserRole`). An account outlives the session that made it, and
+a raised role makes an administrator of one that exists. Creating an API key, changing a
+password and restoring a backup leave access behind too and already asked for a code. A
+demotion asks as well, because the mark is per method. The accounts page asks for the code
+when the signed-in account has 2FA. Pinned by `TestMakingAnAdministratorNeedsASecondFactor`.
+
+**The MCP endpoint had no such gate for any method (closed 2026-12-29).** `/mcp` answers only
+with `NEKOMARI_MCP=1` and only to a session, but it called `jsonrpc.Dispatch` directly, so
+`admin:exec`, `admin:dbExec` and the export of secrets needed nothing more than that session.
+It goes through `CallFromGin` now, and a client sends the code as `2fa_code` in the method's
+`params`. The same change gives the audit log the account and address of these calls, which
+were empty. Pinned by `TestSensitiveMethodsNeedASecondFactorHereToo`, which takes every
+marked method through the endpoint.
+
 **Replacing an enabled plugin was the exception that reasoning missed (closed
 2026-12-29).** The installer restarts an enabled plugin after a reinstall, and the
 approval hash covers the declared permissions, not the code. A package with the same
@@ -224,10 +241,33 @@ Measured end to end on a scratch instance with a real TOTP (secret written into
 | same, `X-2FA-Code: <code>` | **200** with an `upload_id` |
 | `purpose=theme`, no header | **200** — the gate is on the purpose, not the handler |
 | `admin:setPluginEnabled` over RPC2, no code | **-32041** `2FA code is required` |
-| same, `2fa_code` in params | reaches the handler (`-32603` no such plugin) |
+| same, `2fa_code` in params | reaches the handler (`-32603` no such plugin; `-32044` since 2026-12-29) |
 
-The last row is the one that matters for reading a refusal: `-32041` is the gate,
-`-32603` is a permitted call arriving at a handler that then fails.
+The last row is the one that matters for reading a refusal: `-32041` is the gate, any
+other code is a permitted call arriving at a handler that then fails.
+
+**Enabling a plugin approves its pages too (since 2026-12-29).** A plugin's page,
+a public one included, and HTML in the text of its settings form run script with the session
+of whoever opens them. For an admin that is as much as `allowSystemRPC`, and a plugin that
+declared no permission had it for free. `plugin.SetEnabled` now asks for both at once, with
+the same `requires_approval` answer.
+
+- Only a plugin installed from then on is asked about. `state.json` records
+  `pages: unapproved` when its files arrive and `approved` after the question. A plugin
+  without that entry was there before and keeps what it had, also when it is updated while
+  it is on. Deleting it, or installing a package over it while it is off, makes it a new one.
+- `plugin.PagesMayRun` is the one place that decides whether such HTML may run. For a new
+  plugin the answer is also no while it is off, because a package for a plugin that is off
+  needs no second factor. The file routes then add `Content-Security-Policy: sandbox`, so a
+  page opened by its address has neither script nor access to the panel, and the settings
+  form reduces the text to formatting and links (`run_html` in
+  `admin:getPluginConfiguration` and `admin:listPluginNotificationChoices`).
+- Two limits. A damaged `state.json` loses the entry with all other approvals, and the plugin
+  then counts as one from before. The settings text of a theme is not covered; that is D10 in
+  [`OPEN-WORK.md`](./OPEN-WORK.md).
+
+Pinned by `internal/plugin/pages_test.go`, with one test for new plugins and one for plugins
+from before the upgrade.
 
 ### Interaction
 

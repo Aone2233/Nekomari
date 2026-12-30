@@ -36,6 +36,7 @@ type Row = { uuid: string; username: string; role: Role; sso_type: string; creat
 
 const signedInUuid = "00000000-0000-4000-9000-00000000000a";
 const meRole = (params.get("role") ?? "admin") as Role;
+const twoFactor = params.get("twoFactor") === "1";
 
 // Two admins by default, so a demotion is permitted and the last-admin rule only
 // applies when a test asks for it with `?admins=1`.
@@ -72,6 +73,7 @@ const call = async <TParams, TResult>(method: string, callParams?: TParams): Pro
     return { users } as unknown as TResult;
   }
   if (method === "admin:setUserRole") {
+    if (twoFactor && body["2fa_code"] !== "123456") throw new Error("Invalid 2FA code");
     const uuid = String(body.uuid);
     const role = body.role as Role;
     const target = users.find((entry) => entry.uuid === uuid);
@@ -79,10 +81,12 @@ const call = async <TParams, TResult>(method: string, callParams?: TParams): Pro
     if (target && target.role === "admin" && role !== "admin" && admins <= 1) {
       throw new Error("refusing to remove the last admin; promote another account first");
     }
+    const previous = target?.role;
     if (target) target.role = role;
-    return { previous: "admin", role } as unknown as TResult;
+    return { previous, role } as unknown as TResult;
   }
   if (method === "admin:createUser") {
+    if (twoFactor && body["2fa_code"] !== "123456") throw new Error("Invalid 2FA code");
     users.push({
       uuid: "00000000-0000-4000-9000-" + String(users.length).padStart(12, "0"),
       username: String(body.username), role: body.role as Role, sso_type: "", created_at: "2026-01-04T00:00:00Z",
@@ -102,7 +106,7 @@ const call = async <TParams, TResult>(method: string, callParams?: TParams): Pro
 
 const account = {
   logged_in: true, username: "signed-in", uuid: signedInUuid,
-  sso_id: "", sso_type: "", "2fa_enabled": false, role: meRole,
+  sso_id: "", sso_type: "", "2fa_enabled": twoFactor, role: meRole,
 };
 
 (rpc.client as unknown as { call: typeof call }).call = call;

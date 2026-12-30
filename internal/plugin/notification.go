@@ -2,9 +2,7 @@ package plugin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/models"
@@ -45,56 +43,44 @@ func (m *Manager) unregisterNotificationChannels(inst *Instance) {
 	}
 }
 func (c *pluginNotificationChannel) Send(ctx context.Context, notification messageSender.Notification, config map[string]any) error {
-	raw, err := json.Marshal(notification)
+	payload, err := normalizeRPCValue(notification)
 	if err != nil {
 		return err
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return err
-	}
 	result := make(chan error, 1)
-	var once sync.Once
-	finish := func(err error) { once.Do(func() { result <- err }) }
+	finish := func(err error) {
+		select {
+		case result <- err:
+		default: // the outcome is known already
+		}
+	}
+	closed := fmt.Errorf("plugin %q notification runtime is closed", c.short)
 	if !c.host.RunOnLoop(func(vm *goja.Runtime) {
 		err := c.host.RunJob(vm, "plugin notification "+c.short, func() error {
 			value, err := c.handler(goja.Undefined(), vm.ToValue(payload), vm.ToValue(config))
 			if err != nil {
 				finish(err)
-				return nil
+				return nil // the sender reports it, without a text that may hold credentials
 			}
-			if _, ok := value.Export().(*goja.Promise); !ok {
-				finish(nil)
-				return nil
-			}
-			then, ok := goja.AssertFunction(value.ToObject(vm).Get("then"))
-			if !ok {
-				finish(fmt.Errorf("notification promise has no then method"))
-				return nil
-			}
-			_, err = then(value, vm.ToValue(func(goja.FunctionCall) goja.Value { finish(nil); return goja.Undefined() }), vm.ToValue(func(call goja.FunctionCall) goja.Value {
-				finish(fmt.Errorf("notification channel rejected: %s", call.Argument(0).String()))
-				return goja.Undefined()
-			}))
-			if err != nil {
-				finish(err)
-			}
+			c.host.Settle(vm, value, func(_ goja.Value, err error) { finish(err) })
 			return nil
 		})
 		if err != nil {
 			finish(err)
 		}
 	}) {
-		return fmt.Errorf("plugin %q notification runtime is closed", c.short)
+		return closed
 	}
 	timer := time.NewTimer(c.host.Timeout())
 	defer timer.Stop()
 	select {
 	case err := <-result:
 		return err
+	case <-c.host.Closed():
+		return closed
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
-		return fmt.Errorf("plugin %q notification timed out", c.short)
+		return fmt.Errorf("plugin %q notification %w", c.short, messageSender.ErrChannelTimeout)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/database/models/messageEvent"
 	"github.com/Aone2233/nekomari/database/notification"
+	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/utils/messageSender"
@@ -51,7 +53,16 @@ func adminListNotificationChannels(_ context.Context, _ *rpc.JsonRpcRequest) (an
 }
 
 func adminListPluginNotificationChoices(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
-	return messageSender.PluginChannelChoices(), nil
+	type choice struct {
+		models.Configuration
+		RunHTML bool `json:"run_html"` // whether the text of the form may run script
+	}
+	choices := map[string]choice{}
+	for id, configuration := range messageSender.PluginChannelChoices() {
+		short, _, _ := strings.Cut(strings.TrimPrefix(id, "plugin:"), ":")
+		choices[id] = choice{configuration, plugin.PagesMayRun(short)}
+	}
+	return choices, nil
 }
 
 func adminGetNotificationChannelConfiguration(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {

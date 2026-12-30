@@ -185,6 +185,7 @@ const ThemeManaged: React.FC = () => {
       {fields.length > 0 ? (
         <ConfigFormTabs
           items={fields}
+          runHtml
           values={values}
           onValueChange={handleValueChange}
           resolveText={(v) => resolveI18nText(v, currentLanguage)}

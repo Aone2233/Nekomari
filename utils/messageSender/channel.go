@@ -16,6 +16,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// ErrChannelTimeout means that a channel did not answer in time. The message may still
+// have been delivered.
+var ErrChannelTimeout = errors.New("timed out")
+
 // Notification and NotificationChannel mirror Komari's plugin channel contract.
 type Notification struct {
 	Event   models.EventMessage `json:"event"`
@@ -146,6 +150,9 @@ func CallNotificationChannel(ctx context.Context, id string, notification Notifi
 	if err := e.channel.Send(ctx, notification, values); err != nil {
 		// Third-party handlers can include credentials in thrown errors.
 		// Do not put their text into logs or API responses.
+		if errors.Is(err, ErrChannelTimeout) {
+			return true, fmt.Errorf("plugin notification delivery %w", ErrChannelTimeout)
+		}
 		return true, errors.New("plugin notification delivery failed")
 	}
 	return true, nil

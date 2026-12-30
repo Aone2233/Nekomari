@@ -81,3 +81,10 @@ func SaveConfiguration(short string, data map[string]any) error {
 	}
 	return nil
 }
+
+func deleteConfiguration(short string) error {
+	if err := dbcore.GetDBInstance().Where("short = ?", short).Delete(&models.PluginConfiguration{}).Error; err != nil {
+		return fmt.Errorf("delete plugin configuration: %w", err)
+	}
+	return nil
+}

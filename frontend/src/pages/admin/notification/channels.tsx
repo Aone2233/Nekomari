@@ -22,10 +22,12 @@ import { isApiSuccess } from "@/lib/apiResponse";
 // Several marketplace manifests mark credentials as ordinary strings.
 const notificationSecretKeys = new Set(["password", "token", "bot_token", "device_key", "api_url"]);
 
+type PluginChoices = Record<string, { name?: any; data?: ConfigFormItem[]; run_html?: boolean }>;
+
 const NotificationSettings = () => {
   const { t, i18n } = useTranslation();
   const { call } = useRPC2Call();
-  const [pluginChoices, setPluginChoices] = React.useState<Record<string, {name?: any; data?: ConfigFormItem[]}>>({});
+  const [pluginChoices, setPluginChoices] = React.useState<PluginChoices>({});
   const [pluginValues, setPluginValues] = React.useState<Record<string, any>>({});
   const { settings, loading, error } = useSettings();
   const [messageDefs, setMessageDefs] = React.useState<any>({});
@@ -80,7 +82,7 @@ const NotificationSettings = () => {
 
   React.useEffect(() => {
     let active = true;
-    void call<any, Record<string, {name?: any; data?: ConfigFormItem[]}>>("admin:listPluginNotificationChoices")
+    void call<any, PluginChoices>("admin:listPluginNotificationChoices")
       .then((choices) => { if (active) setPluginChoices(choices); })
       .catch(() => { if (active) setPluginChoices({}); });
     return () => { active = false; };
@@ -215,6 +217,7 @@ const NotificationSettings = () => {
       />
       {messageLoading ? <Loading /> : currentMessageSender.startsWith("plugin:") && pluginChoices[currentMessageSender] ? <ConfigFormTabs
         items={pluginChoices[currentMessageSender].data || []}
+        runHtml={pluginChoices[currentMessageSender].run_html === true}
         secretKeys={notificationSecretKeys}
         values={pluginValues}
         onValueChange={(key, value) => setPluginValues((old) => ({ ...old, [key]: value }))}
