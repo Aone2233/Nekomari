@@ -19,6 +19,7 @@ shipped and tested, section 4's migration is a proposal that is not in the code.
 | Provider changed mid-login | **Verified** — `TestOAuthProviderReloadInvalidatesPendingLogin` |
 | Back-button replay of a consumed callback | **Verified** — `TestOAuthCallbackReplayIsRejected` |
 | Exact state equality, disabled-OAuth rejection | **Verified per provider** — `TestOAuthCallbackRequiresExactStateForEveryProvider`, `TestOAuthCallbackRejectsDisabledAndMismatchedState` |
+| 2FA code after the callback | **Implemented 2026-12-30** — described in [`AUTH-HARDENING.md`](./AUTH-HARDENING.md#the-second-factor-of-a-provider-sign-in) |
 | Numeric identity representation | **Unchanged, deliberately.** The migration below is a proposal |
 | Real provider end-to-end login | **Not verified** — section 3 |
 

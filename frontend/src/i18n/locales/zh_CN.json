@@ -952,6 +952,7 @@
     "title": "日志"
   },
   "login": {
+    "back": "返回登录",
     "desc": "登录到 Nekomari 控制面板。",
     "login_with": "使用 {{provider}} 登录",
     "login_with_github": "使用 GitHub 登录",
@@ -1424,6 +1425,10 @@
     "try_different": "尝试不同的搜索关键词"
   },
   "server_errors": {
+    "login_throttled": "登录尝试次数过多，请稍后再试。",
+    "oauth_2fa_attempts": "验证码错误次数过多，请重新登录。",
+    "oauth_2fa_expired": "本次登录已过期，请重新登录。",
+    "oauth_2fa_invalid": "验证码无效，请输入身份验证应用当前显示的动态口令。",
     "api_key_create_failed": "无法确认密钥是否创建成功。请先刷新列表并检查已有密钥，再决定是否重新提交；token 之后无法再次读取。",
     "api_key_expiry_invalid": "请将有效期设为 1 至 365 之间的整数天数，然后重新提交。",
     "api_key_id_invalid": "密钥 ID 无效。请刷新列表并重新选择要操作的密钥。",

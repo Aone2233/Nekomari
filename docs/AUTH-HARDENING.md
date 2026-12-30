@@ -18,6 +18,7 @@ real defect (H1, below).
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
+| 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
 | Encrypting 2FA secrets or session tokens at rest | **Not implemented** — section 3 |
 
@@ -157,6 +158,46 @@ that is worse for a single-admin panel. The mitigations in place:
 The endpoint derives the account from the session, so an account whose session has
 also expired still needs the `disable2FA` CLI command on the host.
 
+### The second factor of a provider sign-in
+
+A provider proves who is signing in. That is no second factor, so since v1.6.9 the callback
+has refused accounts with 2FA. But only the provider's redirect reaches the callback, and the
+browser had nowhere to enter a code. Since 2026-12-30 the panel asks for it:
+
+1. `GET /api/oauth_callback` checks the state and the provider's answer as before. For an
+   account with 2FA it creates no session. It starts a challenge, sets the challenge's token
+   as a cookie and redirects to `/admin/oauth-2fa`.
+2. The page asks `GET /api/oauth/2fa` whether there is a sign-in to finish, for how many
+   seconds, and which page comes next. The answer does not name the account.
+3. `POST /api/oauth/2fa` with `{"2fa_code": "123456"}` checks the code. Only a right one
+   creates the session.
+
+| Property | Rule |
+|---|---|
+| Token | 32 random characters (about 190 bits), compared in constant time with every pending challenge |
+| Lifetime | 5 minutes, in memory only, so a restart ends it as well |
+| Use | once. The challenge is removed under a lock before the session is created, so of several right answers at the same time one signs in |
+| Wrong codes | the fifth ends the challenge. Each also costs a token of the login buckets, taken before the code is checked, so neither parallel guesses nor a new challenge gives extra tries |
+| Per account | 3 challenges; a fourth ends the oldest |
+| Withdrawal | no code is accepted once OAuth is off, the provider has been changed or reloaded, or the account has been unbound or has lost its 2FA |
+| Refusal | a missing, forged, expired, used or withdrawn token gets the same `401` |
+| Audit log | `logged in (OAuth, 2FA)`, and every wrong code at `warn`. A request without a valid token writes nothing, because anyone can send one |
+
+**Why a cookie.** In the address of the page the token would end up in the browser history, in
+access logs and in `Referer` headers. The sign-in already keeps its `oauth_state` in a cookie,
+and this one is `HttpOnly`, `SameSite=Lax`, `Secure` when the panel is reached over HTTPS, and
+limited to the path `/api/oauth/2fa`. The page has no use for the token, so no script can read
+it. The path keeps it off every other request, and `Lax` keeps it off a POST that another site
+triggers.
+
+**Why the page is below `/admin`.** An installed theme answers the public addresses and does not
+have this page. Everything below `/admin` is the panel's own, and the migration and recovery
+guides serve it too. Each of them opens its own page after the sign-in (`RegisterOAuth`).
+
+As at the login form, the same code can be used again until its time window is over. Pinned by
+`web/api/public/oauth_secondfactor_test.go`, by `web/router/oauth_secondfactor_test.go` on a
+private panel, and in a browser by `frontend/script/oauth-2fa.spec.py`.
+
 ### Where the second factor is actually checked
 
 `rpc.MarkSensitive` (`pkg/rpc/sensitive.go`) is the registry, and
@@ -289,7 +330,8 @@ calls every `get` and `list` method as an admin and looks for session tokens, pa
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
-- OAuth/OIDC logins do not use this path.
+- A provider sign-in without 2FA is refused while the buckets are empty and never charges them.
+  With 2FA its codes are charged as described above.
 - A saturated KDF (`503`) does not consume an attempt.
 
 ### Tests

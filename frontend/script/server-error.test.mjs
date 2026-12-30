@@ -45,7 +45,9 @@ test('every explicit handler key has distinct nonempty text in all five locales'
     for (const match of source.matchAll(/rpc\.MakeLocalizedError\(rpc\.\w+,[^\n]*, "([a-z0-9_]+)"\)/g)) used.add(match[1]);
     for (const match of source.matchAll(/rpc\.MakeCommittedError\(rpc\.\w+,[^\n]*, "([a-z0-9_]+)",/g)) used.add(match[1]);
   }
-  assert.equal(used.size, 20);
+  const challenge = readFileSync(new URL('../../web/api/public/oauth_challenge.go', import.meta.url), 'utf8');
+  for (const match of challenge.matchAll(/refuseOAuthCode\(c, http\.\w+, "[^"]*", "([a-z0-9_]+)", \w+\)/g)) used.add(match[1]);
+  assert.equal(used.size, 24);
   const english = resources.en.translation.server_errors;
   assert.deepEqual(Object.keys(english).sort(), [...used].sort());
   for (const [language, resource] of Object.entries(resources)) {
