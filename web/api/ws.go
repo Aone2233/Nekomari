@@ -71,7 +71,7 @@ func GetClients(c *gin.Context) {
 		}
 		isLogin := principal.CanReadPrivateNodes()
 		private, configErr := config.GetAs[bool](config.PrivateSiteKey, false)
-		if configErr != nil || (!isLogin && private && !hasTempAccess(c)) {
+		if configErr != nil || (!isLogin && private && CheckShareKey(c) != nil) {
 			return
 		}
 		hiddenMap, err := clients.HiddenClients()

@@ -34,8 +34,11 @@ type ContextMeta struct {
 	RemoteIP string
 	// UserAgent 请求 UA（可选）
 	UserAgent string
-	// TempShareValid 临时分享访问许可是否有效（基于 temp_key cookie 校验，由传输层填充）
-	TempShareValid bool
+	// CheckTempShare 校验匿名调用者的临时分享密钥（temp_key cookie），nil 错误表示许可有效。
+	// 由传输层填充；字段为 nil 表示调用者没有这种许可。
+	// It is a function because a wrong key costs the caller's address a try: call it only if
+	// the answer depends on it.
+	CheckTempShare func() error
 }
 
 // 私有类型做 key，避免外部冲突

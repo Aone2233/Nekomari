@@ -42,6 +42,7 @@ func TestPrivateEmeraldHomeNavigation(t *testing.T) {
 				path = "/"
 			}
 			request := httptest.NewRequest(test.method, path, nil)
+			request.RemoteAddr = newAddress()
 			request.Header.Set("Sec-Fetch-Mode", test.mode)
 			request.Header.Set("Sec-Fetch-Dest", test.dest)
 			request.Header.Set("Cookie", test.cookie)

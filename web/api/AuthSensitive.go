@@ -155,7 +155,7 @@ func err2FAInvalid() error {
 }
 
 func err2FAThrottled(retryAfter time.Duration) error {
-	seconds := retryAfterSeconds(retryAfter)
+	seconds := attempts.Seconds(retryAfter)
 	return &Sensitive2FAError{
 		Reason:     "throttled",
 		RetryAfter: seconds,

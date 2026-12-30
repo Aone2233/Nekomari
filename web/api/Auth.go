@@ -16,8 +16,8 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/clientguard"
 	"github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/internal/sharelink"
 	"github.com/Aone2233/nekomari/pkg/rpc"
-	"github.com/Aone2233/nekomari/pkg/secretcmp"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -219,33 +219,44 @@ func PrivateSiteMiddleware() gin.HandlerFunc {
 		}
 
 		// 临时访问许可
-		if hasTempAccess(c) {
+		err = CheckShareKey(c)
+		if err == nil {
 			c.Next()
 			return
 		}
-
-		RespondError(c, http.StatusUnauthorized, "Private site is enabled, please login first.")
+		var refused *sharelink.RefusedError
+		switch {
+		case !errors.As(err, &refused):
+			RespondError(c, http.StatusInternalServerError, "Failed to get configuration.")
+		case refused.RetryAfter > 0:
+			SetRetryAfter(c, time.Duration(refused.RetryAfter)*time.Second)
+			RespondError(c, http.StatusTooManyRequests, refused.Error())
+		default:
+			RespondError(c, http.StatusUnauthorized, "Private site is enabled, please login first.")
+		}
 		c.Abort()
 	}
 }
 
-func hasTempAccess(c *gin.Context) bool {
-	tempKey, err := c.Cookie("temp_key")
-	if err != nil {
-		return false
+// shareKeyAccepted marks a request whose share link key was right.
+const shareKeyAccepted = "share_key_accepted"
+
+// CheckShareKey checks the share link key in the cookie of a request. The error is that of
+// sharelink.Check.
+//
+// A wrong key costs its address a try, and browsers keep old ones, so ask only if the answer
+// depends on it. A connection asks again for every message. Once its key was right, that needs
+// no try.
+func CheckShareKey(c *gin.Context) error {
+	key, _ := c.Cookie(sharelink.KeyName)
+	if c.GetBool(shareKeyAccepted) {
+		return sharelink.Recheck(key)
 	}
-	expireAt, err := config.GetAs[int64]("tempory_share_token_expire_at", 0)
-	if err != nil {
-		return false
+	_, err := sharelink.Check(c.ClientIP(), key)
+	if err == nil {
+		c.Set(shareKeyAccepted, true)
 	}
-	allowKey, err := config.GetAs[string]("tempory_share_token", "")
-	if err != nil {
-		return false
-	}
-	if allowKey == "" || !secretcmp.Equal(tempKey, allowKey) {
-		return false
-	}
-	return expireAt >= time.Now().Unix()
+	return err
 }
 
 func extractClientToken(c *gin.Context) string {

@@ -19,6 +19,7 @@ real defect (H1, below).
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | Login limit for requests that arrive together | **Implemented**, unreleased — `internal/attempts` |
 | Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
+| Limits on the auto-discovery key and the share link key | **Implemented**, unreleased — `internal/attempts/secret.go`, `internal/sharelink/sharelink.go` |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -168,14 +169,13 @@ What counts attempts, and when:
 | `POST /api/oauth/2fa` | login buckets, and five codes per challenge | before the check |
 | `POST /api/admin/2fa/enable` | five codes per enrollment | under one lock with the check |
 | every sensitive operation | five codes per account in [a bucket of its own](#the-limit-on-the-codes-of-sensitive-operations) | before the check, since 2026-12-30 |
+| `POST /api/clients/register` | ten auto-discovery keys per address, in [a bucket of its own](#the-limits-on-shared-keys) | before the check, since 2026-12-30 |
+| the key of the share link, whichever way it comes in | ten keys per address, in a bucket of its own | before the check, since 2026-12-30 |
 | `GET /api/oauth` | a bucket of its own per address | in one step; there is nothing to check |
 
-Two secrets are checked without a limit: the auto-discovery key (`POST /api/clients/register`)
-and the key of a temporary share link. The ones that the panel's pages generate are too long to
-guess over the network, but an administrator can type an auto-discovery key of 12 characters.
-[`OPEN-WORK.md`](./OPEN-WORK.md#data-safety) has the entry. Session tokens, API keys, agent
-tokens and the one-time tokens of sign-ins and file transfers are long random strings that the
-server makes, so there is nothing to guess. There are no recovery codes.
+Session tokens, API keys, agent tokens and the one-time tokens of sign-ins and file transfers
+have no limit. They are long random strings that the server makes, so there is nothing to
+guess. There are no recovery codes.
 
 ### 2FA re-enrollment step-up
 
@@ -395,6 +395,68 @@ What this gives up:
 Forgiving on a right code and one budget with the login form are in
 [`REJECTED.md`](./REJECTED.md#credentials).
 
+### The limits on shared keys
+
+Two keys belong to no account. With the auto-discovery key an agent registers its node, and with
+the key of the temporary share link a visitor uses a private site until the link expires. Until
+2026-12-30 both could be tried without limit: of 60 wrong ones sent at once to a built panel, 60
+were checked. Now it is ten. `attempts.SharedSecret` has the rule, and each key has a limit of its
+own:
+
+| Property | Rule |
+|---|---|
+| Counted by | the address of the caller, as nothing else is known. In IPv6 it is the network of 64 bits, because one computer can use every address in it |
+| Tries | token bucket: burst 10, refill 1 per 60 s, taken before the key is compared |
+| Right key | gets its try back, so a fleet can register at once, and everybody in an office can open the link. It does not forgive wrong ones |
+| The same wrong key again | costs a try once in 30 minutes. It may come ten times in a row and then every 10 s; what is beyond that has to wait too |
+| No key | costs nothing |
+| Settings that cannot be read | `500`, or `-32603` over JSON-RPC. Nobody gets in, and the try is given back |
+| No tries left | nothing is compared, so the right key has to wait like any other. `429` with `Retry-After` over REST and for a WebSocket that is being opened, `-32029` with `{"retry_after": <seconds>}` over JSON-RPC |
+| Other limits | share nothing with it. Whoever has used up the tries at one key can still use the other one, sign in and send 2FA codes |
+| Audit log | a `warn` line for every wrong auto-discovery key that costs a try, and one for the last try at a share link. The `429`s are not logged. All addresses together get ten lines at once and then one every three minutes, because anybody can cause them |
+
+**Why the same wrong key costs one try.** An agent that was installed with an old key sends it
+after every restart. A browser keeps the key of a link that has ended, and sends it with every
+request. Neither is guessing, and if each request counted, one of them would keep everybody at
+its address out.
+
+**Where the share link key is checked.** Only in `internal/sharelink`, which every way in uses:
+the link itself (`/?temp_key=`), the cookie on REST routes, the JSON-RPC dispatcher behind POST,
+WebSocket, the REST bridge and MCP, and `/api/clients`. There used to be three copies of this
+check, and two of them compared the key with `!=`, which does not take constant time.
+
+- The link itself is always checked. With a wrong key the page still opens, but without the
+  cookie, and its requests are refused. When there are no tries left, a private site answers the
+  link with `429` instead.
+- The cookie is looked at only where the answer depends on it: not on a public site, and not for a
+  caller who has signed in.
+- The public settings are always answered, because the login page needs them. Only the right key
+  makes them say that the site is not private.
+- A connection whose key was right asks again with every message, without a try
+  (`sharelink.Recheck`). It ends with the link, but not because of wrong keys that others at its
+  address send.
+
+**A setting that could not be read.** `config.GetAs` took every error for a setting that does not
+exist, and saved the default. One failed read could thus make a private site public for good, or
+delete the auto-discovery key. Now the default is saved only for a setting that does not exist,
+and the JSON-RPC dispatcher refuses visitors while it cannot tell whether the site is private.
+
+What this gives up:
+
+- While an address has no tries left, the right key has to wait there as well. A try is back within
+  a minute, but somebody who goes on guessing there may take it first. Behind a proxy that the
+  panel does not trust (`trustedProxyCIDRs` in `internal/server/runtime.go`), everybody has the
+  address of the proxy and shares its tries, as at the login form.
+- An agent exits when its registration is refused, also when it only has to wait. Its service
+  starts it again. But the systemd unit of `agent/install.sh` sets no `RestartSec`, and systemd
+  gives up after five quick starts, so there somebody has to start it again.
+- Somebody with many addresses has the tries of each: ten, and then 1,440 a day. Against that only
+  the length of the key helps. The panel's pages make 24 characters for auto-discovery and 8 for a
+  share link; an auto-discovery key that is typed in has at least 12.
+- The tries are kept in memory, as those of the login form are, so a restart gives them back.
+
+Five other ways to do it are in [`REJECTED.md`](./REJECTED.md#credentials).
+
 ### What the session list shows
 
 `admin:getSessions` lists the sessions of every account. Each is named by
@@ -464,6 +526,19 @@ a fake clock, and what the caller and the audit log are told.
 `web/router/sensitive_2fa_limit_test.go` spreads 60 wrong codes over 14 ways in (REST, JSON-RPC
 as a single call, a batch and over WebSocket, MCP, a terminal) and counts the same five. It also
 checks that neither this limit nor that of the login form uses up the other.
+
+`internal/attempts/secret_test.go` pins the rule for shared keys on a fake clock: 60 wrong ones at
+once of which ten are compared, 60 right ones among nine wrong ones that all pass, one old key
+for six hours, the refill, a fault, IPv6 networks and the cap on log lines.
+`internal/sharelink/sharelink_test.go`, `web/api/client/autoDiscovery_test.go` and
+`web/public/share_link_test.go` repeat the bursts with the panel's settings, for the share link,
+the registration and the page. `web/api/share_key_test.go` and
+`web/rpc/jsonrpc/private_site_test.go` pin when the share link key is looked at, how each outcome
+is answered, and that a private site stays private through a failed read.
+`web/router/shared_secret_limit_test.go` spreads 60 wrong share link keys over seven ways in (three
+REST routes, JSON-RPC, both WebSockets, MCP) and counts the same ten. It also uses up each limit
+in turn, those of the login form and of sensitive operations included, and checks that the others
+still let the right one in. `internal/config/config_test.go` covers the failed read itself.
 
 `web/api/admin/2fa_test.go` (`TestRebindReplacesFactorOnlyAfterPasswordAndCode`)
 covers the replacement itself: a wrong password changes nothing, a correct one

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
-	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
@@ -154,7 +153,6 @@ func serveWebSocket(c *gin.Context) {
 		}
 		// Re-query grants for every frame, not just the handshake.
 		meta.Principal = principal
-		meta.TempShareValid = hasTempShareAccess(c)
 		if revision := dbcache.Revision("users"); revision != userRevision {
 			if meta.Principal.Type == rpc.PrincipalUser {
 				user, err := accounts.GetUserByUUID(meta.Principal.UserUUID)
@@ -255,24 +253,9 @@ func buildContextMeta(c *gin.Context) *rpc.ContextMeta {
 		}
 	}
 
-	// 临时分享访问许可。
-	meta.TempShareValid = hasTempShareAccess(c)
+	// 临时分享访问许可：已登录的调用者不需要它。
+	if p.Type == rpc.PrincipalAnonymous {
+		meta.CheckTempShare = func() error { return api.CheckShareKey(c) }
+	}
 	return meta
-}
-
-// hasTempShareAccess 校验 temp_key cookie 是否为有效的临时分享访问许可。
-func hasTempShareAccess(c *gin.Context) bool {
-	tempKey, err := c.Cookie("temp_key")
-	if err != nil || tempKey == "" {
-		return false
-	}
-	expireAt, err := config.GetAs[int64]("tempory_share_token_expire_at", 0)
-	if err != nil {
-		return false
-	}
-	allowKey, err := config.GetAs[string]("tempory_share_token", "")
-	if err != nil || allowKey == "" || tempKey != allowKey {
-		return false
-	}
-	return expireAt >= time.Now().Unix()
 }

@@ -2,8 +2,10 @@ package jsonrpc
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/internal/sharelink"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
 
@@ -45,9 +47,9 @@ func Dispatch(ctx context.Context, meta *rpc.ContextMeta, req *rpc.JsonRpcReques
 	// 私有站点：未认证访客一律拒绝，但放行登录页所需的元信息接口(见 issue #567)。
 	// 持有有效临时分享许可(temp_key)的匿名访客同样放行，使「临时分析」分享链接在私有站点下可用；
 	// 后续 CheckPrincipal 仍会将匿名主体限制在 public:*(guest 角色)范围内，admin 方法不受影响。
-	if meta.Principal.Type == rpc.PrincipalAnonymous && !privateSiteLoginWhitelist[req.Method] && !meta.TempShareValid {
-		if privateSite, _ := config.GetAs[bool](config.PrivateSiteKey); privateSite {
-			return rpc.ErrorResponse(req.ID, rpc.PermissionDenied, "Private site enabled, please login first", nil)
+	if meta.Principal.Type == rpc.PrincipalAnonymous && !privateSiteLoginWhitelist[req.Method] {
+		if err := privateSiteAccess(meta); err != nil {
+			return err.ResponseWithID(req.ID)
 		}
 	}
 
@@ -76,6 +78,38 @@ func Dispatch(ctx context.Context, meta *rpc.ContextMeta, req *rpc.JsonRpcReques
 	}
 	defer release()
 	return rpc.CallRequestWithContext(rpc.NewContextWithMeta(ctx, meta), req)
+}
+
+// privateSiteAccess says why an anonymous caller may not use the site, or returns nil: the site
+// is public, or the caller has the key of the share link.
+func privateSiteAccess(meta *rpc.ContextMeta) *rpc.JsonRpcError {
+	private, err := config.GetAs[bool](config.PrivateSiteKey, false)
+	if err == nil {
+		if !private {
+			return nil
+		}
+		err = checkTempShare(meta)
+	}
+	var refused *sharelink.RefusedError
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &refused):
+		// Settings that cannot be read do not say that the site is public.
+		return rpc.MakeError(rpc.InternalError, "Failed to get configuration.", nil)
+	case refused.RetryAfter > 0:
+		return rpc.MakeError(rpc.ResourceExhausted, refused.Error(), refused)
+	default:
+		return rpc.MakeError(rpc.PermissionDenied, "Private site enabled, please login first", nil)
+	}
+}
+
+// checkTempShare returns nil if the caller has the key of the share link.
+func checkTempShare(meta *rpc.ContextMeta) error {
+	if meta == nil || meta.CheckTempShare == nil {
+		return &sharelink.RefusedError{}
+	}
+	return meta.CheckTempShare()
 }
 
 // OnInternalRequest 内部调用 RPC 方法（如服务端代码代发请求），仅携带权限分组。

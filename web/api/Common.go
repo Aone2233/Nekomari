@@ -1,11 +1,11 @@
 package api
 
 import (
-	"math"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,10 +37,5 @@ func RespondError(c *gin.Context, httpStatus int, message string) {
 
 // SetRetryAfter tells the caller to come back after delay.
 func SetRetryAfter(c *gin.Context, delay time.Duration) {
-	c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(delay)))
-}
-
-// retryAfterSeconds rounds a delay up to whole seconds, never below one.
-func retryAfterSeconds(delay time.Duration) int {
-	return max(1, int(math.Ceil(delay.Seconds())))
+	c.Header("Retry-After", strconv.Itoa(attempts.Seconds(delay)))
 }

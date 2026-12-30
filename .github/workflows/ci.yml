@@ -583,7 +583,7 @@ jobs:
           go test -race ./internal/backupwatch ./utils/messageSender/...
           go test -race ./utils/notifier -count=1
           go test -race ./internal/sla
-          go test -race ./database/accounts ./internal/attempts ./web/api/public -count=10 -shuffle=on
+          go test -race ./database/accounts ./internal/attempts ./internal/sharelink ./web/api/public -count=10 -shuffle=on
           go test -race ./web/oauth/... ./web/security ./web/upload
           go test -race ./internal/apikeys ./pkg/rpc ./web/api ./web/router ./web/rpc/jsonrpc
           go test -race ./database/clients ./web/agent ./web/api/client ./internal/server
