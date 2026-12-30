@@ -12,6 +12,28 @@ import (
 	recoveryweb "github.com/Aone2233/nekomari/web/recovery"
 )
 
+var (
+	installGuide = guideServerConfig{
+		pagePath:   installweb.PagePath,
+		missingAPI: "Not found in install mode",
+		logMessage: "First-run installation guide is available on %s",
+	}
+	recoveryGuide = guideServerConfig{
+		pagePath:         recoveryweb.PagePath,
+		missingAPI:       "Not found in database recovery mode",
+		logMessage:       "Metric store recovery is available on %s",
+		requireIdentity:  true,
+		restrictedStatic: true,
+	}
+	migrationGuide = guideServerConfig{
+		pagePath:         migrationweb.PagePath,
+		missingAPI:       "Not found in database migration mode",
+		logMessage:       "Database migration guide is available on %s",
+		requireIdentity:  true,
+		restrictedStatic: true,
+	}
+)
+
 // InstallRequired reports whether the instance still needs the first-run guide.
 func (a *App) InstallRequired() (bool, error) {
 	var count int64
@@ -53,24 +75,14 @@ func (a *App) DatabaseMigrationRequired() (DatabaseMigrationRequirement, error) 
 // RunInstallGuide exposes only first-run installation APIs. It intentionally
 // does not mount authentication or normal application routes.
 func (a *App) RunInstallGuide() (bool, error) {
-	return a.runGuideServer(installweb.NewController(dbcore.GetDBInstance()), guideServerConfig{
-		pagePath:   installweb.PagePath,
-		missingAPI: "Not found in install mode",
-		logMessage: "First-run installation guide is available on %s",
-	})
+	return a.runGuideServer(installweb.NewController(dbcore.GetDBInstance()), installGuide)
 }
 
 // RunMetricStoreRecovery keeps login available while exposing only the
 // administrator-protected metric-store recovery API.
 func (a *App) RunMetricStoreRecovery(initialErr error) (bool, error) {
 	a.initOAuth()
-	return a.runGuideServer(recoveryweb.NewController(initialErr, metricStoreReconnectAttempts), guideServerConfig{
-		pagePath:         recoveryweb.PagePath,
-		missingAPI:       "Not found in database recovery mode",
-		logMessage:       "Metric store recovery is available on %s",
-		requireIdentity:  true,
-		restrictedStatic: true,
-	})
+	return a.runGuideServer(recoveryweb.NewController(initialErr, metricStoreReconnectAttempts), recoveryGuide)
 }
 
 // RunDatabaseMigration serves the same authenticated guide and status model
@@ -86,11 +98,5 @@ func (a *App) RunDatabaseMigration(requirement DatabaseMigrationRequirement) (bo
 	default:
 		return false, nil
 	}
-	return a.runGuideServer(controller, guideServerConfig{
-		pagePath:         migrationweb.PagePath,
-		missingAPI:       "Not found in database migration mode",
-		logMessage:       "Database migration guide is available on %s",
-		requireIdentity:  true,
-		restrictedStatic: true,
-	})
+	return a.runGuideServer(controller, migrationGuide)
 }

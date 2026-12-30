@@ -122,6 +122,7 @@ somewhere in this repository, and the evidence column says where.
 | Closed path | Best case for it | Why it is closed | Evidence |
 |---|---|---|---|
 | Curing the crash of `/database-recovery` with `setSyncedLoadKey(() => t)` | One line. React stores the function instead of calling it, and the page opens | The page went on loading its data again on every language switch, because the loader depended on `t`. That put the stored DSN over the one being typed, and left the form locked if it happened during a save that failed. The error of a lost session also stayed after signing in again. Without `t` in the loader there is nothing left to compare | `frontend/script/database-recovery.spec.py`, which fails on a build with that line, 2026-12-30 |
+| Listing the addresses that a running guide redirects: `/admin`, what is below it and `/terminal` | The smallest change. Only the routes that hid the guide get the redirect, and nothing else can be affected | Such a list is right until the front end gets its next route, which is how the fault arose: redirecting whatever has no route was complete until `/admin` got its own on 2026-09-27. `/terminal` followed on 2026-09-30, and `/standalone/bulk` with its siblings on 2026-12-10. The redirect takes every address without an extension instead, which is what the front end itself treats as a page, and names only the pages a guide serves | `leadToGuide` and `TestGuidesLeadEveryOtherPageToThemselves`, 2026-12-30 |
 
 ## Report ingestion
 

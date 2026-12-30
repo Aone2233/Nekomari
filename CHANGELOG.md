@@ -13,6 +13,11 @@ Nekomari's own.
   only an error message (React error #301), so the connection could not be repaired there. The page works
   again, and a connection string you have typed now stays when you switch the language or have to sign in
   again.
+- **`/admin` did not lead to a guide that was running.** While the panel is being installed, migrates its
+  database or cannot reach its monitoring database, it has only the page for that, and every address is
+  meant to lead there. Since 0.1.39 `/admin` and the pages below it, and later `/terminal`, showed the
+  normal login instead, and then a dashboard on which nothing worked. They now lead to the guide too. If
+  the dashboard still appears, reload the page: your browser may have kept a copy.
 - **With 2FA, nobody could sign in through a provider.** Since 1.6.9 the panel has refused such a sign-in,
   so that it cannot skip the second factor, but the browser had nowhere to enter the code. It now opens a
   page that asks for it, and only a right code signs in. The page waits five minutes and takes five codes.

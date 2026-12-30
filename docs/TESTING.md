@@ -252,10 +252,16 @@ page. The panel-smoke CI job therefore starts one whose monitoring database cann
 python -W error::ResourceWarning frontend/script/database-recovery.spec.py --panel-binary ./nekomari
 ```
 
-The spec installs a panel, points its stored DSN at a closed port and starts it again. It signs in with a
-password and through a provider on loopback, both with 2FA, switches the language during a save that
-fails, saves without a session, and finally enters a DSN that works and lands on the normal panel. Both
-views of the page are opened in five languages at two widths; `--screenshots DIR` keeps pictures of them.
+The spec installs a panel, points its stored DSN at a closed port and starts it again. `/`, `/admin`,
+`/admin/servers` and `/terminal` all have to lead to the guide. It signs in with a password and through a
+provider on loopback, both with 2FA, switches the language during a save that fails, saves without a
+session, and enters a DSN that works. It lands on the normal panel, where the same browser has to get
+`/admin/servers` itself again. Both views of the page are opened in five languages at two widths;
+`--screenshots DIR` keeps pictures of them.
+
+A last start with a table of old monitoring data opens the migration guide, which gets the same addresses
+and a sign-in through the provider. `TestGuidesLeadEveryOtherPageToThemselves` in `internal/server` checks
+the addresses for every guide and the normal panel without a browser.
 
 React reports a crashed page as a console error and not as a page error, so a spec that listens only to
 `pageerror` does not notice one. This one collects both, and every response from 400 up, and each step

@@ -1,6 +1,7 @@
 """Reconnect the monitoring database on a real panel's `/database-recovery` page, on loopback only.
 
 A working panel only redirects that path, so this one is started with a database it cannot reach.
+At the end it is started once more with old monitoring data, which opens the migration guide.
 React reports a crashed page to the console and not as a page error, so every step also states
 what the browser may have complained about.
 """
@@ -165,11 +166,24 @@ def run(binary, screenshots):
                                 and complaints.append(f"{response.status} {urlsplit(response.url).path}"))
                         return page
 
-                    def shown(page, strings):
+                    def shown(page, title):
                         # Whichever comes up: a crash then fails with what the browser said about it.
                         expect(page.locator("main, .km-error-boundary")).to_be_visible()
                         browser_said()
-                        expect(page.locator("main").get_by_text(strings["database_recovery"]["title"], exact=True)).to_be_visible()
+                        expect(page.locator("main").get_by_text(title, exact=True)).to_be_visible()
+
+                    def leads_to(page, guide, title):
+                        for address in ["/", "/admin", "/admin/servers", "/terminal"]:
+                            page.goto(origin + address)
+                            assert page.url == guide, (address, page.url)
+                            shown(page, title)
+
+                    def sign_in_through_provider(page, landing):
+                        page.get_by_role("button", name=en["login"]["login_with"].replace("{{provider}}", "generic")).click()
+                        page.wait_for_url(origin + "/admin/oauth-2fa")
+                        page.get_by_label(en["login"]["two_factor"]).fill(totp())
+                        page.get_by_role("button", name=en["login"]["title"], exact=True).click()
+                        page.wait_for_url(landing)
 
                     def picture(page, name):
                         if screenshots:
@@ -187,9 +201,7 @@ def run(binary, screenshots):
                             page.fill("#restricted-login-2fa-code", code)
                         page.press("#restricted-login-password", "Enter")
 
-                    page.goto(origin + "/")
-                    shown(page, en)
-                    assert page.url == guide_page, page.url
+                    leads_to(page, guide_page, en["database_recovery"]["title"])
                     expect(field).to_have_count(0)
                     sign_in("wrong")
                     expect(dialog.get_by_text("Invalid credentials")).to_be_visible()
@@ -202,7 +214,7 @@ def run(binary, screenshots):
                     expect(dialog).to_have_count(0)
                     assert database_password not in main.inner_text()
                     browser_said()
-                    print("PASS: the guide opens, and a password with 2FA signs in")
+                    print("PASS: every page leads to the guide, and a password with 2FA signs in")
 
                     typed = dsn("typed", silent.getsockname()[1])
                     field.fill(typed)
@@ -236,13 +248,9 @@ def run(binary, screenshots):
                     print("PASS: signing in again after a lost session clears the error and keeps the DSN")
 
                     guest = visitor(locale="en-US")
-                    guest.goto(guide_page)
-                    shown(guest, en)
-                    guest.get_by_role("button", name=en["login"]["login_with"].replace("{{provider}}", "generic")).click()
-                    guest.wait_for_url(origin + "/admin/oauth-2fa")
-                    guest.get_by_label(en["login"]["two_factor"]).fill(totp())
-                    guest.get_by_role("button", name=en["login"]["title"], exact=True).click()
-                    guest.wait_for_url(guide_page)
+                    guest.goto(origin + "/admin")
+                    shown(guest, en["database_recovery"]["title"])
+                    sign_in_through_provider(guest, guide_page)
                     expect(guest.locator("main input")).to_have_value(dsn("metrics"))
                     browser_said()
                     session = guest.context.cookies()
@@ -256,12 +264,12 @@ def run(binary, screenshots):
                             guest = visitor(locale=locale, color_scheme=appearance, viewport={"width": width, "height": 900})
                             guest.add_init_script(f"localStorage.setItem('language', {json.dumps(locale)})")
                             guest.goto(guide_page)
-                            shown(guest, strings)
+                            shown(guest, guide["title"])
                             expect(guest.get_by_role("button", name=strings["login"]["title"], exact=True)).to_be_visible()
                             picture(guest, f"signed-out-{code}-{width}")
                             guest.context.add_cookies(session)
                             guest.reload()
-                            shown(guest, strings)
+                            shown(guest, guide["title"])
                             expect(guest.get_by_role("button", name=guide["save"])).to_be_enabled()
                             for text in (guide["failure_detail"].replace("{{count}}", "3").replace("{{max}}", "3"),
                                          guide["history_note"], strings["settings"]["metrics"]["dsn_title"]):
@@ -280,7 +288,28 @@ def run(binary, screenshots):
                     expect(page.get_by_text("Isolated recovery").first).to_be_visible()
                     assert page.request.get(origin + "/api/me").json()["logged_in"]
                     browser_said()
-                    print("PASS: a DSN that works brings the panel back, still signed in")
+                    # This browser was sent from here to the guide, which must not outlast the guide.
+                    page.goto(origin + "/admin/servers")
+                    expect(page.locator('a[href="/admin/servers"]').first).to_be_visible()
+                    assert page.url == origin + "/admin/servers", page.url
+                    browser_said()
+                    page.context.close()
+                    print("PASS: a DSN that works brings the panel and its dashboard back, still signed in")
+
+                    stop()
+                    with closing(sqlite3.connect(scratch / "data/komari.db", timeout=10)) as db, db:
+                        db.execute("CREATE TABLE ping_records (client TEXT, task_id INTEGER, time DATETIME, value INTEGER,"
+                                   " ping_type TEXT DEFAULT '', role TEXT DEFAULT '', family TEXT DEFAULT '')")
+                        db.execute("INSERT INTO ping_records (client, task_id, time, value) VALUES ('old', 1, datetime('now'), 12)")
+                    start("/api/admin/database-migration/auth")
+                    upgrade, upgrade_page = en["settings"]["update_1_2_7"], origin + "/admin/database-migration"
+                    guest = visitor(locale="en-US")
+                    leads_to(guest, upgrade_page, upgrade["title"])
+                    sign_in_through_provider(guest, upgrade_page)
+                    expect(guest.get_by_role("button", name=upgrade["start"], exact=True)).to_be_enabled()
+                    browser_said()
+                    guest.context.close()
+                    print("PASS: every page leads to the migration guide, and so does a sign-in through the provider, with 2FA")
                 finally:
                     browser.close()
 
