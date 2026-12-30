@@ -46,7 +46,7 @@ Object.assign(window, {
 });
 
 const node = {
-  uuid: "node-1", name: "alpha", token: "fixture-token", price: 5,
+  uuid: "node-1", name: "alpha", price: 5,
   billing_cycle: 30, hidden: false, traffic_limit: 0, traffic_limit_type: "sum",
 } as NodeDetail;
 createRoot(document.getElementById("root")!).render(

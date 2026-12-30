@@ -19,6 +19,7 @@ real defect (H1, below).
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
+| Node answers without agent tokens | **Implemented**, unreleased — `database/models/models.go` (`Client.Token`) |
 | Encrypting 2FA secrets or session tokens at rest | **Not implemented** — section 3 |
 
 ## 1. Password hashing
@@ -284,7 +285,32 @@ nothing else (since 2026-12-29). The token stays out of every answer: `models.Se
 not serialize it. Pinned by `TestSessionListNamesSessionsWithoutTheirTokens` and
 `TestSessionsAreRevokedByTheirListedIdentifier`. `TestReadMethodsAnswerWithoutLoginSecrets`
 calls every `get` and `list` method as an admin and looks for session tokens, password hashes,
-2FA secrets and API keys in what comes back.
+2FA secrets, API keys and agent tokens in what comes back.
+
+### Where an agent token can be read
+
+Whoever holds a node's agent token can report as that node. `admin:getClientToken` is the way to
+read one. Operators and administrators may call it (over REST, administrators only), an account with
+2FA has to send a code, an API key needs the exact `agents:token:read` grant, and every read leaves
+an audit line. Until 2026-12-30 an administrator's `admin:listClients`, `admin:getClient` and
+`common:getNodes` answered with the same tokens and none of these checks.
+
+`models.Client` does not serialize the token now, so no answer that describes a node contains it,
+whoever asks and over whichever transport. What has to carry a token names it:
+
+- `admin:getClientToken`, and `admin:rotateClientToken` for the replacement it has just made;
+- the configuration export with secrets, which asks for a code, and the import of such an export;
+- `admin:addClient` and an agent's own registration with the auto-discovery key. Each returns the
+  token of the node it has just created and of no other, without a code. `admin:addClient` leaves
+  it out for an API key.
+
+The panel reads the token when the install dialog opens and when "Show token" is pressed in the edit
+dialog. It asks for a code when the server refuses for want of one: an RPC refusal carries
+`data.second_factor` (`required` or `invalid`) like the REST ones, so the page does not match text.
+The token is gone when the dialog closes, and the next opening asks again.
+
+Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsksForASecondFactor`,
+`TestDraftConfigImportKeepsAnExportedCredential` and `frontend/script/node-token.browser.spec.py`.
 
 ### Interaction
 

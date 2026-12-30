@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/clients"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/apikeys"
@@ -18,6 +20,7 @@ import (
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/pquerna/otp/totp"
 	"gorm.io/gorm"
 )
 
@@ -94,6 +97,27 @@ func (p *sessionPanel) call(method string, params any) (json.RawMessage, *rpc.Js
 		p.t.Fatalf("%s = %d %s", method, status, body)
 	}
 	return answer.Result, answer.Error
+}
+
+// factorCodes returns a code that a second factor accepts now, and one of six digits that it
+// does not.
+func factorCodes(t *testing.T, secret string) (valid, wrong string) {
+	t.Helper()
+	accepted := map[string]bool{}
+	for _, offset := range []time.Duration{-time.Minute, -30 * time.Second, 30 * time.Second, time.Minute, 0} {
+		code, err := totp.GenerateCode(secret, time.Now().Add(offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		accepted[code], valid = true, code
+	}
+	wrong = "000000"
+	for _, other := range []string{"111111", "222222", "333333", "444444", "555555"} {
+		if accepted[wrong] {
+			wrong = other
+		}
+	}
+	return valid, wrong
 }
 
 func (p *sessionPanel) signsIn(cookie, bearer string) bool {
@@ -207,7 +231,8 @@ func TestSessionsAreRevokedByTheirListedIdentifier(t *testing.T) {
 }
 
 // Every method that reads, called by an administrator who has no second factor and is
-// refused nothing. None may answer with something that signs in as an account.
+// refused nothing. None may answer with something that signs in as an account or a node,
+// apart from the one whose purpose that is.
 func TestReadMethodsAnswerWithoutLoginSecrets(t *testing.T) {
 	p := newSessionPanel(t)
 	const factor = "TESTONLYFACTORSECRET"
@@ -223,9 +248,14 @@ func TestReadMethodsAnswerWithoutLoginSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { p.db.Delete(&models.APIKey{}, "id = ?", key.ID) })
+	node, agentToken, err := clients.CreateClientWithName("sweep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = clients.DeleteClient(node) })
 	secrets := map[string]string{
 		"a session token": p.others, "the caller's session token": p.token, "a password hash": stored.Passwd,
-		"a 2FA secret": factor, "an API key": plain, "an API key digest": key.TokenDigest,
+		"a 2FA secret": factor, "an API key": plain, "an API key digest": key.TokenDigest, "an agent token": agentToken,
 	}
 
 	answered := map[string]bool{}
@@ -234,15 +264,17 @@ func TestReadMethodsAnswerWithoutLoginSecrets(t *testing.T) {
 		if !strings.HasPrefix(verb, "get") && !strings.HasPrefix(verb, "list") {
 			continue
 		}
-		result, failure := p.call(method, nil)
-		answered[method] = failure == nil
-		for name, secret := range secrets {
-			if strings.Contains(string(result), secret) {
-				t.Errorf("%s answers with %s", method, name)
+		for _, params := range []any{nil, map[string]any{"uuid": node}} {
+			result, failure := p.call(method, params)
+			answered[method] = answered[method] || failure == nil
+			for name, secret := range secrets {
+				if strings.Contains(string(result), secret) && (method != "admin:getClientToken" || secret != agentToken) {
+					t.Errorf("%s answers with %s", method, name)
+				}
 			}
 		}
 	}
-	for _, method := range []string{"admin:getSessions", "admin:listUsers", "admin:listAPIKeys", "admin:getSettings", "admin:getLogs", "admin:listClients", "public:getMe"} {
+	for _, method := range []string{"admin:getSessions", "admin:listUsers", "admin:listAPIKeys", "admin:getSettings", "admin:getLogs", "admin:listClients", "admin:getClient", "admin:getClientToken", "common:getNodes", "public:getMe"} {
 		if !answered[method] {
 			t.Errorf("%s did not answer, so it was not checked", method)
 		}

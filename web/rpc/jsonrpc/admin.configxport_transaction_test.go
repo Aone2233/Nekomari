@@ -183,6 +183,45 @@ func TestDraftConfigImportCrossPanelIdentityAndRoundTrip(t *testing.T) {
 	}
 }
 
+// An export with credentials moves a node to another panel without touching its agent, so the
+// import has to keep the token the agent signs in with.
+func TestDraftConfigImportKeepsAnExportedCredential(t *testing.T) {
+	source, target := isolatedImportDB(t), isolatedImportDB(t)
+	node := models.Client{UUID: uuid.NewString(), Token: "exported-agent-token", Name: "moved node"}
+	if err := source.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	doc, err := configxport.Export(exportStore{db: source}, true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reload := func() error { return nil }
+	stored := func() (rows []models.Client) {
+		t.Helper()
+		if err := target.Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	for name, credential := range map[string]any{"an empty one": "", "a number": 7, "an oversized one": strings.Repeat("x", 256)} {
+		bad := cloneConfigDocument(t, doc)
+		bad.Clients[0]["token"] = credential
+		if _, err := draftImportConfig(t.Context(), target, bad, false, reload); err == nil || len(stored()) != 0 {
+			t.Errorf("a node was created with %s as its credential: err=%v", name, err)
+		}
+	}
+	if _, err := draftImportConfig(t.Context(), target, cloneConfigDocument(t, doc), false, reload); err != nil {
+		t.Fatal(err)
+	}
+	if rows := stored(); len(rows) != 1 || rows[0].UUID != node.UUID || rows[0].Token != node.Token {
+		t.Fatalf("the imported node lost its credential: %+v", rows)
+	}
+	// Its own document is no reason to refuse it afterwards.
+	if again, err := draftImportConfig(t.Context(), target, cloneConfigDocument(t, doc), false, reload); err != nil || again.Creates+again.Updates != 0 {
+		t.Fatalf("a second import = %+v, %v", again, err)
+	}
+}
+
 func TestDraftConfigImportPreservesExplicitZeroValues(t *testing.T) {
 	db := isolatedImportDB(t)
 	id := uuid.NewString()

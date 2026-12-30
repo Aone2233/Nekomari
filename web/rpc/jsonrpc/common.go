@@ -301,15 +301,9 @@ func getNodes(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcEr
 
 			node.Remark = ""
 			node.Version = ""
-			node.Token = ""
 			filtered = append(filtered, node)
 		}
 		cinfo = filtered
-	}
-	if meta.Principal != nil && meta.Principal.Type == rpc.PrincipalAPIKey {
-		for i := range cinfo {
-			cinfo[i].Token = ""
-		}
 	}
 	if params.UUID != "" {
 		for _, node := range cinfo {

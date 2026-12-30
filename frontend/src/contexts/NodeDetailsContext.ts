@@ -2,7 +2,6 @@ import React from 'react';
 
 export type NodeDetail = {
   uuid: string;
-  token: string;
   name: string;
   cpu_name: string;
   virtualization: string;

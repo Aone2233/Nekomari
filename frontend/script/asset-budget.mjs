@@ -35,11 +35,14 @@ import ts from "typescript";
 /**
  * Measured on `main` at 567e8b6b with `node script/asset-budget.mjs dist` after a
  * clean `npm run build`. Lower these when the build shrinks.
+ *
+ * `publicPrecache` was measured again on 2026-12-30. `main` had 215 bytes left under the
+ * ceiling, and asking for a code before showing a node's token takes 1 KB.
  */
 export const BASELINE = {
   publicEntry: { gzipBytes: 180492 },
   adminEntry: { gzipBytes: 176870 },
-  publicPrecache: { gzipBytes: 1313847 },
+  publicPrecache: { gzipBytes: 1340941 },
 };
 
 /** How far above the baseline a figure may drift before the check fails. */

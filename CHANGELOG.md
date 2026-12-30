@@ -38,6 +38,13 @@ Nekomari's own.
   already are not asked about and keep working; one that is deleted, or replaced while it is off, counts as
   new. A script that enables a new plugin with pages gets `requires_approval` and has to send `approved`,
   as it does for permissions.
+- **The node list returned every node's agent token.** Reading one token has asked accounts with 2FA for a code
+  since 1.6.25, but an administrator's node list and node details contained all of them without one. They
+  contain none now, whoever asks. The install command and the edit dialog read the token when it is needed,
+  ask for a code if the account has 2FA, and leave an audit line. A script or theme that takes `token` from
+  `admin:listClients`, `admin:getClient`, `common:getNodes` or the REST routes for them has to call
+  `admin:getClientToken`. Operators get an install command that works, as theirs had no token in it. Viewers,
+  who may not read one, no longer see the button.
 - **The session list returned the session tokens.** `admin:getSessions`, which every admin can call, now names
   each session by an identifier that does not sign in, and `admin:deleteSession` takes that identifier.
   Any other value, a token included, gets a not-found error, where an unknown token used to be reported as

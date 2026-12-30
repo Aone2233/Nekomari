@@ -53,12 +53,12 @@ func init() {
 		Params: []rpc.ParamMeta{
 			{Name: "uuid", Type: "string", Required: true, Description: "Client UUID"},
 		},
-		Returns: "Client",
+		Returns: "Client, without its token (see admin:getClientToken)",
 	})
 	RegisterWithGroupAndMeta("listClients", rpc.RoleAdmin, adminListClients, &rpc.MethodMeta{
 		Name:    "admin:listClients",
 		Summary: "List all clients (basic info)",
-		Returns: "Client[]",
+		Returns: "Client[], without their tokens (see admin:getClientToken)",
 	})
 	RegisterWithGroupAndMeta("getClientToken", rpc.RoleAdmin, adminGetClientToken, &rpc.MethodMeta{
 		Name:    "admin:getClientToken",
@@ -212,12 +212,10 @@ func resetClientCredential(uuid string) {
 // callerIsAdmin reports whether this call comes from a human administrator
 // session, as opposed to an API key or a lower staff tier.
 //
-// This is the condition for "may see a credential": agent tokens
-// (`admin:getClient`, `admin:listClients`) and unreviewed settings
-// (`admin:getSettings`, whose viewer tier leaked `auto_discovery_key`). It is one
-// function because the same question kept being answered by a copied `if` — and the
-// copies drifted: the token check was applied to the list method and not to the
-// single-node one.
+// This is the condition for seeing the settings that nobody reviewed for the lower
+// tiers (`admin:getSettings`, whose viewer tier leaked `auto_discovery_key`). Agent
+// tokens are not decided here: no answer that describes a node carries one, whoever
+// asks, and `admin:getClientToken` is the way to read it.
 //
 // `HasRole(RoleAdmin)` alone would be wrong: an API-key principal carries that role
 // as a routing label (`NewAPIKeyPrincipal`), so a scoped key would pass. The
@@ -230,7 +228,7 @@ func callerIsAdmin(ctx context.Context) bool {
 	return meta.Principal.Type == rpc.PrincipalUser && meta.Principal.HasRole(rpc.RoleAdmin)
 }
 
-func adminGetClient(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminGetClient(_ context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	var params struct {
 		UUID string `json:"uuid"`
 	}
@@ -242,30 +240,13 @@ func adminGetClient(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Jso
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
-	if !callerIsAdmin(ctx) {
-		result.Token = ""
-	}
 	return result, nil
 }
 
-func adminListClients(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
+func adminListClients(_ context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
 	cls, err := clients.GetAllClientBasicInfo()
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
-	}
-	// The agent token is a credential: anyone holding it can post as that node.
-	// It used to be stripped for API keys only, so a `viewer` session — a tier
-	// added in v1.8.14 that can call this method — received every node's token in
-	// the list. Measured: `admin:listClients` as a viewer returned
-	// `"token": "<real agent token>"`.
-	//
-	// Only an admin sees it, and only because `admin:getClientToken` already
-	// limits the deliberate read to that tier; `rotateClientToken` is admin-only
-	// for the same reason.
-	if !callerIsAdmin(ctx) {
-		for i := range cls {
-			cls[i].Token = ""
-		}
 	}
 	return cls, nil
 }

@@ -67,6 +67,41 @@ test('preserves an explicit committed outcome over HTTP and WebSocket', async ()
   assert.equal(uncertain.errorKey, undefined);
 });
 
+// transport.go puts the reason in `data`; the page asks for a code only when it is there.
+test('a refused second factor is read from the error either transport throws', async () => {
+  const secondFactor = {};
+  vm.runInNewContext(ts.transpileModule(
+    readFileSync(new URL('../src/lib/secondFactor.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+  ).outputText, { exports: secondFactor });
+  const client = new exports.RPC2Client('/api/rpc2', { autoConnect: false });
+  let id = 100;
+  for (const [data, expected] of [
+    [{ second_factor: 'required' }, 'required'],
+    [{ second_factor: 'invalid' }, 'invalid'],
+    [{ second_factor: 'locked' }, null],
+    [{}, null],
+    ['required', null],
+    [null, null],
+    [undefined, null],
+  ]) {
+    const error = { code: -32041, message: 'refused', data };
+    httpResponse = { ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, error }) };
+    const overHTTP = await client.callViaHTTP('admin:getClientToken', {}).catch(cause => cause);
+    const overWS = await new Promise(resolve => {
+      client.pendingRequests.set(++id, { resolve: () => assert.fail('unexpected success'), reject: resolve });
+      client.handleMessage({ jsonrpc: '2.0', id, error });
+    });
+    for (const thrown of [overHTTP, overWS]) {
+      assert.equal(thrown.name, 'RPC2Error');
+      assert.equal(secondFactor.rpcSecondFactorRefusal(thrown), expected, JSON.stringify(data));
+    }
+  }
+  for (const other of [new TypeError('Failed to fetch'), 'text', null, undefined]) {
+    assert.equal(secondFactor.rpcSecondFactorRefusal(other), null);
+  }
+});
+
 // The old client stopped after 5 attempts at a fixed 3 s interval, so a panel restart longer
 // than 15 s left every call on the HTTP fallback until the page was reloaded. The default is now
 // unlimited attempts with exponential backoff, capped and jittered.

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/models"
@@ -40,20 +39,7 @@ func TestBackupDownloadNeedsASecondFactor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	accepted := map[string]bool{}
-	for _, offset := range []time.Duration{-time.Minute, -30 * time.Second, 0, 30 * time.Second, time.Minute} {
-		code, err := totp.GenerateCode(factor.Secret(), time.Now().Add(offset))
-		if err != nil {
-			t.Fatal(err)
-		}
-		accepted[code] = true
-	}
-	wrong := "000000"
-	for _, other := range []string{"111111", "222222", "333333", "444444", "555555"} {
-		if accepted[wrong] {
-			wrong = other
-		}
-	}
+	code, wrong := factorCodes(t, factor.Secret())
 	taken := func(uuid string) (archives int, audited int64) {
 		t.Helper()
 		files, _ := os.ReadDir(filepath.Join("data", "backup"))
@@ -73,10 +59,6 @@ func TestBackupDownloadNeedsASecondFactor(t *testing.T) {
 		t.Errorf("refused downloads left %d archives and %d audit rows", archives, audited)
 	}
 
-	code, err := totp.GenerateCode(factor.Secret(), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, request := range map[string]struct{ query, session, account string }{
 		"with a code":           {"?2fa_code=" + code, p.others, p.other.UUID},
 		"by an account without": {"", p.token, p.admin.UUID},

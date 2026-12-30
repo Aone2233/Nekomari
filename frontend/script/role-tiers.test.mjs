@@ -312,7 +312,8 @@ test('the account-management page is admin-only in the menu', () => {
  */
 const GATED_CONTROLS = [
   // control, file that renders it, method the control calls
-  // Rendered by NodeActions, defined in NodeDialogs/RotateTokenButton.
+  // Rendered by NodeActions, defined in NodeDialogs/RotateTokenButton/GenerateCommandButton.
+  ["GenerateCommandButton", "src/pages/admin/nodeTable/NodeActions.tsx", "getClientToken"],
   ["EditButton", "src/pages/admin/nodeTable/NodeActions.tsx", "editClient"],
   ["BillingButton", "src/pages/admin/nodeTable/NodeActions.tsx", "editClient"],
   ["DeleteButton", "src/pages/admin/nodeTable/NodeActions.tsx", "removeClient"],

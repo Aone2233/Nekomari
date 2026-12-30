@@ -136,12 +136,12 @@ class AdminNodeTableBrowserTest(unittest.TestCase):
         dialog = self.page.get_by_role("dialog", name="Install command")
         dialog.get_by_role("radio", name="Windows", exact=True).click()
         windows_command = dialog.locator("textarea").input_value()
-        self.assertTrue(windows_command)
+        self.assertIn("token-of-alpha", windows_command)
         self.assertNotIn("--version", windows_command)
         self.page.keyboard.press("Escape")
         self.advance(500)
         triggers.nth(1).click()
-        self.assertNotEqual(dialog.locator("textarea").input_value(), windows_command)
+        self.assertIn("token-of-bravo", dialog.locator("textarea").input_value())
         self.page.keyboard.press("Escape")
         self.advance(500)
         triggers.first.click()
@@ -150,7 +150,7 @@ class AdminNodeTableBrowserTest(unittest.TestCase):
 
     def version_calls(self):
         calls = self.page.evaluate("() => window.adminNodeTableFixture.urlCalls()")
-        return [url for url in calls if url in ("/api/version", "/api/rpc2")]
+        return [url for url in calls if url == "/api/version"]
 
     def test_unknown_version_offers_retry_not_a_release_command(self):
         self.page.add_init_script('window.backendVersions = [" ", "snapshot-abc"]')

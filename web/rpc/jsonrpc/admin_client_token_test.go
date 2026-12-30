@@ -2,6 +2,8 @@ package jsonrpc
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Aone2233/nekomari/database/dbcore"
@@ -13,130 +15,56 @@ import (
 // An agent token is a credential: whoever holds it can post as that node, which
 // means it can invent telemetry, close alerts and move traffic counters.
 //
-// `adminListClients` stripped it for API keys and nobody else, so the `viewer`
-// tier added in v1.8.14 — which may call this method — received every node's real
-// token. Measured before the fix: `admin:listClients` as a viewer returned
-// `"token": "<real agent token>"`. Only `admin` sees it now.
-func TestListClientsHidesAgentTokensBelowAdmin(t *testing.T) {
+// The methods below describe nodes, and each once decided for itself who sees the
+// token in its answer. The list gave it to a `viewer`, the single-node read missed
+// the check the list had, and all but the public one gave every token to an admin
+// session that had shown no second factor. The model does not serialize it now, so
+// what counts here is the JSON a caller receives, not the value a handler returns.
+func TestNodeAnswersCarryNoAgentToken(t *testing.T) {
 	db := dbcore.GetDBInstance()
-	const uuid = "token-visibility-node"
-	if err := db.Create(&models.Client{
-		UUID: uuid, Name: "token-visibility", Token: "secret-agent-token",
-	}).Error; err != nil {
+	node := models.Client{UUID: "token-visibility-node", Name: "token-visibility", Token: "secret-agent-token"}
+	if err := db.Create(&node).Error; err != nil {
 		t.Fatalf("seed node: %v", err)
 	}
-	t.Cleanup(func() { db.Where("uuid = ?", uuid).Delete(&models.Client{}) })
+	t.Cleanup(func() { db.Where("uuid = ?", node.UUID).Delete(&models.Client{}) })
 
-	call := func(principal *rpc.Principal) []models.Client {
-		ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: principal})
-		result, jerr := adminListClients(ctx, &rpc.JsonRpcRequest{
-			Version: rpc.RPC_VERSION, Method: "admin:listClients",
-		})
-		if jerr != nil {
-			t.Fatalf("listClients: %+v", jerr)
-		}
-		clients, ok := result.([]models.Client)
-		if !ok {
-			t.Fatalf("listClients returned %T", result)
-		}
-		return clients
+	principals := map[string]*rpc.Principal{
+		"viewer":                       rpc.NewUserPrincipalWithRole("u", rpc.RoleViewer),
+		"operator":                     rpc.NewUserPrincipalWithRole("u", rpc.RoleOperator),
+		"admin":                        rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin),
+		"plugin":                       rpc.PrincipalFromRole(rpc.RoleAdmin),
+		"API key that reads nodes":     rpc.NewScopedAPIKeyPrincipal("key-1", []string{rpc.ScopeNodesRead}),
+		"API key that may read tokens": rpc.NewScopedAPIKeyPrincipal("key-2", []string{rpc.ScopeNodesRead, rpc.ScopeAgentTokenRead}),
 	}
-
-	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
-		clients := call(rpc.NewUserPrincipalWithRole("u", role))
-		if len(clients) == 0 {
-			t.Fatalf("%s: listClients returned no nodes, so the check proves nothing", role)
-		}
-		for _, client := range clients {
-			if client.Token != "" {
-				t.Fatalf("%s received the agent token for %s: %q", role, client.Name, client.Token)
+	one := map[string]any{"uuid": node.UUID}
+	for _, method := range []struct {
+		name   string
+		call   rpc.Handler
+		params map[string]any
+	}{
+		{"admin:listClients", adminListClients, nil},
+		{"admin:getClient", adminGetClient, one},
+		{"common:getNodes", getNodes, nil},
+		{"common:getNodes", getNodes, one},
+		{"public:getNodesInformation", publicGetNodesInformation, nil},
+	} {
+		for caller, principal := range principals {
+			ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: principal})
+			result, jerr := method.call(ctx, &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Method: method.name, Params: method.params})
+			if jerr != nil {
+				t.Fatalf("%s as %s: %+v", method.name, caller, jerr)
 			}
-		}
-	}
-
-	// The admin still needs it: the node installer's command is generated from
-	// this list, and `admin:getClientToken` is admin-only for the same reason.
-	clients := call(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin))
-	var seen bool
-	for _, client := range clients {
-		if client.UUID == uuid {
-			seen = true
-			if client.Token != "secret-agent-token" {
-				t.Fatalf("the admin lost the token: %q", client.Token)
+			answer, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	}
-	if !seen {
-		t.Fatal("the seeded node is missing from the admin's list")
-	}
-}
-
-// `admin:getClient` returns one node and is viewer-tier too, so the same rule has
-// to hold there. It had the same one-branch check as the list method, which is how
-// a single missing condition became two leaks.
-func TestGetClientHidesAgentTokenBelowAdmin(t *testing.T) {
-	db := dbcore.GetDBInstance()
-	const uuid = "token-visibility-single-node"
-	if err := db.Create(&models.Client{
-		UUID: uuid, Name: "token-visibility-single", Token: "secret-agent-token",
-	}).Error; err != nil {
-		t.Fatalf("seed node: %v", err)
-	}
-	t.Cleanup(func() { db.Where("uuid = ?", uuid).Delete(&models.Client{}) })
-
-	get := func(principal *rpc.Principal) models.Client {
-		ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: principal})
-		result, jerr := adminGetClient(ctx, &rpc.JsonRpcRequest{
-			Version: rpc.RPC_VERSION, Method: "admin:getClient",
-			Params: map[string]any{"uuid": uuid},
-		})
-		if jerr != nil {
-			t.Fatalf("getClient: %+v", jerr)
-		}
-		client, ok := result.(models.Client)
-		if !ok {
-			t.Fatalf("getClient returned %T", result)
-		}
-		return client
-	}
-
-	for _, role := range []string{rpc.RoleViewer, rpc.RoleOperator} {
-		if got := get(rpc.NewUserPrincipalWithRole("u", role)).Token; got != "" {
-			t.Fatalf("%s received the agent token from getClient: %q", role, got)
-		}
-	}
-	scoped := rpc.NewScopedAPIKeyPrincipal("key-2", []string{rpc.ScopeNodesRead})
-	if got := get(scoped).Token; got != "" {
-		t.Fatalf("an API key received the agent token from getClient: %q", got)
-	}
-	if got := get(rpc.NewUserPrincipalWithRole("u", rpc.RoleAdmin)).Token; got != "secret-agent-token" {
-		t.Fatalf("the admin lost the token from getClient: %q", got)
-	}
-}
-
-// An API key keeps the behaviour it already had, so the change above cannot have
-// regressed it.
-func TestListClientsHidesAgentTokensForAPIKeys(t *testing.T) {
-	db := dbcore.GetDBInstance()
-	const uuid = "token-visibility-apikey-node"
-	if err := db.Create(&models.Client{
-		UUID: uuid, Name: "token-visibility-apikey", Token: "secret-agent-token",
-	}).Error; err != nil {
-		t.Fatalf("seed node: %v", err)
-	}
-	t.Cleanup(func() { db.Where("uuid = ?", uuid).Delete(&models.Client{}) })
-
-	key := rpc.NewScopedAPIKeyPrincipal("key-1", []string{rpc.ScopeNodesRead})
-	ctx := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: key})
-	result, jerr := adminListClients(ctx, &rpc.JsonRpcRequest{
-		Version: rpc.RPC_VERSION, Method: "admin:listClients",
-	})
-	if jerr != nil {
-		t.Fatalf("listClients: %+v", jerr)
-	}
-	for _, client := range result.([]models.Client) {
-		if client.Token != "" {
-			t.Fatalf("an API key received the agent token for %s: %q", client.Name, client.Token)
+			if !strings.Contains(string(answer), node.Name) {
+				t.Errorf("%s as %s does not describe the node, so the check proves nothing", method.name, caller)
+			}
+			// The field is absent, not empty: an empty one reads as a node without a token.
+			if strings.Contains(string(answer), node.Token) || strings.Contains(string(answer), `"token"`) {
+				t.Errorf("%s as %s carries the agent token", method.name, caller)
+			}
 		}
 	}
 }

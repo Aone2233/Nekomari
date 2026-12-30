@@ -328,6 +328,7 @@ func applyRecord(entity, identity string, record map[string]any, create bool) er
 			if err := jsonUnmarshal(mustJSON(payload), &client); err != nil {
 				return fmt.Errorf("client record: %w", err)
 			}
+			client.Token, _ = payload["token"].(string) // the model does not decode it
 			return db.Create(&client).Error
 		}
 		return clientguard.With(context.Background(), identity, func() error {

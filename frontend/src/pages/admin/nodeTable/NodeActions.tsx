@@ -22,12 +22,13 @@ export const ActionButtons = ({
       <Button asChild size="1" variant="soft">
         <Link to={`/admin/servers/${encodeURIComponent(node.uuid)}/charts`}>{t("chart.historyExport")}</Link>
       </Button>
-      {/* Generating an install command only reads the panel's own settings and
-          mints nothing, so every tier may open it. */}
-      <GenerateCommandButton
-        node={node}
-        settings={settings}
-      />
+      {/* The install command contains the node's token, which a viewer may not read. */}
+      <RequireRole minRole="operator">
+        <GenerateCommandButton
+          node={node}
+          settings={settings}
+        />
+      </RequireRole>
       <IconButton
         title={t("terminal.title")}
         variant="ghost"

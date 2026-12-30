@@ -280,7 +280,9 @@ func (a *transactionalConfigImport) writeClient(identity string, record map[stri
 		if value.Name == "" || len(value.Name) > 100 {
 			return errors.New("invalid client name")
 		}
-		if _, exists := record["token"]; exists {
+		if token, exists := record["token"]; exists {
+			// The model does not decode the credential, as it does not serialize it.
+			value.Token, _ = token.(string)
 			if !a.document.SecretsIncluded || value.Token == "" || len(value.Token) > 255 {
 				return errors.New("invalid imported agent credential")
 			}
