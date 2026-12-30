@@ -889,6 +889,17 @@
     "showMore": "Show more",
     "note": "Kept for {{days}} days. A reboot shows when the node first reported again. Agents that send no boot identity have no reboots recorded."
   },
+  "trafficCycle": {
+    "title": "Billing-cycle traffic",
+    "disabled": "No total from the node: --month-rotate is not set",
+    "notReported": "No total from the node",
+    "agentDates": "The cycle follows the node (agent), so the panel does not know its dates",
+    "pending": "No report in the current cycle yet",
+    "since": "Since {{date}}",
+    "panelCount": "The panel counted {{total}} in this cycle",
+    "differs": "The panel counted {{total}} in this cycle. The node may reset on another day, or the panel started counting later.",
+    "error": "Unable to load the billing cycle"
+  },
   "nodes": {
     "empty": "No server data available"
   },

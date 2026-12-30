@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatTime } from "@/components/status/slaFormat";
 import { UpDownStack } from "./UpDownStack";
@@ -18,6 +19,8 @@ type DetailsGridProps = {
   align?: "start" | "center" | "end";
   node?: NodeBasicInfo;
   liveRecord?: LiveRecord;
+  /** A row of its own right below the total traffic, for what only one of the pages can show. */
+  children?: ReactNode;
 };
 
 export const DetailsGrid = ({
@@ -27,6 +30,7 @@ export const DetailsGrid = ({
   align,
   node: nodeProp,
   liveRecord,
+  children,
 }: DetailsGridProps) => {
   const { t } = useTranslation();
 
@@ -90,6 +94,7 @@ export const DetailsGrid = ({
               currentRecord?.network.totalDown
             )}`}
         />
+        {children}
         <UpDownStack
           className="km-details-item md:w-70 w-full flex-[0_0_calc(50%-0.5rem)]"
           up={t("nodeCard.ram")}

@@ -889,6 +889,17 @@
     "showMore": "顯示更多",
     "note": "保留 {{days}} 天。重新啟動時間是重新啟動後首次回報的時間；未傳送啟動識別的 Agent 不會留下重新啟動記錄。"
   },
+  "trafficCycle": {
+    "title": "帳期流量",
+    "disabled": "節點未提供帳期流量：未設定 --month-rotate",
+    "notReported": "節點未提供帳期流量",
+    "agentDates": "帳期跟隨節點（agent），面板不知道起訖日期",
+    "pending": "目前帳期尚未收到回報",
+    "since": "自 {{date}} 起",
+    "panelCount": "面板在本帳期內統計到 {{total}}",
+    "differs": "面板在本帳期內統計到 {{total}}。節點的重置日可能不同，或者面板較晚開始統計。",
+    "error": "無法載入帳期"
+  },
   "nodes": {
     "empty": "暫無伺服器資料"
   },

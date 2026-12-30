@@ -10,6 +10,7 @@ import { liveDataToRecords } from "@/utils/RecordHelper";
 import LoadChart from "./LoadChart";
 import { DetailsGrid } from "@/components/DetailsGrid";
 import { NodeEventTimeline } from "@/components/NodeEventTimeline";
+import { NodeTrafficCycle } from "@/components/NodeTrafficCycle";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AccountProvider } from "@/contexts/AccountProvider";
@@ -232,32 +233,34 @@ export default function InstancePage() {
         </div>
       )}
       <div className="km-instance-main flex flex-col h-full items-center gap-2">
-        <div className="km-instance-header flex flex-col gap-1 md:p-4 p-3 border-0 rounded-md">
-          <h1 className="km-instance-title flex items-center flex-wrap">
-            <Flag flag={node?.region ?? ""} />
-            <Text size="3" weight="bold" wrap="nowrap">
-              {node?.name ?? uuid}
-            </Text>
-            <Text
-              size="1"
-              style={{
-                marginLeft: "8px",
-              }}
-              className="text-accent-6"
-              wrap="nowrap"
-            >
-              {node?.uuid}
-            </Text>
-          </h1>
-          <DetailsGrid
-            box
-            align="center"
-            uuid={uuid ?? ""}
-            node={node}
-            liveRecord={uuid ? live_data?.data.data[uuid] : undefined}
-          />
-        </div>
         <AccountProvider>
+          <div className="km-instance-header flex flex-col gap-1 md:p-4 p-3 border-0 rounded-md">
+            <h1 className="km-instance-title flex items-center flex-wrap">
+              <Flag flag={node?.region ?? ""} />
+              <Text size="3" weight="bold" wrap="nowrap">
+                {node?.name ?? uuid}
+              </Text>
+              <Text
+                size="1"
+                style={{
+                  marginLeft: "8px",
+                }}
+                className="text-accent-6"
+                wrap="nowrap"
+              >
+                {node?.uuid}
+              </Text>
+            </h1>
+            <DetailsGrid
+              box
+              align="center"
+              uuid={uuid ?? ""}
+              node={node}
+              liveRecord={uuid ? live_data?.data.data[uuid] : undefined}
+            >
+              <NodeTrafficCycle node={node} />
+            </DetailsGrid>
+          </div>
           <LoadChart
             data={chartRecords}
             onRealtimeActiveChange={handleChartRealtimeChange}
