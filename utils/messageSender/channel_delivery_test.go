@@ -55,6 +55,7 @@ func TestCallNotificationChannelDispatchesAndUnregisters(t *testing.T) {
 		t.Fatal("handler was not invoked")
 	}
 	t.Run("AttemptsAndAudit", testPluginDelivery)
+	t.Run("ProviderErrors", testProviderErrors)
 
 	UnregisterNotificationChannel("fake", recorder)
 	found, err = CallNotificationChannel(context.Background(), "plugin:test:fake", Notification{})

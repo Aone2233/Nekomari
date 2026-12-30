@@ -39,6 +39,10 @@ Nekomari's own.
 - **Downloading a backup needed no second factor.** The archive holds the password hashes, sessions and tokens
   of the whole panel. Accounts with 2FA are now asked for a code, as they are for restoring one. A script
   that downloads backups with such a session has to send `2fa_code` in the query or an `X-2FA-Code` header.
+- **The audit log could contain a bot token or webhook key.** The error of a failed notification quoted the
+  address of the request, and for several channels the credential is part of it. Addresses are left out of
+  these errors now. Lines written before the upgrade stay for up to 30 days, so replace the credential if
+  the log has such a failure and others can read it.
 - **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;

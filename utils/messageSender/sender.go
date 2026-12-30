@@ -7,6 +7,7 @@ import (
 	"fmt"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,23 @@ func Initialize() {
 	LoadProvider(NotificationMethod, senderConfig.Addition)
 }
 
+// requestAddress matches an address in the error of a failed request: quoted after the
+// method, as net/http and net/url write it, or bare. A part that net/url read as the port
+// can be the end of a token that was joined to an endpoint without a slash.
+var requestAddress = regexp.MustCompile(`(?i)\b((?:get|post|put|patch|delete|head|parse|invalid port) )"(?:[^"\\]|\\.)*"|https?://[^\s"']+`)
+
+// withoutAddresses drops the addresses from a provider's error. A bot token or a webhook
+// key is part of them, and the error goes to the audit log, which every staff tier can read.
+func withoutAddresses(err error) error {
+	if err == nil {
+		return nil
+	}
+	if text := requestAddress.ReplaceAllString(err.Error(), "${1}[address]"); text != err.Error() {
+		return errors.New(text)
+	}
+	return err
+}
+
 func SendTextMessage(message string, title string) error {
 	var err error
 	NotificationEnabled, err := config.GetAs[bool](config.NotificationEnabledKey, false)
@@ -108,7 +126,7 @@ func SendTextMessage(message string, title string) error {
 		return fmt.Errorf("message sender provider is not initialized")
 	}
 	for i := 0; i < 3; i++ {
-		err = currentProvider.SendTextMessage(message, title)
+		err = withoutAddresses(currentProvider.SendTextMessage(message, title))
 		if err == nil {
 			auditlog.Log("", "", "Message sent: "+title, "info")
 			return nil
@@ -198,7 +216,7 @@ func SendEvent(event models.EventMessage) error {
 	if eventSender, ok := currentProvider.(factory.IEventMessageSender); ok {
 		// 如果实现了,直接调用 SendEvent
 		for i := 0; i < 3; i++ {
-			err = eventSender.SendEvent(event)
+			err = withoutAddresses(eventSender.SendEvent(event))
 			if err == nil || err.Error() == "short response: \x00\x00\x00\x1a\x00\x00\x00" {
 				auditlog.Log("", "", "Event message sent: "+fmt.Sprint(event.Event), "info")
 				return nil
@@ -210,7 +228,7 @@ func SendEvent(event models.EventMessage) error {
 
 	// 如果没有实现,使用模板格式化为文本消息
 	for i := 0; i < 3; i++ {
-		err = currentProvider.SendTextMessage(messageTemplate, fmt.Sprint(event.Event))
+		err = withoutAddresses(currentProvider.SendTextMessage(messageTemplate, fmt.Sprint(event.Event)))
 		if err == nil || err.Error() == "short response: \x00\x00\x00\x1a\x00\x00\x00" { // QQ 会返回这个错误，但实际上消息是发送成功的
 			auditlog.Log("", "", "Event message sent: "+fmt.Sprint(event.Event), "info")
 			return nil
