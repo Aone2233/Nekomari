@@ -75,8 +75,8 @@ python script/generated-keys.browser.spec.py
 | `chart-a11y.spec.py` | `components/ui/chart` | keyboard focus name/outline/tooltip, the live region updating on a keyboard tooltip, theme-resolved series and legend colors, a decorative legend icon, series labels naming the chart, and an animated series update reaching new data |
 | `compiler-static.browser.spec.py` | `components/PriceTags` | free-to-paid mount reads the clock; missing/invalid expiry stays neutral, renewal and minute ticks update urgency on desktop-light/mobile-dark |
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
-| `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response |
-| `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards |
+| `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response; where the focus goes after a dialog that came from a menu, or whose opener is gone by then, why a dialog of the editor stays open, and a list that is announced only once it is there |
+| `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards; names, texts and the status line in all five languages, a refused value explained at its field, a button that keeps the focus while its action runs and gets it back from a screen reader without disturbing who reads, no deletion by Enter on the text, everything within reach in a window of 320 × 256, contrast, and forced colours |
 | `terminal-page.browser.spec.py` | `pages/terminal` | the whole page at an address that Chromium treats as plain HTTP, where `crypto.randomUUID` is missing: a terminal opens and echoes input, three tabs can be switched, renamed and closed one by one, and two uploads cancelled one by one. `127.0.0.1` counts as secure, so a spec that opens only that address cannot see such a fault |
 | `selector-state.browser.spec.py` | `components/SelectorDialog`, `components/NodeSelectorDialog` | cancel/confirm and external value updates, an uncontrolled node dialog's open/cancel/confirm, and a parent-controlled open without a trigger |
 | `number-picker.browser.spec.py` | `components/ui/number-picker`, and the real `pages/admin/log` | one `onChange` per valid keystroke, an out-of-range draft kept then clamped on blur, a `defaultValue` change re-syncing without reporting, an unrelated parent render reporting nothing, and the log page's pagination: page 2 stays page 2, and editing the limit returns to page 1 exactly once |
@@ -216,6 +216,10 @@ open the triggers (rather than focusing a DOM element and clicking it at once).
 |---|---|
 | Open delete, then Escape | Orca presents the alert title, warning and Cancel. After Escape it presents the original Open delete button. |
 | Open quick, then Down in the field | The initial option is `alpha.txt`; Orca presents `beta.txt` on Down while focus stays in the empty field. Tab goes to Cancel, not through the list; Enter on Cancel does not select a file. |
+| Open quick again; wait, type `none`, wait | Orca says `2 results`, then `0 results`, half a second after the list has settled, and nothing about it while you type. |
+| Open permissions; type `x`, Enter; Tab to the last field | Orca says `Enter a number.`, and the focus stays in the field. The last field has neither a label nor a placeholder and goes by the title of the dialog, `Permissions`. |
+| Open save, Enter | Save All has the focus already and keeps it. Orca says `Working...` after half a second. |
+| Open delete, Enter; ten times in a row | Enter reaches Cancel each time, and each time Orca presents Open delete again. |
 | Reopen quick; type `nihao`, Space, then `nihao`, Escape | With libpinyin on a fresh profile the first candidate commits `你好`; only the second preedit is cancelled. Text stays `你好`, the dialog stays open and submit/selected/cancel counts do not change. A further Escape closes once. |
 
 On 2026-11-26 the native check used Debian 13, Chromium 156, Orca 48.1 via
@@ -227,6 +231,42 @@ desktop use Speech Dispatcher's `sd_dummy` module: with a stalled speech backend
 even the known-good controls can go silent. Inspect timestamps in the completed
 log, not the size of the buffered log while Orca is running. This checks Orca's
 generated speech text, not human listening, other screen readers or other IMEs.
+
+On 2026-12-30 the rows on the list, the refused value, the running action and the
+repeated confirmation were added and checked with the same versions, in a container
+with Xvfb and `sd_dummy` and with keys from `xdotool` only. The dialog from before
+that day gave Orca nothing to say in the first three, and only `entry` for the field
+without a name. The last row needed a record of the focus and the keys inside the page
+beside Orca's log, which shows only what Orca believes:
+
+- After Orca has read a confirmation in browse mode, it puts its cursor on the title,
+  and Chromium takes the focus off the button. Orca has just named the button, but
+  Enter goes nowhere. In the dialog from before, the button still had the focus at the
+  next key in 2 of 24 openings. The dialog now gives it back, and the button had it in
+  48 of 48. Reading on with the arrow keys sounds as before, in Firefox too, except that
+  Orca reads the empty status line at the end as `status bar` and `blank`.
+- After that, Orca often did not say where the focus went when the dialog closed: it
+  named the button that had opened it 12 times out of 24. With a wait of 100 ms before
+  the focus returns it was 48 out of 48. The wait is only for a dialog in which this
+  has happened; otherwise the focus is back after 2 to 23 ms.
+
+In Firefox ESR 153.9 the button keeps the focus when a confirmation opens, and Orca
+named the opener 12 times out of 12 with either dialog.
+
+Two traps of such a run: give each container an X display of its own, because on the
+host's network two servers with the same number are one, and the keys of both runs
+arrive in the same window. And press a few more keys after the last step. Orca's log
+is buffered, so its end is lost when Orca is stopped.
+
+The spec was run in Firefox 146.0.1 and WebKit 26.0 as well, both from Playwright 1.58
+on Linux. Everything passes in Firefox. In WebKit the last step of the pointer test
+cannot: Playwright moves the mouse there without reporting any movement.
+
+Run it in Firefox after a change to where the focus goes. CI has only Chromium, and
+Firefox takes the text cursor along when a button is focused. The first version of the
+dialog that gave a button its focus back passed in Chromium, and in Firefox nobody
+could read it with caret browsing (F7) any more, because every arrow key ended at the
+button. One test now makes `focus()` do in Chromium what it does in Firefox.
 
 ## Nullable expiry in the embedded Panel
 

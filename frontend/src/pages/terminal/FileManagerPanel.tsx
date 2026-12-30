@@ -725,6 +725,8 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
     <div
       className={`relative flex h-full min-h-0 flex-col bg-[#181818] text-[#cccccc] ${uploadProgress.length > 0 ? "select-none opacity-90" : ""}`}
       onClick={closeContextMenu}
+      role="group"
+      aria-label={t("file_manager.title", "File Manager")}
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.key === "F2" && selectedFile) {
@@ -1103,7 +1105,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
       <TerminalDialog
         open={action !== null}
         title={actionTitle}
-        description={undefined}
+        description={actionFile ? `${t("file_manager.path", "Path")}: ${actionFile.path}` : undefined}
         fields={action === "permissions" ? [
           { key: "mode", label: t("file_manager.mode", "Mode"), value: modeValue, onChange: setModeValue },
           { key: "owner", label: t("file_manager.owner", "Owner"), value: ownerValue, onChange: setOwnerValue },

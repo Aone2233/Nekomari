@@ -365,7 +365,7 @@ const FileEditorDialog = ({
   const [statusContextMenuItems, setStatusContextMenuItems] = useState<ContextMenuItemConfig[]>([]);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickOpenQuery, setQuickOpenQuery] = useState("");
-  const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[]>([]);
+  const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[] | null>(null);
   const [quickOpenWasActive, setQuickOpenWasActive] = useState(false);
   const [positionOpen, setPositionOpen] = useState(false);
   const [positionLine, setPositionLine] = useState("1");
@@ -445,7 +445,7 @@ const FileEditorDialog = ({
   const quickOpenActive = open && quickOpenOpen;
   if (quickOpenWasActive !== quickOpenActive) {
     setQuickOpenWasActive(quickOpenActive);
-    setQuickOpenSuggestions([]);
+    setQuickOpenSuggestions(null);
   }
   useEffect(() => {
     if (!open || !quickOpenOpen) return;
@@ -1092,15 +1092,16 @@ const FileEditorDialog = ({
     setPositionOpen(true);
   }, [cursor.column, cursor.line]);
 
+  const validatePosition = (value: string) => Number.isNaN(Number.parseInt(value, 10))
+    ? t("file_manager.editor.enter_number", "Enter a whole number.")
+    : undefined;
+
   const submitPosition = useCallback(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
     if (!editor || !model) return;
-    const requestedLine = Number.parseInt(positionLine, 10);
-    const requestedColumn = Number.parseInt(positionColumn, 10);
-    if (!Number.isFinite(requestedLine) || !Number.isFinite(requestedColumn)) return;
-    const lineNumber = Math.min(Math.max(1, requestedLine), model.getLineCount());
-    const column = Math.min(Math.max(1, requestedColumn), model.getLineMaxColumn(lineNumber));
+    const lineNumber = Math.min(Math.max(1, Number.parseInt(positionLine, 10)), model.getLineCount());
+    const column = Math.min(Math.max(1, Number.parseInt(positionColumn, 10)), model.getLineMaxColumn(lineNumber));
     editor.setPosition({ lineNumber, column });
     editor.revealPositionInCenter({ lineNumber, column });
     setCursor({ line: lineNumber, column });
@@ -1501,6 +1502,8 @@ const FileEditorDialog = ({
       role="dialog"
       aria-modal="false"
       aria-label={activeDocument?.path ?? t("file_manager.editor.title", "File editor")}
+      // Takes the focus when the tab that had it is closed.
+      tabIndex={-1}
     >
       <div className="sr-only">
           {t("file_manager.editor.title", "File editor")}
@@ -1743,6 +1746,9 @@ const FileEditorDialog = ({
                   placeholder: t("file_manager.editor.go_to_placeholder", "Enter a file path"),
                   value: quickOpenQuery,
                   suggestions: quickOpenSuggestions,
+                  validate: (value) => !value.trim() || value.trim().endsWith("/")
+                    ? t("file_manager.editor.enter_file", "Enter the path of a file, not of a folder.")
+                    : undefined,
                   onChange: setQuickOpenQuery,
                   onSelectSuggestion: (value) => {
                     if (value.endsWith("/")) {
@@ -1754,10 +1760,9 @@ const FileEditorDialog = ({
                   },
                 }]}
                 autoHighlight
+                confirmLabel={t("file_manager.open", "Open")}
                 onSubmit={() => {
-                  const value = quickOpenQuery.trim();
-                  if (!value || value.endsWith("/")) return;
-                  void openQuickPath(value);
+                  void openQuickPath(quickOpenQuery.trim());
                   setQuickOpenOpen(false);
                 }}
                 onCancel={() => setQuickOpenOpen(false)}
@@ -1771,12 +1776,14 @@ const FileEditorDialog = ({
                     key: "line",
                     label: t("file_manager.editor.line", "Line"),
                     value: positionLine,
+                    validate: validatePosition,
                     onChange: setPositionLine,
                   },
                   {
                     key: "column",
                     label: t("file_manager.editor.column", "Column"),
                     value: positionColumn,
+                    validate: validatePosition,
                     onChange: setPositionColumn,
                   },
                 ]}

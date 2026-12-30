@@ -593,6 +593,8 @@
       "empty": "エクスプローラーからファイルを開いてください",
       "encoding_failed": "このエンコーディングではファイルをデコードできません",
       "encoding_hint": "テキストエンコーディング（開くときに自動検出）",
+      "enter_file": "フォルダーではなくファイルのパスを入力してください。",
+      "enter_number": "整数を入力してください。",
       "explorer": "エクスプローラー",
       "fullscreen": "全画面表示を切り替え",
       "go_to": "ファイルへ移動",
@@ -671,7 +673,8 @@
     "upload_complete": "アップロードが完了しました",
     "upload_destination": "宛先",
     "upload_failed": "アップロードに失敗しました",
-    "uploading": "アップロード中"
+    "uploading": "アップロード中",
+    "working": "処理中..."
   },
   "go_to_home": "ホームに戻る",
   "install": {

@@ -163,6 +163,8 @@ export const RemoteFileTree = ({
   const [submitting, setSubmitting] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetRef = useRef(rootPath);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const treeHasFocusRef = useRef(false);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
   const marqueeStartRef = useRef<number | null>(null);
   const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } = useContextMenu();
@@ -266,6 +268,13 @@ export const RemoteFileTree = ({
     // `loadDirectory` raises that flag before its first `await`.
     void Promise.resolve().then(() => loadDirectory(rootPath, true));
   }, [fileService, loadDirectory, rootPath, treeKey]);
+
+  // A refresh takes the rows away, and the focus goes with the one that has it. After a file
+  // is deleted that is its own row: the dialog returns the focus there before the server has
+  // answered. The tree keeps the focus then.
+  useLayoutEffect(() => {
+    if (treeHasFocusRef.current && document.activeElement === document.body) treeRef.current?.focus();
+  }, [children]);
 
   useEffect(() => {
     if (!rootPath || !revealPath) return;
@@ -932,8 +941,13 @@ export const RemoteFileTree = ({
 
   return (
     <div
+      ref={treeRef}
       className="relative flex h-full min-h-0 flex-col"
       onClick={closeContextMenu}
+      onFocus={() => { treeHasFocusRef.current = true; }}
+      onBlur={() => { treeHasFocusRef.current = false; }}
+      role="group"
+      aria-label={t("file_manager.editor.explorer", "Explorer")}
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.key === "F2") {

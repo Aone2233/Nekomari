@@ -377,6 +377,8 @@
       "empty": "Open a file from Explorer",
       "encoding_failed": "Unable to decode with this encoding",
       "encoding_hint": "Text encoding (detected on open)",
+      "enter_file": "Enter the path of a file, not of a folder.",
+      "enter_number": "Enter a whole number.",
       "explorer": "Explorer",
       "fullscreen": "Toggle Fullscreen",
       "go_to": "Go to File",
@@ -456,7 +458,8 @@
     "upload_chunk_summary": "Showing active chunks only ({{active}} concurrent, {{count}} total)",
     "upload_chunk_uploading": "Uploading",
     "upload_chunks": "Chunked upload",
-    "uploading": "Uploading"
+    "uploading": "Uploading",
+    "working": "Working..."
   },
   "dashboard": {
     "title": "Dashboard",
