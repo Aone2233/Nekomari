@@ -76,7 +76,7 @@ ADMIN_BUNDLE_MARKER = "/admin/assets/"
 # to the temporary restricted listener, so the normal server answers it with a 307 to the landing
 # page (`internal/server/runtime.go`). It is visited, and what is asserted is that redirect --
 # never that it serves a panel document, which cannot be true here. (The recovery page itself, on
-# the restricted listener, is a different deployment and not what this smoke points at.)
+# the restricted listener, is a different deployment: `database-recovery.spec.py` starts one.)
 REDIRECTED_ROUTES = {"/database-recovery": "/"}
 
 HOST = urlparse(BASE).netloc
