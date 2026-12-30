@@ -113,19 +113,20 @@ type Info struct {
 // Manager owns the installed plugin set: load/unload lifecycle, persisted
 // state, per-plugin logs, and the host engine used by server.route.
 type Manager struct {
-	mu           sync.RWMutex
-	async        asyncCalls
-	shutdownMu   sync.Mutex
-	shutdownDone chan struct{}
-	streamsInit  sync.Once
-	streamsStop  sync.Once
-	streams      chan struct{} // see streamsEnd
-	engine       *gin.Engine
-	notFound     []gin.HandlerFunc
-	instances    map[string]*Instance
-	routes       map[string]string // "METHOD path" of a gin slot -> plugin that claimed it last
-	hooks        []*hookEntry      // http request/response hooks in registration order
-	injects      []*injectEntry    // html head/body fragments in registration order
+	mu            sync.RWMutex
+	async         asyncCalls
+	shutdownMu    sync.Mutex
+	shutdownDone  chan struct{}
+	streamsInit   sync.Once
+	streamsStop   sync.Once
+	streams       chan struct{}              // see streamsEnd
+	engine        *gin.Engine                // the panel's; it has all its routes before a plugin is loaded
+	engineOptions []gin.OptionFunc           // how the panel configured it
+	front         atomic.Pointer[gin.Engine] // see setRoutesLocked; nil while no plugin has a route
+	instances     map[string]*Instance
+	routes        []pluginRoute  // in registration order
+	hooks         []*hookEntry   // http request/response hooks in registration order
+	injects       []*injectEntry // html head/body fragments in registration order
 
 	stateMu sync.Mutex
 	state   *State
@@ -147,35 +148,29 @@ type Instance struct {
 	dir                  string
 	runtime              *jsruntime.Runtime
 	host                 *jsruntime.Host
-	handlers             map[string]gin.HandlerFunc // "METHOD path" -> route or static folder
-	rpcMethods           map[string]goja.Callable   // registered RPC method -> JS handler
-	cronJobs             []string                   // scheduler job names, removed on unload
+	rpcMethods           map[string]goja.Callable // registered RPC method -> JS handler
+	cronJobs             []string                 // scheduler job names, removed on unload
 	notificationChannels map[string]*pluginNotificationChannel
 }
 
 // global is the process-wide plugin manager.
 var global = &Manager{
 	instances: make(map[string]*Instance),
-	routes:    make(map[string]string),
 	logs:      make(map[string]*LogBuffer),
 }
 
-// Init wires the manager to the HTTP engine and into every WebSocket
-// connection. It must be called before any plugin is loaded.
-func Init(engine *gin.Engine) {
+// Init wires the manager to the panel's HTTP engine and into every WebSocket
+// connection. It must be called before any plugin is loaded and after the engine got its
+// routes and middleware. The routes of plugins are served by engines of their own, see
+// WrapHandler; options is how the panel configured its engine, so that they agree on
+// things like the client's address.
+func Init(engine *gin.Engine, options ...gin.OptionFunc) {
 	global.mu.Lock()
-	global.engine = engine
-	global.routes = nil // the slots are part of an engine
+	global.engine, global.engineOptions = engine, options
+	global.routes = nil
+	global.front.Store(nil)
 	global.mu.Unlock()
 	connection.SetFrameInterceptor(global)
-}
-
-// SetNotFound sets the handlers that answer a path without a route. A path whose plugin
-// is gone goes to them, so that a plugin that took over the home page gives it back.
-func SetNotFound(handlers ...gin.HandlerFunc) {
-	global.mu.Lock()
-	global.notFound = handlers
-	global.mu.Unlock()
 }
 
 // LoadAll loads every installed plugin whose persisted state is enabled and
@@ -271,8 +266,8 @@ func Delete(short string) error {
 	return global.delete(short)
 }
 
-// WrapHandler installs the plugin HTTP hook chain around the application
-// handler. Request hooks run before the handler and may modify the request;
+// WrapHandler installs the routes of plugins and their HTTP hook chain in front of the
+// engine that Init got. Request hooks run before the handler and may modify the request;
 // response hooks run after the handler and may modify status/headers/body.
 func WrapHandler(next http.Handler) http.Handler {
 	return global.wrapHandler(next)
@@ -395,7 +390,7 @@ func (m *Manager) load(short string) error {
 	logs.Reset()
 	_, _ = logs.Write([]byte("[plugin] loading " + short + "\n"))
 
-	inst := &Instance{info: info, dir: dir, stopping: make(chan struct{}), handlers: make(map[string]gin.HandlerFunc)}
+	inst := &Instance{info: info, dir: dir, stopping: make(chan struct{})}
 	inst.changing.Store(true)
 	m.mu.Lock()
 	if _, ok := m.instances[short]; ok {
@@ -458,9 +453,8 @@ func (m *Manager) load(short string) error {
 }
 
 // dropInstance removes a failed load from the manager: it detaches the
-// instance, unregisters its RPC methods, and clears its route slots and
-// hooks. Gin route slots from the failed load stay inert, mirroring the
-// unload behavior. The caller must not hold any Manager lock.
+// instance, unregisters its RPC methods, and removes its routes and hooks.
+// The caller must not hold any Manager lock.
 func (m *Manager) dropInstance(short string, inst *Instance) {
 	inst.markStopping()
 	m.unregisterNotificationChannels(inst)
@@ -470,6 +464,7 @@ func (m *Manager) dropInstance(short string, inst *Instance) {
 		return // replaced by a newer load or already unloaded
 	}
 	delete(m.instances, short)
+	m.dropRoutesLocked(short)
 	inst.mu.Lock()
 	for method := range inst.rpcMethods {
 		rpc.Unregister(method)
@@ -477,7 +472,6 @@ func (m *Manager) dropInstance(short string, inst *Instance) {
 	removeCronJobs(inst.cronJobs)
 	inst.runtime = nil
 	inst.host = nil
-	clear(inst.handlers)
 	clear(inst.rpcMethods)
 	inst.cronJobs = nil
 	inst.mu.Unlock()
@@ -508,6 +502,7 @@ func (m *Manager) unload(short string, limit time.Duration) error {
 		return fmt.Errorf("%w: %q", errNotLoaded, short)
 	}
 	delete(m.instances, short)
+	m.dropRoutesLocked(short)
 	m.mu.Unlock()
 	inst.changing.Store(true)
 	inst.markStopping()
@@ -530,7 +525,6 @@ func (m *Manager) unload(short string, limit time.Duration) error {
 	removeCronJobs(inst.cronJobs)
 	inst.runtime = nil
 	inst.host = nil
-	clear(inst.handlers)
 	clear(inst.rpcMethods)
 	inst.cronJobs = nil
 	inst.mu.Unlock()

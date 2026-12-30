@@ -40,7 +40,6 @@ func withTempDataDir(t *testing.T) {
 	StorageDir = t.TempDir()
 	mgr := &Manager{
 		instances: make(map[string]*Instance),
-		routes:    make(map[string]string),
 		logs:      make(map[string]*LogBuffer),
 	}
 	global = mgr

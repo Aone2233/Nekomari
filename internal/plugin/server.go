@@ -60,8 +60,6 @@ import (
 // allowRoutes, allowHooks, allowHTMLInject and allowSystemRPC permissions
 // respectively; a missing permission fails at load time (route/hook/inject)
 // or rejects the call.
-//
-// The host engine keeps a registered route slot after unload; see bind.
 func (m *Manager) registerServerModule(host *jsruntime.Host, registry *require.Registry, inst *Instance) {
 	registry.RegisterNativeModule("server", func(vm *goja.Runtime, module *goja.Object) {
 		exports := vm.NewObject()
@@ -319,71 +317,6 @@ func normalizeRPCValue(value any) (any, error) {
 		return nil, fmt.Errorf("decode RPC value: %w", err)
 	}
 	return normalized, nil
-}
-
-// bind makes inst answer method and path. The HTTP engine can add a route but not drop
-// one, so a slot outlives its plugin. Until a loaded plugin, the same or another, claims
-// it again, API paths get 404 and other paths what the panel shows without the plugin.
-// bind is called from the plugin's own event loop during script evaluation and takes the
-// manager lock itself. The critical section is short and never waits on the event loop,
-// so no lock cycle is possible.
-func (m *Manager) bind(inst *Instance, method, path string, handler gin.HandlerFunc) (err error) {
-	short, key := inst.info.Short, method+" "+path
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.instances[short] != inst {
-		return fmt.Errorf("plugin %q is not loaded", short)
-	}
-	if m.engine == nil {
-		return fmt.Errorf("plugin manager has no HTTP engine")
-	}
-	owner, bound := m.routes[key]
-	if other := m.instances[owner]; bound && owner != short && other != nil && other.handlerFor(key) != nil {
-		return fmt.Errorf("%s already belongs to plugin %q", key, owner)
-	}
-	if !bound {
-		defer func() {
-			if r := recover(); r != nil {
-				err = fmt.Errorf("register route %s: %v", key, r)
-			}
-		}()
-		m.engine.Handle(method, path, m.serveSlot(key))
-	}
-	if m.routes == nil {
-		m.routes = make(map[string]string)
-	}
-	m.routes[key] = short
-	inst.mu.Lock()
-	inst.handlers[key] = handler
-	inst.mu.Unlock()
-	return nil
-}
-
-// serveSlot passes a request to whichever loaded plugin holds the slot.
-func (m *Manager) serveSlot(key string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		m.mu.RLock()
-		inst, notFound := m.instances[m.routes[key]], m.notFound
-		m.mu.RUnlock()
-		if inst != nil {
-			if handler := inst.handlerFor(key); handler != nil {
-				handler(c)
-				return
-			}
-		}
-		c.Status(http.StatusNotFound)
-		if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			for _, handler := range notFound {
-				handler(c)
-			}
-		}
-	}
-}
-
-func (inst *Instance) handlerFor(key string) gin.HandlerFunc {
-	inst.mu.RLock()
-	defer inst.mu.RUnlock()
-	return inst.handlers[key]
 }
 
 // serveRoute hands one request to a script's route handler on the plugin event loop.

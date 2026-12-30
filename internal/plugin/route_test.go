@@ -23,28 +23,28 @@ const allowRoutes = `{"allowRoutes":true,"node":true,"timeout":2}`
 func TestRouteKeepsItsOwnRequest(t *testing.T) {
 	engine := newEngine(t)
 	engine.Use(func(c *gin.Context) { c.Set("role", c.GetHeader("X-Role")) })
-	engine.GET("/panel", func(c *gin.Context) { c.Status(http.StatusOK) })
 	startPlugin(t, "demo", allowRoutes, `function load() {
+		server.static("/files", "web"); // answers without the event loop
 		server.route("GET", "/slow", (req, res) => { console.log("busy"); const end = Date.now() + 400; while (Date.now() < end) {} res.end(); });
 		server.route("POST", "/act", (req, res) => {
 			console.log("ran as " + req.context.role + " at " + req.url + " with " + req.headers["cookie"] + " and " + req.body);
 			res.end();
 		});
-	}`)
+	}`, "web/a.txt", "file")
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // so that the context is reused at once
 	slow := make(chan struct{})
-	go func() { defer close(slow); fetch(engine, "/slow") }()
+	go func() { defer close(slow); fetch(WrapHandler(engine), "/slow") }()
 	waitForLog(t, "demo", "busy")
 
 	ctx, hangUp := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer hangUp()
 	guest := httptest.NewRequest(http.MethodPost, "/act", strings.NewReader("a wish")).WithContext(ctx)
 	guest.Header.Set("X-Role", "guest")
-	engine.ServeHTTP(httptest.NewRecorder(), guest)
-	admin := httptest.NewRequest(http.MethodGet, "/panel", nil)
+	WrapHandler(engine).ServeHTTP(httptest.NewRecorder(), guest)
+	admin := httptest.NewRequest(http.MethodGet, "/files/a.txt", nil)
 	admin.Header.Set("X-Role", "admin")
 	admin.Header.Set("Cookie", "session_token=secret")
-	engine.ServeHTTP(httptest.NewRecorder(), admin)
+	WrapHandler(engine).ServeHTTP(httptest.NewRecorder(), admin)
 
 	<-slow
 	waitForLog(t, "demo", "ran as")
@@ -105,7 +105,7 @@ func TestRouteResponses(t *testing.T) {
 		"/large":         {200, large.String() + "!", nil},
 	} {
 		start := time.Now()
-		got := fetch(engine, path)
+		got := fetch(WrapHandler(engine), path)
 		if took := time.Since(start); took > time.Second {
 			t.Errorf("%s took %v", path, took)
 		}
@@ -130,7 +130,7 @@ func TestStalledStreamDoesNotHoldUpThePlugin(t *testing.T) {
 		server.route("GET", "/stream", (req, res) => { console.log("streaming"); res.streaming = true; for (let i = 0; i < 400; i++) res.write("x".repeat(65536)); res.end(); });
 		server.route("GET", "/other", (req, res) => res.end("ok"));
 	}`)
-	server := httptest.NewServer(engine)
+	server := httptest.NewServer(WrapHandler(engine))
 	defer server.Close()
 	viewer, err := net.Dial("tcp", server.Listener.Addr().String())
 	if err != nil {
@@ -141,7 +141,7 @@ func TestStalledStreamDoesNotHoldUpThePlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForLog(t, "demo", "streaming")
-	if got := fetch(engine, "/other"); got.Code != http.StatusOK || got.Body.String() != "ok" {
+	if got := fetch(WrapHandler(engine), "/other"); got.Code != http.StatusOK || got.Body.String() != "ok" {
 		t.Errorf("another request: %d %q", got.Code, got.Body.String())
 	}
 	start := time.Now()
@@ -159,7 +159,7 @@ func TestRequestsEndWithThePlugin(t *testing.T) {
 	answers := make(chan string, 2)
 	for _, path := range []string{"/waiting", "/streaming"} {
 		go func() {
-			got := fetch(engine, path)
+			got := fetch(WrapHandler(engine), path)
 			answers <- fmt.Sprintf("%s: %d %s", path, got.Code, got.Body.String())
 		}()
 		waitForLog(t, "demo", path[1:])
@@ -187,8 +187,8 @@ func TestEndStreamsEndsOnlyStreams(t *testing.T) {
 		server.route("GET", "/soon", (req, res) => { console.log("working"); setTimeout(() => res.end("done"), 300); });
 	}`)
 	forever, soon := make(chan string, 1), make(chan string, 1)
-	go func() { forever <- fetch(engine, "/forever").Body.String() }()
-	go func() { soon <- fetch(engine, "/soon").Body.String() }()
+	go func() { forever <- fetch(WrapHandler(engine), "/forever").Body.String() }()
+	go func() { soon <- fetch(WrapHandler(engine), "/soon").Body.String() }()
 	waitForLog(t, "demo", "streaming")
 	waitForLog(t, "demo", "working")
 	EndStreams()
@@ -205,41 +205,39 @@ func TestEndStreamsEndsOnlyStreams(t *testing.T) {
 	}
 }
 
-// gin cannot forget a route, so what a plugin registered outlives it.
+// Without its plugin an address is what it was before, for the panel and for others.
 func TestPathsOfAGonePlugin(t *testing.T) {
 	engine := newEngine(t)
-	home := func(c *gin.Context) { c.String(http.StatusOK, "home") }
-	engine.NoRoute(home)
-	SetNotFound(home)
+	engine.NoRoute(func(c *gin.Context) { c.String(http.StatusOK, "home") })
 	expect := func(when string, answers map[string]string) {
 		t.Helper()
 		for path, want := range answers {
-			got := fetch(engine, path)
+			got := fetch(WrapHandler(engine), path)
 			if answer := fmt.Sprintf("%d %s", got.Code, got.Body.String()); answer != want {
 				t.Errorf("%s, %s: %q, want %q", when, path, answer, want)
 			}
 		}
 	}
 	landing := func(text string) string {
-		return `function load() { for (const path of ["/", "/api/demo"]) server.route("GET", path, (req, res) => res.end("` + text + `")); }`
+		return `function load() { for (const path of ["/", "/demo/:` + text + `"]) server.route("GET", path, (req, res) => res.end("` + text + `")); }`
 	}
 	startPlugin(t, "first", allowRoutes, landing("first"))
-	expect("enabled", map[string]string{"/": "200 first", "/api/demo": "200 first"})
+	expect("enabled", map[string]string{"/": "200 first", "/demo/1": "200 first"})
 	if _, err := InstallZip(pluginPackage(t, "second", "1.0.0", allowRoutes, landing("second"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetEnabled("second", true, true); err == nil || !strings.Contains(err.Error(), "first") {
 		t.Errorf("taking a path that another running plugin holds: %v", err)
 	}
-	expect("after a conflict", map[string]string{"/": "200 first"})
+	expect("after a conflict", map[string]string{"/": "200 first", "/demo/1": "200 first"})
 	if err := SetEnabled("first", false, false); err != nil {
 		t.Fatal(err)
 	}
-	expect("disabled", map[string]string{"/": "200 home", "/api/demo": "404 "})
+	expect("disabled", map[string]string{"/": "200 home", "/demo/1": "200 home"})
 	if err := SetEnabled("second", true, true); err != nil {
 		t.Errorf("taking a path whose plugin is gone: %v", err)
 	}
-	expect("taken over", map[string]string{"/": "200 second", "/api/demo": "200 second"})
+	expect("taken over", map[string]string{"/": "200 second", "/demo/1": "200 second"})
 
 	// An update may turn a route into a folder.
 	startPlugin(t, "app", allowRoutes, `function load() { server.route("GET", "/app", (req, res) => res.end("route")); }`)
@@ -251,14 +249,15 @@ func TestPathsOfAGonePlugin(t *testing.T) {
 	expect("folder", map[string]string{"/app": "200 folder", "/app/": "200 folder", "/app/a.txt": "200 file", "/app/no": "404 "})
 }
 
-// A handler of the panel may set deadlines on the connection, also below a plugin.
+// A handler of the panel may set deadlines on the connection, also behind a plugin.
 func TestWriteDeadlineReachesTheConnection(t *testing.T) {
 	engine := newEngine(t)
 	engine.GET("/deadline", func(c *gin.Context) {
 		c.String(http.StatusOK, fmt.Sprint(http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(time.Second))))
 	})
-	startPlugin(t, "demo", `{"allowHTMLInject":true,"allowHooks":true}`, `function load() {
+	startPlugin(t, "demo", `{"allowHTMLInject":true,"allowHooks":true,"allowRoutes":true}`, `function load() {
 		server.injectHTML("<!-- head -->", "");
+		server.route("GET", "/own", () => {});
 		server.hook("response", "/deadline", () => {});
 	}`)
 	server := httptest.NewServer(HTMLInjectHandler(WrapHandler(engine)))

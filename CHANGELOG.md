@@ -53,8 +53,13 @@ Nekomari's own.
   was left running but marked as off, or was started again while the panel shut down. What it saves there
   is kept, and no reload follows.
 - **A plugin that was switched off kept its addresses.** One that had replaced the home page left a 404
-  there until the next restart, and no other plugin could take the address over. The panel's own page
-  comes back now, and the address is free.
+  there until the next restart, and no other plugin could take the address over. The panel now answers
+  there as if the plugin had never been installed, and the address is free.
+- **Switching a plugin on changed the panel's routes while requests were using them.** gin has no lock
+  around its routes. The race detector reported it; no failure has been seen. An address that the panel
+  refused also damaged the routes it already had: after one such attempt `/api/version/` answered 404
+  instead of leading to `/api/version`. Plugins now have a router of their own in front of the panel's,
+  and a change builds a new one instead of altering the one in use.
 - **Responses of plugin routes and hooks were altered on the way.** Binary bodies arrive byte for byte,
   repeated `Set-Cookie` headers survive, output written just before `res.end()` is sent, a stream keeps its
   status and headers, and one viewer who stops reading no longer holds up everything else the plugin does.

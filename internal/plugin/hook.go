@@ -165,10 +165,17 @@ func maxHookBodyLimit(hooks []*hookEntry) int64 {
 //
 // The panel's own WebSocket endpoints have the ws hooks instead, so that a request hook
 // that fails does not cut off every agent.
-func (m *Manager) wrapHandler(next http.Handler) http.Handler {
+func (m *Manager) wrapHandler(panel http.Handler) http.Handler {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if front := m.front.Load(); front != nil {
+			front.ServeHTTP(w, r)
+		} else {
+			panel.ServeHTTP(w, r)
+		}
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opensPanelSocket(r) {
-			next.ServeHTTP(w, r)
+			panel.ServeHTTP(w, r)
 			return
 		}
 		reqHooks := filterHooks(m.hooksOf(hookRequest), r)

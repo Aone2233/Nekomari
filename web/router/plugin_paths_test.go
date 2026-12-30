@@ -90,12 +90,12 @@ func TestRequestHooksLeaveThePanelSocketsAlone(t *testing.T) {
 	}
 }
 
-// gin cannot drop a route, so a plugin that served the home page leaves a slot behind.
+// The panel's own answer comes back once the plugin that took its place is off.
 func TestHomePageComesBackAfterAPlugin(t *testing.T) {
 	engine := pluginEngine(t, `{"allowRoutes":true}`, `for (const path of ["/", "/api/probe"]) server.route("GET", path, (req, res) => res.end("plugin"));`)
 	get := func(path string) (int, string) {
 		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		plugin.WrapHandler(engine).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		return rec.Code, rec.Body.String()
 	}
 	homeStatus, home := get("/")
@@ -111,10 +111,9 @@ func TestHomePageComesBackAfterAPlugin(t *testing.T) {
 	if err := plugin.SetEnabled("paths-probe", false, false); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := get("/"); status != homeStatus || body != home {
-		t.Errorf("home page after the plugin: %d %.100s", status, body)
-	}
-	if status, _ := get("/api/probe"); status != http.StatusNotFound {
-		t.Errorf("API path after the plugin: %d", status)
+	for _, path := range []string{"/", "/api/probe"} { // the panel's page answers any unknown path
+		if status, body := get(path); status != homeStatus || body != home {
+			t.Errorf("GET %s after the plugin: %d %.100s", path, status, body)
+		}
 	}
 }

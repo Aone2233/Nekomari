@@ -59,7 +59,7 @@ func TestLinksLeadNowhereElse(t *testing.T) {
 		if got := fmt.Sprintf("%d %s", status, body); got != want {
 			t.Errorf("admin page, %s: %q, want %q", name, got, want)
 		}
-		static := fetch(engine, "/demo/"+name[len("web/"):])
+		static := fetch(WrapHandler(engine), "/demo/"+name[len("web/"):])
 		if got := fmt.Sprintf("%d %s", static.Code, static.Body.String()); got != want {
 			t.Errorf("server.static, %s: %q, want %q", name, got, want)
 		}

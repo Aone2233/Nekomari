@@ -491,7 +491,7 @@ func TestGetConfigFromScript(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	engine := global.engine
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/cfg", nil))
+	WrapHandler(engine).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/cfg", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -601,7 +601,7 @@ func TestRouteRequestContextCarriesIdentity(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/who", nil)
 	req.RemoteAddr = "203.0.113.9:1234"
-	engine.ServeHTTP(rec, req)
+	WrapHandler(engine).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -738,7 +738,7 @@ function load() {
 	}
 	defer func() { _ = SetEnabled("norpc", false, false) }()
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/call", nil))
+	WrapHandler(engine).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/call", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "allowSystemRPC") {
 		t.Fatalf("server.call without allowSystemRPC must reject: status = %d, body = %q", rec.Code, rec.Body.String())
 	}

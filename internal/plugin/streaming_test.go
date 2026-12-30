@@ -136,7 +136,7 @@ func TestRouteStreamingMJPEG(t *testing.T) {
 	}
 	defer func() { _ = SetEnabled("mjpeg", false, false) }()
 
-	srv := httptest.NewServer(engine)
+	srv := httptest.NewServer(WrapHandler(engine))
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())

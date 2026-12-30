@@ -132,7 +132,7 @@ func (a *App) BuildRouter() error {
 
 	// Plugins are loaded after the router exists so server.route can bind
 	// routes; a failed plugin only disables itself and is logged.
-	plugin.Init(r)
+	plugin.Init(r, configureTrustedProxies)
 	if err := plugin.LoadAll(); err != nil {
 		logger.ErrorArgs("server", "Failed to load some plugins:", err)
 	}
