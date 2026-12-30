@@ -9,6 +9,7 @@ import { useNodeList } from "@/contexts/NodeListContext";
 import { liveDataToRecords } from "@/utils/RecordHelper";
 import LoadChart from "./LoadChart";
 import { DetailsGrid } from "@/components/DetailsGrid";
+import { NodeEventTimeline } from "@/components/NodeEventTimeline";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AccountProvider } from "@/contexts/AccountProvider";
@@ -261,6 +262,7 @@ export default function InstancePage() {
             data={chartRecords}
             onRealtimeActiveChange={handleChartRealtimeChange}
           />
+          <NodeEventTimeline uuid={uuid} />
         </AccountProvider>
       </div>
     </div>

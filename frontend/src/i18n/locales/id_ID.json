@@ -877,6 +877,17 @@
     "uptime": "Waktu Aktif",
     "virtualization": "Virtualisasi"
   },
+  "nodeEvents": {
+    "title": "Restart dan perubahan IP",
+    "reboot": "Restart",
+    "ipChange": "Perubahan IP publik",
+    "bootId": "Identitas boot",
+    "empty": "Tidak ada peristiwa tercatat",
+    "error": "Peristiwa tidak dapat dimuat",
+    "showing": "Menampilkan {{shown}} dari {{total}}",
+    "showMore": "Tampilkan lebih banyak",
+    "note": "Disimpan selama {{days}} hari. Waktu restart adalah saat node pertama kali melapor kembali. Agent yang tidak mengirim identitas boot tidak memiliki catatan restart."
+  },
   "nodes": {
     "empty": "Tidak ada data server"
   },

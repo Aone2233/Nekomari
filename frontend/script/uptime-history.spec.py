@@ -1,4 +1,4 @@
-"""Exercise uptime ingestion, visibility, restart and embedded admin in a disposable Panel."""
+"""Exercise uptime and node event ingestion, visibility, restart and the node pages in a disposable Panel."""
 
 import argparse
 import datetime as dt
@@ -99,7 +99,12 @@ def run(binary, output, previous_binary=None):
                         "scopes": [scope], "expires_days": 1})["data"]["token"]
 
                 base = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0) - dt.timedelta(minutes=2)
-                def report(node, offset, uptime=None, quality=None):
+                def send(node, method, params):
+                    answer = call("/api/clients/v2/rpc", {"jsonrpc": "2.0", "id": 1, "method": method,
+                        "params": params}, guest, node["token"])
+                    assert "error" not in answer, f"synthetic {method} failed"
+
+                def report(node, offset, uptime=None, quality=None, boot=None):
                     payload = {"sampled_at": (base + dt.timedelta(seconds=offset)).isoformat(),
                                "cpu": {}, "ram": {}, "swap": {}, "load": {}, "disk": {},
                                "network": {}, "connections": {}}
@@ -107,9 +112,9 @@ def run(binary, output, previous_binary=None):
                         payload["uptime"] = uptime
                     if quality is not None:
                         payload["quality"] = {"uptime": quality}
-                    answer = call("/api/clients/v2/rpc", {"jsonrpc": "2.0", "id": 1, "method": "agent.report",
-                        "params": {"report": payload}}, guest, node["token"])
-                    assert "error" not in answer, "synthetic agent report failed"
+                    if boot is not None:
+                        payload.update(boot_id_hash=boot, sample_interval_seconds=1)
+                    send(node, "agent.report", {"report": payload})
 
                 report(visible, 0, 100, "ok")
                 report(visible, 3, 103, "ok")
@@ -124,6 +129,11 @@ def run(binary, output, previous_binary=None):
                 report(empty, 0, 0, "ok")
                 report(empty, 3, quality="ok")
                 checks.append("real HTTP agent reports: ok, unknown, absent and legacy inputs")
+                # A replaced boot identity counts once the old one was held for two sample intervals.
+                report(visible, 18, boot="1a2b3c4d5e6f7081")
+                report(visible, 21, boot="9f8e7d6c5b4a3928")
+                for address in ("203.0.113.7", "203.0.113.9"):
+                    send(visible, "agent.basicInfo", {"info": {"ipv4": address}})
                 stop()  # Flush partial buckets; no writes to a real node.
                 start()
                 wait("/api/version")
@@ -183,12 +193,34 @@ def run(binary, output, previous_binary=None):
                                 node_select.click()
                                 page.get_by_role("option", name="Uptime visible fixture").click()
                                 expect(page.get_by_test_id("uptime-latest")).to_have_text("5 " + strings["nodeCard"]["time_second"])
+                                events = page.locator(".km-node-events")
+                                for path in (f"/admin/servers/{visible['uuid']}/charts", f"/instance/{visible['uuid']}"):
+                                    page.goto(origin + path)
+                                    expect(events.get_by_role("listitem")).to_have_count(2)
+                                    expect(events.get_by_role("listitem").first).to_contain_text("203.0.113.7 → 203.0.113.9")
+                                    expect(events.get_by_role("listitem").last).to_contain_text(strings["nodeEvents"]["reboot"])
+                                    expect(events.get_by_role("listitem").last).to_contain_text("1a2b3c4d → 9f8e7d6c")
+                                page.goto(f"{origin}/instance/{empty['uuid']}")
+                                expect(events).to_contain_text(strings["nodeEvents"]["empty"])
                                 assert not errors, errors
                             finally:
                                 context.close()
+                        # The same public page for a visitor: no section, and no request that can only be refused.
+                        page = browser.new_page(service_workers="block")
+                        sent = []
+                        page.on("request", lambda request: sent.append(request.post_data or ""))
+                        page.on("websocket", lambda sock: sock.on("framesent", lambda frame: sent.append(str(frame))))
+                        with page.expect_response("**/api/me"):
+                            page.goto(f"{origin}/instance/{visible['uuid']}")
+                        expect(page.locator(".km-load-chart-canvas")).to_be_visible()
+                        page.wait_for_timeout(500)
+                        assert any("public:" in body for body in sent), "the page's RPC calls were not observed"
+                        assert not any("admin:getEvents" in body for body in sent), "a visitor's page asked for node events"
+                        expect(page.locator(".km-node-events")).to_have_count(0)
                     finally:
                         browser.close()
                 checks.append("embedded admin history, hidden/empty node switching in desktop-light and mobile-dark with real authenticated APIs")
+                checks.append("a reboot and an IP change from agent reports on both node pages; neither shown to nor requested by a visitor")
                 version = call("/api/version")["data"]
                 if previous_binary:
                     stop()

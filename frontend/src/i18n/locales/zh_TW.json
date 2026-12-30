@@ -877,6 +877,17 @@
     "uptime": "運作時間",
     "virtualization": "虛擬化"
   },
+  "nodeEvents": {
+    "title": "重新啟動與 IP 變更",
+    "reboot": "重新啟動",
+    "ipChange": "公網 IP 變更",
+    "bootId": "啟動識別",
+    "empty": "沒有事件記錄",
+    "error": "無法載入事件",
+    "showing": "已顯示 {{shown}} / {{total}}",
+    "showMore": "顯示更多",
+    "note": "保留 {{days}} 天。重新啟動時間是重新啟動後首次回報的時間；未傳送啟動識別的 Agent 不會留下重新啟動記錄。"
+  },
   "nodes": {
     "empty": "暫無伺服器資料"
   },

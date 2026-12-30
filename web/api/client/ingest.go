@@ -236,14 +236,6 @@ func recordCycleShadow(ctx context.Context, tx *gorm.DB, decision reportDecision
 // percent is above the rounding of a sample interval and below any real disagreement.
 const cycleShadowDriftPercent = 5.0
 
-// ingestBasicInfo 保存客户端基础信息。fallbackIP 在上报未携带 IP 时用作兜底。
-func ingestBasicInfo(uuid string, info map[string]interface{}, fallbackIP string) error {
-	if info == nil {
-		info = map[string]interface{}{}
-	}
-	return saveClientBasicInfo(info, uuid, fallbackIP)
-}
-
 // newPingRecord 把一条上报结果组装成 PingRecord。
 //
 // 单独成函数是为了可测：ValueUS 与 Value 的共存关系（微秒精度优先、0 表示旧 agent）

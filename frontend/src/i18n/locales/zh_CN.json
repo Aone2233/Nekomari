@@ -1077,6 +1077,17 @@
     "uptime": "运行时间",
     "virtualization": "虚拟化"
   },
+  "nodeEvents": {
+    "bootId": "启动标识",
+    "empty": "没有事件记录",
+    "error": "无法加载事件",
+    "ipChange": "公网 IP 变化",
+    "note": "保留 {{days}} 天。重启时间是重启后首次上报的时间；不发送启动标识的 Agent 不会留下重启记录。",
+    "reboot": "重启",
+    "showing": "已显示 {{shown}} / {{total}}",
+    "showMore": "显示更多",
+    "title": "重启与 IP 变化"
+  },
   "nodes": {
     "empty": "暂无服务器数据"
   },
