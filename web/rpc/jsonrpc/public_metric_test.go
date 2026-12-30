@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
-	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/pkg/rpc"
@@ -617,16 +615,10 @@ func TestPublicQueryMetricsFallsBackToTheCycleCounterForLegacyAgents(t *testing.
 	const legacy = "traffic-legacy-node"
 	const modern = "traffic-modern-node"
 
-	db := dbcore.GetDBInstance()
-	for _, client := range []models.Client{
-		{UUID: legacy, Name: "legacy agent", Token: "test-only-token-traffic-legacy"},
-		{UUID: modern, Name: "modern agent", Token: "test-only-token-traffic-modern"},
-	} {
-		if err := db.Create(&client).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	dbcache.InvalidateAll()
+	seedClients(t,
+		models.Client{UUID: legacy, Name: "legacy agent", Token: "test-only-token-traffic-legacy"},
+		models.Client{UUID: modern, Name: "modern agent", Token: "test-only-token-traffic-modern"},
+	)
 
 	ctx := context.Background()
 	// A single minute tier with a long retention, so both reads resolve to the tier the
@@ -780,15 +772,11 @@ func TestPublicQueryMetricsFallsBackToTheCycleCounterForLegacyAgents(t *testing.
 func TestPublicQueryMetricsFallbackHonoursMaxPoints(t *testing.T) {
 	const legacy = "traffic-long-window-node"
 
-	db := dbcore.GetDBInstance()
-	if err := db.Create(&models.Client{
+	seedClients(t, models.Client{
 		UUID:  legacy,
 		Name:  "long window legacy agent",
 		Token: "test-only-token-traffic-long-window",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	dbcache.InvalidateAll()
+	})
 
 	ctx := context.Background()
 	// 与既有回退测试同样的分层：单层 1 分钟 rollup + 24h 保留，这样 24h 窗口真的按 1 分钟
@@ -1030,11 +1018,7 @@ func openPerKeyErrorTestStore(t *testing.T) *metric.Store {
 
 func TestPublicQueryMetricsKeepsValidKeysWhenOneKeyIsUnknown(t *testing.T) {
 	ctx := context.Background()
-	db := dbcore.GetDBInstance()
-	if err := db.Create(&models.Client{UUID: "perkey-node", Name: "per-key node", Token: "test-only-token-perkey"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	dbcache.InvalidateAll()
+	seedClients(t, models.Client{UUID: "perkey-node", Name: "per-key node", Token: "test-only-token-perkey"})
 
 	store := openPerKeyErrorTestStore(t)
 	const good = "cpu.usage"

@@ -13,6 +13,10 @@ import (
 
 var flags = pkg_flags.GlobalConfig
 
+// connectionsSource is a seam for the allocation budget: on Windows the count costs
+// one or two allocations for every socket that is open on the machine.
+var connectionsSource = unit.ConnectionsCount
+
 type report struct {
 	CPU         cpuReport         `json:"cpu"`
 	Ram         usageReport       `json:"ram"`
@@ -215,7 +219,7 @@ func GenerateReport() []byte {
 		data.SampledAt = time.Now().UTC()
 	}
 
-	tcpCount, udpCount, err := unit.ConnectionsCount()
+	tcpCount, udpCount, err := connectionsSource()
 	if err != nil {
 		message += fmt.Sprintf("failed to get connections: %v\n", err)
 	}

@@ -5,9 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
-	"github.com/Aone2233/nekomari/database/models"
-	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/pkg/rpc"
@@ -16,10 +13,6 @@ import (
 func TestUptimeQueryAggregationAndVisibility(t *testing.T) {
 	const visible, hidden, deleted = "uptime-visible", "uptime-hidden", "uptime-deleted"
 	seedVisibilityClients(t, visible, hidden)
-	t.Cleanup(func() {
-		_ = dbcore.GetDBInstance().Where("uuid IN ?", []string{visible, hidden}).Delete(&models.Client{}).Error
-		dbcache.InvalidateAll()
-	})
 	ctx := context.Background()
 	s, err := metric.Open(ctx, metric.SQLite(":memory:", metric.WithMaxOpenConns(1), metric.WithRollupPolicy(metric.RollupPolicy{
 		RawRetention: 10 * time.Minute, Tiers: []metric.RollupTier{{Interval: time.Minute, Retention: 24 * time.Hour}}, Compression: 30,

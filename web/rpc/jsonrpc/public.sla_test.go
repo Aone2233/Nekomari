@@ -5,9 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
-	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/pkg/rpc"
@@ -170,16 +168,10 @@ func TestPublicSlaReportReturnsNothingWhenNoEntityIsVisible(t *testing.T) {
 	const visible = "sla-visible-node"
 	const hidden = "sla-hidden-node"
 
-	db := dbcore.GetDBInstance()
-	for _, client := range []models.Client{
-		{UUID: visible, Name: "visible", Token: "test-only-token-sla-visible"},
-		{UUID: hidden, Name: "hidden", Token: "test-only-token-sla-hidden", Hidden: true},
-	} {
-		if err := db.Create(&client).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	dbcache.InvalidateAll()
+	seedClients(t,
+		models.Client{UUID: visible, Name: "visible", Token: "test-only-token-sla-visible"},
+		models.Client{UUID: hidden, Name: "hidden", Token: "test-only-token-sla-hidden", Hidden: true},
+	)
 
 	ctx := context.Background()
 	store, err := metric.Open(ctx, metric.SQLite(":memory:", metric.WithMaxOpenConns(1)))

@@ -45,6 +45,9 @@ func createStepUpAccount(t *testing.T, username, password string) models.User {
 		if err := accounts.DeleteAccountByUsername(account.Username); err != nil {
 			t.Errorf("delete test account: %v", err)
 		}
+		if err := accounts.DeleteOtherSessions(account.UUID, ""); err != nil {
+			t.Errorf("delete the sessions of the test account: %v", err)
+		}
 	})
 	return account
 }
@@ -161,14 +164,9 @@ func TestGetClientTokenRequiresASecondFactorOrExplicitKeyScope(t *testing.T) {
 		t.Fatal("admin:getClientToken is not marked sensitive: reading an agent credential must require the step-up")
 	}
 
-	db := dbcore.GetDBInstance()
 	clientUUID := uuid.NewString()
 	const clientToken = "step-up-client-token"
-	if err := db.Create(&models.Client{
-		UUID: clientUUID, Name: "step-up-token-client", Token: clientToken,
-	}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	seedClients(t, models.Client{UUID: clientUUID, Name: "step-up-token-client", Token: clientToken})
 
 	call := func(principal *rpc.Principal, code string) *rpc.JsonRpcResponse {
 		t.Helper()
@@ -240,11 +238,7 @@ func TestGetClientTokenRequiresASecondFactorOrExplicitKeyScope(t *testing.T) {
 func TestAPIKeyAuditActorIsNamedExplicitly(t *testing.T) {
 	db := dbcore.GetDBInstance()
 	clientUUID := uuid.NewString()
-	if err := db.Create(&models.Client{
-		UUID: clientUUID, Name: "audit-actor-client", Token: "audit-actor-token",
-	}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	seedClients(t, models.Client{UUID: clientUUID, Name: "audit-actor-client", Token: "audit-actor-token"})
 
 	// meta 里刻意放旧中间件的全零占位 UUID：API key 的审计不能被它伪装成用户。
 	meta := &rpc.ContextMeta{

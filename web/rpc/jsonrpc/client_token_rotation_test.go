@@ -30,9 +30,7 @@ func TestClientImportCannotReplaceExistingCredential(t *testing.T) {
 	id := uuid.NewString()
 	const token = "fixture-import-token"
 	db := dbcore.GetDBInstance()
-	if err := db.Create(&models.Client{UUID: id, Token: token}).Error; err != nil {
-		t.Fatal(err)
-	}
+	seedClients(t, models.Client{UUID: id, Token: token})
 	document := map[string]any{"schema_version": configxport.SchemaVersion, "secrets_included": true,
 		"clients": []map[string]any{{"uuid": id, "token": "stale-export-token", "name": "must-not-apply"}}}
 	for _, method := range []string{"admin:planConfigImport", "admin:importConfig"} {
@@ -77,9 +75,7 @@ func TestRotateClientTokenSessionStepUpAndAudit(t *testing.T) {
 	}
 	id, original := uuid.NewString(), "fixture-original-token"
 	db := dbcore.GetDBInstance()
-	if err := db.Create(&models.Client{UUID: id, Token: original}).Error; err != nil {
-		t.Fatal(err)
-	}
+	seedClients(t, models.Client{UUID: id, Token: original})
 	call := func(p *rpc.Principal, session, code, clientID string) *rpc.JsonRpcResponse {
 		return dispatchWithSensitive(t.Context(), nil, &rpc.ContextMeta{Principal: p, Permission: p.PrimaryRole(),
 			UserUUID: p.UserUUID, SessionToken: session, RemoteIP: "203.0.113.8"}, &rpc.JsonRpcRequest{
@@ -150,13 +146,16 @@ func TestRotateClientTokenRESTAndWebSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := uuid.NewString()
-	if err := dbcore.GetDBInstance().Create(&models.Client{UUID: id, Token: "fixture-transport-original"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	_, key, err := apikeys.Create(t.Context(), dbcore.GetDBInstance(), "rotation refusal", rpc.APIKeyScopes(), nil, 1, account.UUID)
+	seedClients(t, models.Client{UUID: id, Token: "fixture-transport-original"})
+	created, key, err := apikeys.Create(t.Context(), dbcore.GetDBInstance(), "rotation refusal", rpc.APIKeyScopes(), nil, 1, account.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := dbcore.GetDBInstance().Delete(&models.APIKey{}, "id = ?", created.ID).Error; err != nil {
+			t.Error(err)
+		}
+	})
 	router := gin.New()
 	router.Use(api.IdentityMiddleware())
 	router.POST("/api/admin/client/:uuid/token/rotate", api.RequireRole(api.RoleAdmin), Bind("admin:rotateClientToken", WithPath("uuid"), WithFlat()))

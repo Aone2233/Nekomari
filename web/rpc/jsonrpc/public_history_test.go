@@ -4,9 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
-	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
 
@@ -15,18 +13,10 @@ import (
 // caller could otherwise request an unknown or deleted UUID and read history the
 // panel no longer lists. Hidden nodes stay readable to a logged-in user.
 func TestPublicHistoryRejectsUnknownClientUUID(t *testing.T) {
-	db := dbcore.GetDBInstance()
-	for _, client := range []models.Client{
-		{UUID: "history-known", Name: "known", Token: "test-only-token-known"},
-		{UUID: "history-hidden", Name: "hidden", Token: "test-only-token-hidden", Hidden: true},
-	} {
-		if err := db.Create(&client).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The revision watcher is not registered in this test binary, so make the
-	// visibility cache re-read the rows inserted above.
-	dbcache.InvalidateAll()
+	seedClients(t,
+		models.Client{UUID: "history-known", Name: "known", Token: "test-only-token-known"},
+		models.Client{UUID: "history-hidden", Name: "hidden", Token: "test-only-token-hidden", Hidden: true},
+	)
 
 	guest := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: rpc.NewAnonymousPrincipal()})
 	loggedIn := rpc.NewContextWithMeta(context.Background(), &rpc.ContextMeta{Principal: rpc.PrincipalFromRole(rpc.RoleAdmin)})

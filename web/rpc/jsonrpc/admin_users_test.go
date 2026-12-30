@@ -40,6 +40,13 @@ func seedRoleUser(t *testing.T, uuid, username, role string) {
 // concurrent demotion cannot slip past it, and this asserts through the layer
 // the RPC handler actually calls.
 func TestLastAdminCannotBeRemoved(t *testing.T) {
+	others, err := accounts.CountAdmins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if others != 0 {
+		t.Fatalf("other tests left %d admin accounts behind, so the one below would not be the last", others)
+	}
 	seedRoleUser(t, "guard-a1", "guard-admin-1", models.UserRoleAdmin)
 
 	if err := accounts.DeleteAccountByUUID("guard-a1"); !errors.Is(err, accounts.ErrLastAdmin) {
