@@ -3,6 +3,7 @@ package jsonrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	"github.com/pquerna/otp/totp"
 	"gorm.io/gorm"
 )
 
@@ -248,6 +250,61 @@ func TestCannotDeleteYourOwnAccount(t *testing.T) {
 	}
 	if _, jerr := adminDeleteUser(ctx, other); jerr != nil {
 		t.Fatalf("deleting another admin was refused: %+v", jerr)
+	}
+}
+
+// A session alone must not be able to leave an administrator behind. That the call is
+// refused without a code is pinned for every sensitive method in sensitive_stepup_test.go;
+// this is about the account, which must not exist after a refusal and must after a code.
+func TestCreateUserNeedsASecondFactor(t *testing.T) {
+	withCode := createStepUpAccount(t, "creator-2fa", "Creator-2fa-Passw0rd")
+	secret, _, err := accounts.Generate2Fa()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Enable2Fa(withCode.UUID, secret); err != nil {
+		t.Fatal(err)
+	}
+	code, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	plain := createStepUpAccount(t, "creator-plain", "Creator-plain-Passw0rd")
+	db := dbcore.GetDBInstance()
+	for i, test := range []struct {
+		name      string
+		principal *rpc.Principal
+		code      string
+		created   bool
+	}{
+		{"no code", rpc.NewUserPrincipal(withCode.UUID), "", false},
+		{"a wrong code", rpc.NewUserPrincipal(withCode.UUID), wrong, false},
+		{"a valid code", rpc.NewUserPrincipal(withCode.UUID), code, true},
+		{"an account without 2FA", rpc.NewUserPrincipal(plain.UUID), "", true},
+		{"an API key", rpc.NewAPIKeyPrincipal(), "", false},
+	} {
+		username := fmt.Sprintf("made-by-%d", i)
+		t.Cleanup(func() { db.Where("username = ?", username).Delete(&models.User{}) })
+		params := map[string]any{"username": username, "password": "Made-by-Passw0rd", "role": models.UserRoleAdmin}
+		if test.code != "" {
+			params["2fa_code"] = test.code
+		}
+		meta := &rpc.ContextMeta{Principal: test.principal, Permission: test.principal.PrimaryRole(), UserUUID: test.principal.UserUUID}
+		response := dispatchWithSensitive(context.Background(), nil, meta, &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Method: "admin:createUser", Params: params})
+		if refused := response.Error != nil && response.Error.Code == rpc.PermissionDenied; refused == test.created {
+			t.Errorf("%s: %+v, want created %v", test.name, response, test.created)
+		}
+		var found int64
+		if err := db.Model(&models.User{}).Where("username = ? AND role = ?", username, models.UserRoleAdmin).Count(&found).Error; err != nil {
+			t.Fatal(err)
+		}
+		if (found == 1) != test.created {
+			t.Errorf("%s: %d accounts afterwards, want created %v", test.name, found, test.created)
+		}
 	}
 }
 

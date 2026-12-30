@@ -225,16 +225,27 @@ const CreateUserDialog = ({
 }) => {
   const { t } = useTranslation();
   const { call } = useRPC2Call();
+  const { account } = useAccount();
   const [open, setOpen] = React.useState(false);
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [role, setRole] = React.useState<Role>("viewer");
+  const [code, setCode] = React.useState("");
+
+  // The server asks accounts with 2FA for a code before it creates another one.
+  const needsCode = Boolean(account?.["2fa_enabled"]);
+  const incomplete = !username || !password || (needsCode && !code.trim());
 
   async function submit() {
-    if (!username || !password) return;
+    if (incomplete) return;
     setBusy(true);
     try {
-      await call("admin:createUser", { username, password, role });
+      await call("admin:createUser", {
+        username,
+        password,
+        role,
+        ...(needsCode ? { "2fa_code": code.trim() } : {}),
+      });
       toast.success(t("roles.created", "Account created."));
       setOpen(false);
       setUsername("");
@@ -244,12 +255,19 @@ const CreateUserDialog = ({
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      setCode(""); // good for one attempt
       setBusy(false);
     }
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setCode("");
+      }}
+    >
       <Dialog.Trigger>
         <Button disabled={busy}>
           <Plus size={16} />
@@ -281,12 +299,25 @@ const CreateUserDialog = ({
               ))}
             </Select.Content>
           </Select.Root>
+          {needsCode ? (
+            <label htmlFor="new-account-otp" className="flex flex-col gap-2">
+              <Text size="2">{t("account.2fa_otp_input_prompt")}</Text>
+              <TextField.Root
+                id="new-account-otp"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+              />
+            </label>
+          ) : null}
         </Flex>
         <Flex gap="2" mt="3" justify="end">
           <Dialog.Close>
             <Button variant="soft">{t("common.cancel", "Cancel")}</Button>
           </Dialog.Close>
-          <Button onClick={() => void submit()} disabled={busy || !username || !password}>
+          <Button onClick={() => void submit()} disabled={busy || incomplete}>
             {t("common.save", "Save")}
           </Button>
         </Flex>

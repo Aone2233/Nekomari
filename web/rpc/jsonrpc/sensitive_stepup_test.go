@@ -19,6 +19,7 @@ import (
 // 所以它的增删都必须被人看见：本用例断言它恰好等于这份名单，任何一方变化都会失败。
 var sensitiveMethodsAllowlist = []string{
 	"admin:createAPIKey",
+	"admin:createUser",
 	"admin:dbExec",
 	"admin:dbQuery",
 	"admin:exec",

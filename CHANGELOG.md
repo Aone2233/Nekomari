@@ -15,6 +15,10 @@ Nekomari's own.
   a session cookie alone. Uploads and market installs now refuse with `403` before touching the
   installed plugin, and the panel asks for the code and continues without uploading the file again. New
   and disabled plugins install as before, and accounts without 2FA see no change.
+- **An admin account could be created without a second factor.** `admin:createUser` now asks accounts with
+  2FA for a code, as creating an API key or restoring a backup already did, so a stolen session or the
+  script of a plugin page is not enough to leave an administrator behind. The accounts page has a field
+  for the code; a script that creates accounts with such a session has to send `2fa_code`.
 - **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;

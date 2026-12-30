@@ -138,6 +138,34 @@ class UsersPageBrowserTest(unittest.TestCase):
         expect(self.page.get_by_text("Account deleted.")).to_be_visible()
         self.assertEqual(self.rows().count(), 2)
 
+    def test_creating_an_account_asks_for_a_code_only_with_2fa(self):
+        for two_factor in (False, True):
+            self.open("?twoFactor=1" if two_factor else "")
+            self.page.get_by_role("button", name="New account").click()
+            dialog = self.page.get_by_role("dialog")
+            save = dialog.get_by_role("button", name="Save")
+            code = dialog.get_by_label("one-time password")
+            fields = dialog.locator("input:not([autocomplete=one-time-code])")
+            fields.nth(0).fill("newcomer")
+            fields.nth(1).fill("Newcomer-Passw0rd")
+            if two_factor:
+                expect(save).to_be_disabled()
+                code.fill("000000")
+                save.click()
+                expect(self.page.get_by_text("Invalid 2FA code")).to_be_visible()
+                # The code is spent, what was typed besides it is not.
+                expect(code).to_have_value("")
+                expect(fields.nth(0)).to_have_value("newcomer")
+                self.assertEqual(self.rows().count(), 3)
+                code.fill("123456")
+            else:
+                expect(code).to_have_count(0)
+            save.click()
+            expect(self.page.get_by_text("Account created.")).to_be_visible()
+            expect(self.rows()).to_have_count(4)
+            sent = [call["params"].get("2fa_code") for call in self.calls() if call["method"] == "admin:createUser"]
+            self.assertEqual(sent, ["000000", "123456"] if two_factor else [None])
+
     def test_the_page_is_admin_only(self):
         # A viewer who reaches the URL by hand gets an explanation, not a table of
         # accounts they cannot manage.

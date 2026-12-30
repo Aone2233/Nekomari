@@ -161,7 +161,8 @@ also expired still needs the `disable2FA` CLI command on the host.
 `rpc.MarkSensitive` (`pkg/rpc/sensitive.go`) is the registry, and
 `web/rpc/jsonrpc/transport.go` is the **single** place it is consulted: every HTTP
 entry point (API, WebSocket, and the gin handlers bridged with `CallFromGin`) goes
-through `dispatchWithSensitive` before the handler runs. The reviewed list is pinned
+through `dispatchWithSensitive` before the handler runs. The MCP endpoint, which is off
+by default, does not; see below. The reviewed list is pinned
 by `TestSensitiveMethodsAreAnExplicitList`, and
 `TestEverySensitiveMethodRefusesASessionWithoutASecondFactor` walks that whole list
 to prove each one refuses a session that has 2FA and no code. Accounts without 2FA
@@ -197,6 +198,15 @@ code before opening the file picker, and `frontend/src/lib/chunkUpload.ts` carri
 `X-2FA-Code` on the requests that create and publish an upload. Theme uploads stay
 open, and so do packages for a plugin that is new or disabled: those are inert until
 the plugin is enabled, and enabling is gated.
+
+**Creating an account joined the list on 2026-12-29** (`admin:createUser`, decision D14).
+An account outlives the session that made it, and the other ways to leave access behind,
+an API key, a password or a restored backup, already asked for a code. The accounts page
+shows a field for it when the signed-in account has 2FA. Pinned by
+`TestCreateUserNeedsASecondFactor`. Two ways around it are left, and D14 in
+[`OPEN-WORK.md`](./OPEN-WORK.md) asks what to do about them: `admin:setUserRole` makes an
+administrator of an account that already exists, and the MCP endpoint calls
+`jsonrpc.Dispatch` without this gate, for every method on the list.
 
 **Replacing an enabled plugin was the exception that reasoning missed (closed
 2026-12-29).** The installer restarts an enabled plugin after a reinstall, and the

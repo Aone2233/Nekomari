@@ -37,8 +37,12 @@ func init() {
 			{Name: "username", Type: "string", Required: true},
 			{Name: "password", Type: "string", Required: true},
 			{Name: "role", Type: "string", Required: true, Description: "viewer|operator|admin"},
+			{Name: "2fa_code", Type: "string", Required: false, Description: "One-time password; required when the account has 2FA enabled"},
 		},
 	})
+	// An account outlives the session that created it. A stolen cookie, or the script of a
+	// plugin page, must not be enough to leave an administrator behind.
+	rpc.MarkSensitive("admin:createUser")
 	RegisterWithGroupAndMeta("setUserRole", rpc.RoleAdmin, adminSetUserRole, &rpc.MethodMeta{
 		Name:    "admin:setUserRole",
 		Summary: "Change an account's role; a demotion ends its sessions",
