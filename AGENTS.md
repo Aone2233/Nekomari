@@ -63,8 +63,9 @@ calls ipinfo.io, while Nekomari's thirty-plus hermetic `TestIpInfo*` cases keep 
 not convert them into a `-run` allowlist — that silently stopped every test written after
 the list was made, and [`docs/TESTING.md`](./docs/TESTING.md) records what it cost.
 
-`npm run lint` is not the React Compiler gate: eslint enables eight `react-hooks` rules, so
-the shapes the compiler rejects are green under it. `audit:compiler` runs separately.
+`npm run lint` is the React Compiler gate: `eslint.config.js` names every recommended
+`react-hooks` rule. `audit:compiler` checks `src/` again with the plugin's own list, so a rule
+that is missing from the config still shows up. The build runs no compiler.
 
 ## What "done" looks like here
 

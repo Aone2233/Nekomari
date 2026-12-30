@@ -18,14 +18,23 @@ export default tseslint.config(
       'react-refresh': reactRefresh,
     },
     rules: {
-      // Adopt audited compiler rules incrementally. The remaining diagnostics
-      // and migration boundaries are recorded in docs/FOLLOWUP-v0.1.21.md.
+      // Every rule of the plugin's recommended set, by name: the two for Hooks, then
+      // the fourteen of the React Compiler. They are lint rules only; the build runs
+      // no compiler (docs/ROADMAP.md A4). A warning fails `npm run lint` as well.
+      // `npm run audit:compiler` takes the set from the plugin instead of from here.
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'react-hooks/use-memo': 'error',
       'react-hooks/globals': 'error',
       'react-hooks/error-boundaries': 'error',
       'react-hooks/set-state-in-render': 'error',
+      'react-hooks/set-state-in-effect': 'error',
+      'react-hooks/static-components': 'error',
+      'react-hooks/preserve-manual-memoization': 'error',
+      'react-hooks/immutability': 'error',
+      'react-hooks/refs': 'error',
+      'react-hooks/purity': 'error',
+      'react-hooks/incompatible-library': 'warn',
       'react-hooks/unsupported-syntax': 'warn',
       'react-hooks/config': 'error',
       'react-hooks/gating': 'error',

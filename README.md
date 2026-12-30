@@ -8,7 +8,7 @@
 > Upstream is **archived** and no longer maintained; Nekomari continues it with new features.
 > See **[FORK.md](./FORK.md)** for full provenance and the change list.
 >
-> Licensed MIT, same as upstream. The original copyright (c) 2025 Komari Moniter is preserved verbatim in `LICENSE` and `NOTICE`.
+> What comes from upstream stays MIT; for Nekomari's own additions see [License](#license). The original copyright (c) 2025 Komari Moniter is preserved verbatim in `LICENSE` and `NOTICE`.
 
 Nekomari is a lightweight, self-hosted server monitoring solution — a maintained continuation of Komari. It provides a simple and efficient way to track server performance through a web interface, with metrics collected by a lightweight agent.
 
@@ -54,6 +54,8 @@ Advice:  this target does NOT answer ICMP, but TCP:80,443 is open. Use a `tcp`
          otherwise you will get 100% packet loss.
 ```
 
+The command prints Chinese; the output above is a translation.
+
 It also distinguishes **"permission denied"** from **"target unreachable"** — otherwise a non-privileged ICMP attempt leads to the *opposite* conclusion.
 
 ## Features
@@ -72,7 +74,8 @@ These describe the base software Nekomari inherits from Komari:
 
 Download from [Releases](https://github.com/Aone2233/Nekomari/releases). Each
 release ships the server and the agent for `linux/amd64`, `linux/arm64` and
-`windows/amd64`, plus `SHA256SUMS.txt`.
+`windows/amd64`, the agent also for macOS (`darwin/amd64`, `darwin/arm64`), plus
+`SHA256SUMS.txt`.
 
 ```bash
 ./nekomari-linux-amd64 server          # open http://localhost:25774 to install
@@ -80,7 +83,7 @@ release ships the server and the agent for `linux/amd64`, `linux/arm64` and
 ```
 
 Agent asset names changed after v1.8.1. `v1.7.30`, `v1.8.0` and `v1.8.1`
-published them as `manual-komari-agent-*`; **v1.8.2 through v1.8.13 publish
+published them as `manual-komari-agent-*`; **v1.8.2 and later publish
 `komari-agent-*`**, which is what the command above installs. Use the name the
 release you downloaded actually contains — the older spelling is absent from
 the newer releases and vice versa. The Agent self-updater searches for
@@ -88,7 +91,8 @@ the newer releases and vice versa. The Agent self-updater searches for
 cannot update one installed from a `manual-` prefixed release; those still
 require an explicit install. Releases from v1.8.2 onward are published as
 prereleases and do not move GitHub Latest (still `v1.8.2`) or either Docker
-moving tag, so pick the versioned panel image. Deploy the new panel before a
+moving tag (the panel's `latest` is still v1.8.0), so pick the versioned panel
+image, for example `ghcr.io/aone2233/nekomari:v1.8.33`. Deploy the new panel before a
 new Agent so unknown probe results are not read as loss by an old panel. Every
 tag from v1.8.2 onward must also be added to the allowlist in
 `.github/workflows/release.yml` before it can be published; a tag that is not
@@ -195,8 +199,9 @@ in `docs/` is listed below under its own title (dated records under
 `docs/audits/` are checked for dead links but not listed — they are snapshots,
 not a map); `docs/OPEN-WORK.md` stays the only
 file that claims to say what is still open. `script/docs-index.mjs` regenerates
-this list and fails CI when a document is missing from it or a relative link in
-the repository's markdown points at nothing.
+this list and fails CI when a document is missing from it, when a relative link in
+the repository's markdown points at nothing, or when this file and
+`README_zh-cn.md` no longer have the same sections, tables and links.
 
 <!-- docs-index:start -->
 - [Admin Tools Navigation](./docs/ADMIN-TOOLS-NAVIGATION.md)
@@ -253,8 +258,8 @@ the repository's markdown points at nothing.
 - [Agent/panel traffic accounting — what was wrong, and what changed](./docs/TRAFFIC-ACCOUNTING.md)
 - [Node uptime history](./docs/UPTIME-HISTORY.md)
 - [v1.8 probe-truth OC424 staging acceptance (2026-11-08)](./docs/V1.8-OC424-STAGING.md)
+- [v1.8.1 acceptance record (2026-11-16)](./docs/V1.8.1-ACCEPTANCE.md)
 - [OC424 CPU interval comparison, 2026-11-15](./docs/V1.8.1-CPU-CALIBRATION.md)
-- [v1.8.1 current implementation and acceptance status](./docs/V1.8.1-CURRENT-STATUS.md)
 - [HTTP phase injected-delay comparison, 2026-11-15](./docs/V1.8.1-HTTP-CALIBRATION.md)
 - [Default memory accounting comparison, 2026-11-15](./docs/V1.8.1-MEMORY-CALIBRATION.md)
 - [Mixed Agent address preference check, 2026-11-15](./docs/V1.8.1-MIXED-AGENT.md)

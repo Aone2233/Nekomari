@@ -1,8 +1,10 @@
 import { ESLint } from 'eslint';
 import hooks from 'eslint-plugin-react-hooks';
 
-// Advisory audit, deliberately separate from the adopted CI rules. A nonzero
-// result records migration work; it must not be mistaken for the release gate.
+// Second look at the React Compiler rules. `npm run lint` enforces them by the names
+// in eslint.config.js; this takes the set from the plugin. So code that
+// breaks a rule fails here even if the rule is missing there, for example because
+// somebody removed it or an update of the plugin has added it.
 const engine = new ESLint({ overrideConfig: { rules: hooks.configs.recommended.rules } });
 const results = await engine.lintFiles(['src']);
 const formatter = await engine.loadFormatter('stylish');
