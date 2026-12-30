@@ -446,10 +446,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
           npm run lint
-          # React Compiler 建议。eslint 只启用了 8 条 react-hooks 规则，所以
-          # `npm run lint` 对编译器会拦的形状是绿的 —— 这道门必须单独跑，否则
-          # 「审计在 CI 里且报 0」只是文档里的说法。它此前确实不在任何 workflow 里，
-          # 而那时它正带着 1 个 error 失败（frontend/src/pages/sla/index.tsx）。
+          # React Compiler 规则由上一行的 `npm run lint` 拦截（eslint.config.js 逐条列出）。
+          # 这一步是复核：规则清单取自插件自己的 recommended，不看我们的配置，所以
+          # 配置里少了一条、或插件升级新推荐了一条而没人加，都会在这里变红。
           npm run audit:compiler
           npm run build
           # The payload ratchet. It replaced an absolute "< 160 KB" target that

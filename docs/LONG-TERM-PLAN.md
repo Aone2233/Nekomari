@@ -74,8 +74,8 @@ decides at the gates marked **[Owner]**.
 
 Status: **released 2026-11-16 and deployed to OC424 the same day**; covers
 correctness fixes for existing probe capabilities and the three v1.8.0 verification
-gates. Execution history and new product features remain separate. See [current
-status](./V1.8.1-CURRENT-STATUS.md) and [the release record](./RELEASING.md).
+gates. Execution history and new product features remain separate. See [the acceptance
+record](./V1.8.1-ACCEPTANCE.md) and [the release record](./RELEASING.md).
 
 | Item | Recorded basis | Proposed acceptance | Status |
 |---|---|---|---|
