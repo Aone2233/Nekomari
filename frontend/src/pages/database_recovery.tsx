@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   Save,
 } from "lucide-react";
+import i18n from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { assertApiSuccess, type ApiSuccess } from "@/lib/apiResponse";
@@ -109,6 +110,35 @@ async function normalRouterAvailable(): Promise<boolean> {
   );
 }
 
+// Resolves to what the page should show and writes none of its state. It is outside
+// the component because a loader that depends on `t` runs again on every language
+// switch, over a DSN being typed or a save in progress.
+async function requestRecovery(): Promise<RecoveryLoadResult> {
+  try {
+    if (await normalRouterAvailable()) {
+      window.location.replace("/");
+      return { kind: "redirect" };
+    }
+    const [methods, me] = await Promise.all([
+      request<LoginMethods>("/auth"),
+      getMe(),
+    ]);
+    if (!me.logged_in) {
+      return { kind: "unauthenticated", auth: { ...methods, ...me } };
+    }
+    const status = await request<RecoveryStatus>("/status");
+    return { kind: "loaded", auth: { ...methods, ...me }, status };
+  } catch (error) {
+    return {
+      kind: "failed",
+      message:
+        error instanceof Error
+          ? error.message
+          : i18n.t(`${I18N_PREFIX}.network_error`),
+    };
+  }
+}
+
 export default function DatabaseRecovery() {
   const { t } = useTranslation();
   const [auth, setAuth] = useState<AuthStatus | null>(null);
@@ -116,55 +146,15 @@ export default function DatabaseRecovery() {
   const [dsn, setDSN] = useState("");
   const [pageError, setPageError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [syncedLoadKey, setSyncedLoadKey] = useState<
-    ReturnType<typeof useTranslation>["t"] | null
-  >(null);
-
-  // The original mount effect cleared the previous error before its first
-  // await. Clearing it during render instead, keyed on `t` — the only input
-  // `requestRecovery` is memoised on, and therefore the only thing that makes
-  // the load effect below re-run — keeps the same clear on the same trigger
-  // while leaving the effect's call path free of synchronous setState.
-  if (syncedLoadKey !== t) {
-    setSyncedLoadKey(t);
-    setPageError("");
-  }
-
-  // Pure request: resolves to the data the page should display, or to a
-  // display-ready error. It never writes state, so the mount effect below can
-  // call it without raising a synchronous setState.
-  const requestRecovery = useCallback(async (): Promise<RecoveryLoadResult> => {
-    try {
-      if (await normalRouterAvailable()) {
-        window.location.replace("/");
-        return { kind: "redirect" };
-      }
-      const [methods, me] = await Promise.all([
-        request<LoginMethods>("/auth"),
-        getMe(),
-      ]);
-      if (!me.logged_in) {
-        return { kind: "unauthenticated", auth: { ...methods, ...me } };
-      }
-      const nextStatus = await request<RecoveryStatus>("/status");
-      return { kind: "loaded", auth: { ...methods, ...me }, status: nextStatus };
-    } catch (error) {
-      return {
-        kind: "failed",
-        message:
-          error instanceof Error
-            ? error.message
-            : t(`${I18N_PREFIX}.network_error`),
-      };
-    }
-  }, [t]);
 
   const applyRecovery = useCallback((result: RecoveryLoadResult) => {
     switch (result.kind) {
       case "loaded":
         setAuth(result.auth);
         setStatus(result.status);
-        setDSN(result.status.dsn ?? "");
+        // After signing in again, what was typed before stays.
+        setDSN((current) => current || (result.status.dsn ?? ""));
+        setPageError("");
         return;
       case "unauthenticated":
         setAuth(result.auth);
@@ -180,7 +170,7 @@ export default function DatabaseRecovery() {
 
   const load = useCallback(async () => {
     applyRecovery(await requestRecovery());
-  }, [applyRecovery, requestRecovery]);
+  }, [applyRecovery]);
 
   const authenticated = auth?.logged_in === true;
   const completed = status?.state === "completed";
@@ -198,7 +188,7 @@ export default function DatabaseRecovery() {
     return () => {
       active = false;
     };
-  }, [applyRecovery, requestRecovery]);
+  }, [applyRecovery]);
 
   const save = async () => {
     if (!status || status.state !== "waiting" || busy) return;

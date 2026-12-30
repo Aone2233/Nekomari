@@ -147,7 +147,7 @@ on mount and then only on real changes. Before converting a site, ask what its
 effect did on mount; if the answer is anything other than "wrote the value it
 already had", force the first run.
 
-Two related checks are worth making on every site, because they are invisible
+Three related checks are worth making on every site, because they are invisible
 otherwise:
 
 - **Does the guard cover the effect's whole dependency set?** `LoadChart`'s
@@ -160,6 +160,11 @@ otherwise:
   memoised and stable today, so a refetch without a reset is currently
   unreachable — but it is the same shape as the `customQueryRevision` gap and
   should be re-checked if that identity ever changes.
+- **Is the key a function?** (Added 2026-12-30.) React calls a function given to a
+  state setter and stores what it returns, so the guard never turns false and the
+  page crashes with React error #301. `database_recovery.tsx` was keyed on `t` and
+  did so in every release from v0.1.24 to v1.8.33. The type checker, ESLint and
+  the audit above all accept it.
 
 ## Verification protocol
 

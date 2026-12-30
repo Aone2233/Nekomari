@@ -243,6 +243,30 @@ of the page in five languages at two widths.
 It covers neither HTTPS, where `TestOAuthChallengeCookieIsSecureBehindHTTPS` pins the cookie's
 `Secure` attribute, nor a real provider.
 
+## Database recovery in the embedded Panel
+
+A working panel answers `/database-recovery` with a redirect, so no check that walks its routes sees the
+page. The panel-smoke CI job therefore starts one whose monitoring database cannot be reached:
+
+```sh
+python -W error::ResourceWarning frontend/script/database-recovery.spec.py --panel-binary ./nekomari
+```
+
+The spec installs a panel, points its stored DSN at a closed port and starts it again. It signs in with a
+password and through a provider on loopback, both with 2FA, switches the language during a save that
+fails, saves without a session, and finally enters a DSN that works and lands on the normal panel. Both
+views of the page are opened in five languages at two widths; `--screenshots DIR` keeps pictures of them.
+
+React reports a crashed page as a console error and not as a page error, so a spec that listens only to
+`pageerror` does not notice one. This one collects both, and every response from 400 up, and each step
+names the ones it expects.
+
+`guide-pages.test.mjs`, part of `npm test`, renders the first frame of this page, the installation and
+migration guides and the 2FA page without a browser. A page that renders without end fails there too.
+
+Not covered: MySQL and a PostgreSQL server that answers, since the repair goes back to SQLite, and the
+later states of the migration guide.
+
 ## Cross-backend recovery (bounded integration)
 
 The `metric recovery (mysql + postgres)` CI job uses disposable MySQL 8.4 and

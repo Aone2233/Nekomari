@@ -8,6 +8,11 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **The database recovery page crashed as soon as it opened.** A panel that cannot reach its monitoring
+  database at startup shows this page to ask for a new connection string. Since 0.1.24 the browser showed
+  only an error message (React error #301), so the connection could not be repaired there. The page works
+  again, and a connection string you have typed now stays when you switch the language or have to sign in
+  again.
 - **With 2FA, nobody could sign in through a provider.** Since 1.6.9 the panel has refused such a sign-in,
   so that it cannot skip the second factor, but the browser had nowhere to enter the code. It now opens a
   page that asks for it, and only a right code signs in. The page waits five minutes and takes five codes.
