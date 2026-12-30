@@ -214,6 +214,11 @@ Nekomari's own.
   Both now also name the macOS agents.
 - **The React Compiler's rules only warned contributors who asked.** `npm run lint` fails on all of them now.
   Nothing changes in the panel, and the compiler itself is still not used.
+- **Three scripts that change production machines were kept as records.** `docs/audits/` held two deployments
+  of the panel and the installer of an agent, all from September, and they would still have run. They are
+  gone, and the report of that day says what they did. The directory now has rules for what stays in it and
+  somebody who looks after it, and CI fails when such a script comes back. Nothing changes in the panel or
+  the agent.
 - **The dialogs of the terminal page were hard to use with a keyboard or a screen reader.** They belong to the
   file manager and its editor: "Delete", "Permissions" or "Go to File", for example. After a dialog that came
   from a menu, or that deleted the selected file, Tab began at the top of the page again; now you go on

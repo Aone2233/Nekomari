@@ -184,7 +184,7 @@ systemd 单元的安装。
 | [deploy/README.md](./deploy/README.md) | 各运维脚本做什么，以及为什么有些主机要单独处理 |
 
 上表是值得先读的短名单。`docs/` 顶层的其余文档都列在下面，用的是各文档自己的标题，所以
-多为英文（`docs/audits/` 下的有日期记录会检查死链，但不列出：它们是快照，不是地图）。
+多为英文（[`docs/audits/`](./docs/audits/README.md) 下的有日期记录会检查死链，但不列出：它们是快照，不是地图）。
 要知道「还有什么没做完」，只看 `docs/OPEN-WORK.md`。`script/docs-index.mjs` 负责重新生成这份
 列表；有文档漏列、仓库的 Markdown 里有相对链接指向不存在的文件，或本文件与 `README.md` 的
 章节、表格、链接不再一致时，CI 会失败。

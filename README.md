@@ -196,8 +196,8 @@ checksum check and the systemd unit.
 
 The table above is the short list worth reading first. Every top-level document
 in `docs/` is listed below under its own title (dated records under
-`docs/audits/` are checked for dead links but not listed — they are snapshots,
-not a map); `docs/OPEN-WORK.md` stays the only
+[`docs/audits/`](./docs/audits/README.md) are checked for dead links but not
+listed — they are snapshots, not a map); `docs/OPEN-WORK.md` stays the only
 file that claims to say what is still open. `script/docs-index.mjs` regenerates
 this list and fails CI when a document is missing from it, when a relative link in
 the repository's markdown points at nothing, or when this file and
