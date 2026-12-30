@@ -313,6 +313,9 @@ func TestOAuthSecondFactorWrongCodeCanBeCorrected(t *testing.T) {
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK || f.sessions(t) != 1 {
 		t.Fatalf("the right code after a wrong one was answered with %d %s", w.Code, w.Body.String())
 	}
+	if tokens := defaultLoginLimiter.accounts[f.user.Username].tokens; tokens != loginAccountBurst {
+		t.Fatalf("the right code did not forgive the account the wrong ones: %v tokens left", tokens)
+	}
 	if got, want := f.audit(t), []string{
 		"warn: OAuth login refused: invalid 2FA code",
 		"warn: OAuth login refused: invalid 2FA code",
@@ -557,7 +560,7 @@ func TestOAuthSecondFactorThrottleKeepsTheSignIn(t *testing.T) {
 	f := newFactorLogin(t, "factor-throttled")
 	token := f.signIn(t)
 	for range int(loginAccountBurst) {
-		defaultLoginLimiter.RecordFailure("198.51.100.1", f.user.Username, time.Now())
+		wrongLogin(t, defaultLoginLimiter, "198.51.100.1", f.user.Username, time.Now())
 	}
 	w := f.answer(token, f.code(t))
 	requireRefused(t, w, http.StatusTooManyRequests, "login_throttled", true)
@@ -603,6 +606,11 @@ func TestOAuthSecondFactorDatabaseFaultIsNoAttempt(t *testing.T) {
 	if len(defaultLoginLimiter.accounts) != 0 {
 		t.Fatal("a database fault was charged to the account")
 	}
+
+	// The same when the account was found and only its factor cannot be read.
+	failUserQuery(t, 2, func() { w = f.answer(token, f.code(t)) })
+	requireRefused(t, w, http.StatusInternalServerError, "", true)
+	requireFullBuckets(t, defaultLoginLimiter)
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK {
 		t.Fatalf("after the fault: %d %s", w.Code, w.Body.String())
 	}
@@ -668,51 +676,6 @@ func TestOAuthChallengeCountsAttemptsUnderWay(t *testing.T) {
 	}
 }
 
-func TestLoginLimiterReserveIsOneStep(t *testing.T) {
-	l := newLoginLimiter()
-	now := time.Now()
-	allowed := make([]bool, 64)
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	for i := range allowed {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			allowed[i], _ = l.Reserve(factorTestIP, "admin", now)
-		}()
-	}
-	close(start)
-	wg.Wait()
-	n := 0
-	for _, ok := range allowed {
-		if ok {
-			n++
-		}
-	}
-	if n != int(loginAccountBurst) {
-		t.Fatalf("%d reservations passed, want %d", n, int(loginAccountBurst))
-	}
-
-	l.Refund(factorTestIP, "admin")
-	if ok, _ := l.Reserve(factorTestIP, "admin", now); !ok {
-		t.Fatal("a refund did not give the attempt back")
-	}
-	if ok, _ := l.Reserve(factorTestIP, "admin", now); ok {
-		t.Fatal("a refund gave back more than one attempt")
-	}
-	for range 100 {
-		l.Refund(factorTestIP, "admin")
-	}
-	if l.accounts["admin"].tokens != loginAccountBurst || l.ips[factorTestIP].tokens != loginIPBurst {
-		t.Fatal("refunds raised a bucket above its burst")
-	}
-	l.Refund("192.0.2.1", "nobody")
-	if len(l.accounts) != 1 || len(l.ips) != 1 {
-		t.Fatal("a refund created a bucket")
-	}
-}
-
 // TestOAuthCallbackWithout2FAIsUnchanged is the control: an account without a
 // factor keeps logging in through SSO exactly as before, throttling included.
 func TestOAuthCallbackWithout2FAIsUnchanged(t *testing.T) {
@@ -741,7 +704,7 @@ func TestOAuthCallbackWithout2FAIsUnchanged(t *testing.T) {
 	}
 
 	for range int(loginAccountBurst) {
-		defaultLoginLimiter.RecordFailure("198.51.100.1", user.Username, time.Now())
+		wrongLogin(t, defaultLoginLimiter, "198.51.100.1", user.Username, time.Now())
 	}
 	w = finishOAuthLogin(t, router, factorTestIP, "")
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || hasCookie(w, "session_token") {

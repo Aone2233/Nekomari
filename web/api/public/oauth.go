@@ -26,9 +26,9 @@ import (
 // The bucket reuses the login limiter's machinery — loginBucket.refill,
 // retryAfter, the bounded map with least-recently-seen eviction and the TTL
 // sweep — instead of adding a second rate-limiting idiom. Only the question
-// differs: login throttling is a penalty recorded on failure, so it splits Allow
-// from RecordFailure; admission control must charge every attempt, so admitIP
-// consumes as it admits.
+// differs: login throttling charges only what turns out to be wrong, so it holds a
+// token until then (LoginAttempt); admission control must charge every attempt, so
+// admitIP consumes as it admits.
 //
 // 10 start attempts per IP, one token back every 30s: enough for a user who
 // restarts after an expiry, a provider reload or a back button, and at most ~20
@@ -91,8 +91,8 @@ func OAuth(c *gin.Context) {
 	// Admission runs before the provider call: GetAuthorizationURL allocates a
 	// pending state and, for an aggregator provider such as QQ, makes an upstream
 	// request, so a caller over budget must be turned away before either happens.
-	// A denied start is not refunded when the store is full — the caller is the
-	// one being bounded, and the login limiter refunds nothing either.
+	// A start is not refunded when the store is full — the caller is the one being
+	// bounded.
 	if allowed, retryAfter := defaultOAuthStartLimiter.admitIP(c.ClientIP(), time.Now(), oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 		api.RespondError(c, http.StatusTooManyRequests, "Too many OAuth login attempts. Try again later.")

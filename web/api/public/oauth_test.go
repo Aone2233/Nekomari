@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,6 +246,31 @@ func TestOAuthStartAdmissionRejectsOneIPButNotAnother(t *testing.T) {
 	// provider logins must not create password-login state.
 	if _, ok := defaultLoginLimiter.ips[flooder]; ok {
 		t.Fatal("OAuth starts created a login-limiter bucket")
+	}
+}
+
+// Starts that arrive together cannot share a token either. Two starts would have to meet
+// within a moment to do so, hence the many bursts.
+func TestOAuthStartAdmissionBursts(t *testing.T) {
+	now := time.Now()
+	for range 300 {
+		limiter := newLoginLimiter()
+		var admitted atomic.Int64
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range burstSize {
+			wg.Go(func() {
+				<-start
+				if allowed, _ := limiter.admitIP(factorTestIP, now, oauthStartIPBurst, oauthStartIPRefillSeconds); allowed {
+					admitted.Add(1)
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		if admitted.Load() != int64(oauthStartIPBurst) {
+			t.Fatalf("%d of %d parallel starts were admitted, want %v", admitted.Load(), burstSize, oauthStartIPBurst)
+		}
 	}
 }
 

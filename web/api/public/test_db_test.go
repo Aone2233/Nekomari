@@ -24,9 +24,21 @@ func TestMain(m *testing.M) {
 
 // Tests using the production entry points must not inherit other tests' buckets.
 // These tests are deliberately serial because the entry points share this state.
+//
+// An attempt that a handler forgets to end would keep its token forever, so there must be
+// none left when the test is over.
 func isolateLoginLimiter(t *testing.T) {
 	t.Helper()
 	previous := defaultLoginLimiter
 	defaultLoginLimiter = newLoginLimiter()
-	t.Cleanup(func() { defaultLoginLimiter = previous })
+	t.Cleanup(func() {
+		for _, buckets := range []map[string]*loginBucket{defaultLoginLimiter.ips, defaultLoginLimiter.accounts} {
+			for key, bucket := range buckets {
+				if bucket.held != 0 || bucket.ended != nil {
+					t.Errorf("%s still has %d attempts under way", key, bucket.held)
+				}
+			}
+		}
+		defaultLoginLimiter = previous
+	})
 }

@@ -70,26 +70,27 @@ func Rebind2FA(c *gin.Context) {
 		return
 	}
 	ip := c.ClientIP()
-	account := strings.ToLower(strings.TrimSpace(user.Username))
-	if allowed, retryAfter := public.AllowSensitivePasswordCheck(ip, account); !allowed {
+	attempt, retryAfter := public.ReserveSensitivePasswordCheck(ip, user.Username)
+	if attempt == nil {
 		c.Header("Retry-After", strconv.Itoa(secondsAtLeastOne(retryAfter)))
 		api.RespondError(c, http.StatusTooManyRequests, "Too many attempts. Try again later.")
 		return
 	}
+	defer attempt.Fail()
 	_, ok, err := accounts.CheckPassword(user.Username, body.Password)
 	if err != nil {
 		// Saturation is not a credential answer: it must not consume an attempt.
+		attempt.Refund()
 		c.Header("Retry-After", strconv.Itoa(secondsAtLeastOne(accounts.PasswordRetryAfter())))
 		api.RespondError(c, http.StatusServiceUnavailable, "Password verification is temporarily busy. Try again.")
 		return
 	}
 	if !ok {
-		public.RecordSensitivePasswordFailure(ip, account)
 		auditlog.Log(ip, uuid, "2FA re-enrollment rejected: invalid password", "warn")
 		api.RespondError(c, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
-	public.ResetSensitivePasswordFailures(account)
+	attempt.Succeed()
 	if user.TwoFactor == "" {
 		api.RespondError(c, http.StatusConflict, "2FA is not enabled; enroll a new factor instead")
 		return
