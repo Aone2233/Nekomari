@@ -19,6 +19,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/lifecycle"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	"gorm.io/gorm"
 )
 
 // admin.misc.go
@@ -33,11 +34,16 @@ func init() {
 	RegisterWithGroupAndMeta("getSessions", rpc.RoleAdmin, adminGetSessions, &rpc.MethodMeta{
 		Name:    "admin:getSessions",
 		Summary: "List all login sessions",
+		Description: "`session` in each row and `current` identify a session for admin:deleteSession. " +
+			"They are not session tokens and do not sign in.",
 		Returns: "{ current: string, data: Session[] }",
 	})
 	RegisterWithGroupAndMeta("deleteSession", rpc.RoleAdmin, adminDeleteSession, &rpc.MethodMeta{
 		Name:    "admin:deleteSession",
-		Summary: "Delete a session by token",
+		Summary: "Delete a session by the identifier that admin:getSessions lists",
+		Params: []rpc.ParamMeta{
+			{Name: "session", Type: "string", Required: true, Description: "The `session` value of a row in admin:getSessions"},
+		},
 		Returns: "null",
 	})
 	RegisterWithGroupAndMeta("deleteAllSessions", rpc.RoleAdmin, adminDeleteAllSessions, &rpc.MethodMeta{
@@ -68,13 +74,13 @@ func init() {
 }
 
 func adminGetSessions(ctx context.Context, _ *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
-	ss, err := accounts.GetAllSessions()
+	ss, err := accounts.ListSessions()
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to retrieve sessions: "+err.Error(), nil)
 	}
 	current := ""
 	if meta := rpc.MetaFromContext(ctx); meta != nil {
-		current = meta.SessionToken
+		current = accounts.SessionID(meta.SessionToken)
 	}
 	return map[string]any{"current": current, "data": ss}, nil
 }
@@ -87,7 +93,11 @@ func adminDeleteSession(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc
 	if params.Session == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "session is required", nil)
 	}
-	if err := accounts.DeleteSession(params.Session); err != nil {
+	err := accounts.DeleteSessionByID(params.Session)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, rpc.MakeError(rpc.NotFound, "Session not found; pass the identifier that admin:getSessions lists", nil)
+	}
+	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to delete session: "+err.Error(), nil)
 	}
 	actor, ip := auditActor(ctx)

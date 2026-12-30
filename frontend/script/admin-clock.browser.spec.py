@@ -1,4 +1,4 @@
-"""Mounted admin-clock regressions: python script/admin-clock.browser.spec.py."""
+"""Mounted sessions page, its clock and revoking: python script/admin-clock.browser.spec.py."""
 
 import socket
 import subprocess
@@ -77,6 +77,67 @@ class AdminClockBrowserTest(unittest.TestCase):
     def tearDownClass(cls):
         cls._stop()
         cls.output.close()
+
+    def test_revoking_sends_the_listed_identifier_and_drops_only_that_row(self):
+        page = self.browser.new_page()
+        problems = []
+        page.on("console", lambda message: problems.append(message.text) if "same key" in message.text else None)
+        try:
+            page.add_init_script("""
+                const at = new Date().toISOString();
+                const row = (session, ip) => ({
+                  uuid: 'one-account', session, ip, latest_ip: '',
+                  user_agent: '', latest_user_agent: '', login_method: 'password',
+                  latest_online: at, expires: at, created_at: at,
+                });
+                const answer = (status, body) => new Response(JSON.stringify(body), {
+                  status, headers: { 'Content-Type': 'application/json' },
+                });
+                window.__revoked = [];
+                window.fetch = async (input, init) => {
+                  if (String(input) === '/api/admin/session/get') {
+                    return answer(200, { status: 'success', current: 'id-current', data: [
+                      row('id-other', '192.0.2.1'), row('id-current', '192.0.2.2'),
+                      row('id-ended', '192.0.2.3'), row('id-stuck', '192.0.2.4'),
+                    ] });
+                  }
+                  if (String(input) !== '/api/admin/session/remove') {
+                    throw new Error('Unexpected request: ' + input);
+                  }
+                  const { session } = JSON.parse(init.body);
+                  window.__revoked.push(session);
+                  if (session === 'id-ended') return answer(404, { status: 'error', message: 'Session not found' });
+                  if (session === 'id-stuck') return answer(500, { status: 'error', message: 'Failed' });
+                  return answer(200, { status: 'success', message: '', data: null });
+                };
+            """)
+            page.goto(self.url)
+            rows = page.locator(".km-session-item")
+            own = rows.filter(has_text="192.0.2.2")
+            own.get_by_text("sessions.current").wait_for()
+            self.assertEqual(rows.count(), 4)
+            self.assertEqual(rows.get_by_text("sessions.current").count(), 1)
+            self.assertEqual(own.get_by_role("button", name="common.delete").count(), 0)
+
+            def revoke(ip):
+                rows.filter(has_text=ip).get_by_role("button", name="common.delete").click()
+                dialog = page.get_by_role("dialog")
+                dialog.get_by_role("button", name="common.delete").click()
+                dialog.wait_for(state="detached")
+
+            revoke("192.0.2.1")
+            rows.filter(has_text="192.0.2.1").wait_for(state="detached")
+            revoke("192.0.2.3")  # it had ended already, and the server says so
+            rows.filter(has_text="192.0.2.3").wait_for(state="detached")
+            # A failure must not look like a revoked session.
+            with page.expect_console_message(lambda message: "Failed to delete session" in message.text):
+                revoke("192.0.2.4")
+            self.assertEqual(page.evaluate("window.__revoked"), ["id-other", "id-ended", "id-stuck"])
+            self.assertEqual(rows.count(), 2)
+            self.assertEqual(rows.filter(has_text="192.0.2.4").count(), 1)
+            self.assertEqual(problems, [])
+        finally:
+            page.close()
 
     def test_sessions_list_and_detail_share_live_clock_without_refetch(self):
         page = self.browser.new_page()

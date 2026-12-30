@@ -18,6 +18,7 @@ real defect (H1, below).
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
+| Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
 | Encrypting 2FA secrets or session tokens at rest | **Not implemented** — section 3 |
 
 ## 1. Password hashing
@@ -268,6 +269,16 @@ the same `requires_approval` answer.
 
 Pinned by `internal/plugin/pages_test.go`, with one test for new plugins and one for plugins
 from before the upgrade.
+
+### What the session list shows
+
+`admin:getSessions` lists the sessions of every account. Each is named by
+`accounts.SessionID`, a shortened SHA-256 of its token, and `admin:deleteSession` accepts
+nothing else (since 2026-12-29). The token stays out of every answer: `models.Session` does
+not serialize it. Pinned by `TestSessionListNamesSessionsWithoutTheirTokens` and
+`TestSessionsAreRevokedByTheirListedIdentifier`. `TestReadMethodsAnswerWithoutLoginSecrets`
+calls every `get` and `list` method as an admin and looks for session tokens, password hashes,
+2FA secrets and API keys in what comes back.
 
 ### Interaction
 

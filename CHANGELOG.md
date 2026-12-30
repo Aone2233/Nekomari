@@ -32,6 +32,10 @@ Nekomari's own.
   already are not asked about and keep working; one that is deleted, or replaced while it is off, counts as
   new. A script that enables a new plugin with pages gets `requires_approval` and has to send `approved`,
   as it does for permissions.
+- **The session list returned the session tokens.** `admin:getSessions`, which every admin can call, now names
+  each session by an identifier that does not sign in, and `admin:deleteSession` takes that identifier.
+  Any other value, a token included, gets a not-found error, where an unknown token used to be reported as
+  deleted. The sessions page works as before, and nobody is signed out by the upgrade.
 - **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;

@@ -17,8 +17,8 @@ import { isApiSuccess } from "@/lib/apiResponse";
 type Resp = {
   current: string;
   data: Array<{
-    uuid: string;
-    session: string;
+    uuid: string; // the account; it can have several sessions
+    session: string; // names the session for revoking it, not a token
     user_agent: string;
     ip: string;
     login_method: string;
@@ -64,7 +64,8 @@ export default function Sessions() {
     })
       .then(async (response) => ({ response, data: await response.json() }))
       .then(({ response, data }) => {
-        if (isApiSuccess(response, data)) {
+        // 404: it ended in the meantime, which is what was asked for.
+        if (isApiSuccess(response, data) || response.status === 404) {
           toast.success(t("sessions.deleted_successfully"));
           if (isCurrent) {
             window.location.href = "/"; // 登出
@@ -155,7 +156,7 @@ export default function Sessions() {
             {sessions.data.map((s) => {
               const isCurrent = s.session === sessions.current;
               return (
-                <TableRow key={s.uuid} className="km-session-item">
+                <TableRow key={s.session} className="km-session-item">
                   <TableCell>
                     <Dialog.Root>
                       <Dialog.Trigger>
