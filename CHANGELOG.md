@@ -30,6 +30,8 @@ Nekomari's own.
   binding an account work as before.
 - **A provider sign-in on the migration or recovery guide ended on the dashboard**, which the guides do not
   have. It now returns to the guide.
+- **The documentation told you to save recovery codes for 2FA, and there are none.** Keep the QR code of the
+  setup instead: it is shown only once. The quick start now says that, and how to get back in without it.
 - **The login limit did not hold for requests sent at the same moment.** An account has five tries and an
   address ten, and used ones come back one at a time within minutes. The password or 2FA code was checked
   first and the try counted afterwards, so logins that arrived together were all checked. The same was true
