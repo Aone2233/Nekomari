@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"io"
+	"fmt"
+	"hash/fnv"
 	"net"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -34,50 +37,60 @@ func (m *Manager) htmlInjectHandler(next http.Handler) http.Handler {
 			return
 		}
 		iw := newHTMLInjectWriter(w)
-		next.ServeHTTP(iw, r)
-		iw.flushTo(fragments)
+		next.ServeHTTP(iw, withoutPageValidators(r))
+		iw.flushTo(r, fragments)
 	})
 }
 
 // injectHTMLContent inserts the plugin head/body fragments into an HTML
 // document: head before </head>, body before </body> with fallbacks to
-// </html> and the document end. Tag matching is case-insensitive.
-func injectHTMLContent(body []byte, fragments []*injectEntry) []byte {
-	if len(fragments) == 0 {
-		return body
-	}
+// </html> and the document end. Tag matching is case-insensitive. Both places
+// are looked up in the page as it was, so that a fragment which mentions such
+// a tag does not attract the next one, and a page's own script is less likely
+// to: the closing tags that count are the first </head> and the last </body>.
+func injectHTMLContent(page []byte, fragments []*injectEntry) []byte {
 	var head, tail strings.Builder
 	for _, fragment := range fragments {
 		head.WriteString(fragment.head)
 		tail.WriteString(fragment.body)
 	}
-	if head.Len() == 0 && tail.Len() == 0 {
-		return body
+	headAt, tailAt := 0, len(page)
+	if tags := findTag(page, "</head>"); len(tags) > 0 {
+		headAt = tags[0]
 	}
-	text := string(body)
-	headHTML, tailHTML := head.String(), tail.String()
-	if headHTML != "" {
-		if idx := indexFold(text, "</head>"); idx >= 0 {
-			text = text[:idx] + headHTML + text[idx:]
-		} else {
-			text = headHTML + text
-		}
+	if tags := findTag(page, "</body>"); len(tags) > 0 {
+		tailAt = tags[len(tags)-1]
+	} else if tags := findTag(page, "</html>"); len(tags) > 0 {
+		tailAt = tags[len(tags)-1]
 	}
-	if tailHTML != "" {
-		switch {
-		case indexFold(text, "</body>") >= 0:
-			text = text[:indexFold(text, "</body>")] + tailHTML + text[indexFold(text, "</body>"):]
-		case indexFold(text, "</html>") >= 0:
-			text = text[:indexFold(text, "</html>")] + tailHTML + text[indexFold(text, "</html>"):]
-		default:
-			text += tailHTML
-		}
-	}
-	return []byte(text)
+	tailAt = max(tailAt, headAt)
+	return slices.Concat(page[:headAt], []byte(head.String()), page[headAt:tailAt], []byte(tail.String()), page[tailAt:])
 }
 
-func indexFold(text, needle string) int {
-	return strings.Index(strings.ToLower(text), needle)
+// findTag returns the positions of a tag in a page, in any case.
+func findTag(page []byte, tag string) (positions []int) {
+	for at := 0; at+len(tag) <= len(page); at++ {
+		next := bytes.IndexByte(page[at:], tag[0])
+		if next < 0 || at+next+len(tag) > len(page) {
+			break
+		}
+		at += next
+		if bytes.EqualFold(page[at:at+len(tag)], []byte(tag)) {
+			positions = append(positions, at)
+		}
+	}
+	return positions
+}
+
+// injectable reports whether a response is a complete HTML page to look at. A part of
+// one, or one to save as a file, stays as it is.
+func injectable(status int, header http.Header) bool {
+	switch status {
+	case http.StatusNoContent, http.StatusPartialContent, http.StatusNotModified:
+		return false
+	}
+	disposition, _, _ := strings.Cut(header.Get("Content-Disposition"), ";")
+	return isHTMLContentType(header.Get("Content-Type")) && !strings.EqualFold(strings.TrimSpace(disposition), "attachment")
 }
 
 // htmlInjectWriter captures only text/html responses so the registered
@@ -103,10 +116,13 @@ type htmlInjectWriter struct {
 }
 
 func newHTMLInjectWriter(w http.ResponseWriter) *htmlInjectWriter {
-	return &htmlInjectWriter{header: make(http.Header), limit: maxHTMLInjectBufferBytes, underlying: w}
+	return &htmlInjectWriter{header: make(http.Header), statusCode: http.StatusOK, limit: maxHTMLInjectBufferBytes, underlying: w}
 }
 
 func (w *htmlInjectWriter) Header() http.Header { return w.header }
+
+// Unwrap lets http.ResponseController reach the connection's deadlines.
+func (w *htmlInjectWriter) Unwrap() http.ResponseWriter { return w.underlying }
 
 func (w *htmlInjectWriter) WriteHeader(code int) {
 	w.mu.Lock()
@@ -178,10 +194,10 @@ func (w *htmlInjectWriter) passthrough() {
 	_, _ = w.underlying.Write(body)
 }
 
-// flushTo finalizes a fully buffered response. HTML responses get the
+// flushTo finalizes a fully buffered response to r. HTML pages get the
 // registered fragments injected, everything else is written through
 // unmodified.
-func (w *htmlInjectWriter) flushTo(fragments []*injectEntry) {
+func (w *htmlInjectWriter) flushTo(r *http.Request, fragments []*injectEntry) {
 	w.mu.Lock()
 	if w.streaming || w.hijacked {
 		w.mu.Unlock()
@@ -198,12 +214,40 @@ func (w *htmlInjectWriter) flushTo(fragments []*injectEntry) {
 			header.Set("Content-Type", ct)
 		}
 	}
-	if isHTMLContentType(ct) {
-		body = injectHTMLContent(body, fragments)
-		header.Del("Content-Length")
+	if injectable(status, header) {
+		status, body = w.injectPage(r, status, header, body, fragments)
 	}
 	w.writeThrough(status, header)
 	_, _ = w.underlying.Write(body)
+}
+
+// injectPage returns the page with the fragments, and makes the headers describe that
+// page instead of the original one.
+func (w *htmlInjectWriter) injectPage(r *http.Request, status int, header http.Header, body []byte, fragments []*injectEntry) (int, []byte) {
+	if len(body) == 0 { // an answer to HEAD: it describes a page that is not at hand
+		header.Del("Content-Length")
+		header.Del("ETag")
+		return status, body
+	}
+	page, ok := decodeBody(header, body, w.limit)
+	if !ok {
+		return status, body // an encoding that the host cannot undo
+	}
+	for _, name := range []string{"Content-Encoding", "Last-Modified", "Accept-Ranges"} {
+		header.Del(name)
+	}
+	page = injectHTMLContent(page, fragments)
+	if header.Get("ETag") != "" {
+		sum := fnv.New64a()
+		_, _ = sum.Write(page)
+		tag := fmt.Sprintf("\"%x\"", sum.Sum64())
+		header.Set("ETag", tag)
+		if status == http.StatusOK && strings.Contains(r.Header.Get("If-None-Match"), tag) {
+			return http.StatusNotModified, nil
+		}
+	}
+	header.Set("Content-Length", strconv.Itoa(len(page)))
+	return status, page
 }
 
 func (w *htmlInjectWriter) writeThrough(status int, header http.Header) {
@@ -236,13 +280,6 @@ func sniffContentType(buffered, next []byte) string {
 		total = append(append([]byte(nil), total...), next...)
 	}
 	return http.DetectContentType(total)
-}
-
-func (w *htmlInjectWriter) ReadFrom(r io.Reader) (int64, error) {
-	if !w.wroteHeader {
-		w.WriteHeader(http.StatusOK)
-	}
-	return io.Copy(w, r)
 }
 
 func (w *htmlInjectWriter) Flush() {

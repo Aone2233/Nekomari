@@ -37,3 +37,17 @@ func (h *Host) RunJob(vm *goja.Runtime, name string, job func() error) error {
 func (h *Host) Timeout() time.Duration {
 	return h.runtime.Timeout()
 }
+
+// Closed is closed when the runtime starts closing. Queued jobs no longer run after
+// that, so a caller waiting for a script to answer must select on it.
+func (h *Host) Closed() <-chan struct{} { return h.runtime.Closed() }
+
+// RejectionError is the error Settle reports for a rejected promise.
+type RejectionError = bridge.RejectionError
+
+// Settle calls done with the outcome of a value a script function returned: at once
+// for an ordinary value, or when it settles for a promise. It must be called on the
+// event loop, which is also where done runs.
+func (h *Host) Settle(vm *goja.Runtime, value goja.Value, done func(goja.Value, error)) {
+	bridge.Settle(vm, value, done)
+}

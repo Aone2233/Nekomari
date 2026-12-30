@@ -27,9 +27,13 @@ func copyFile(srcPath, destPath string) error {
 
 	src, err := os.Open(srcPath)
 	if err != nil {
-		return fmt.Errorf("failed to open source file: %v", err)
+		return fmt.Errorf("failed to open source file: %w", err)
 	}
 	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return fmt.Errorf("failed to open source file: %v", err)
+	}
 
 	dest, err := os.Create(destPath)
 	if err != nil {
@@ -39,6 +43,12 @@ func copyFile(srcPath, destPath string) error {
 
 	if _, err = io.Copy(dest, src); err != nil {
 		return fmt.Errorf("failed to copy file: %v", err)
+	}
+	// 插件自己下载的工具要保持可执行，否则恢复之后无法启动。
+	if info.Mode()&0o111 != 0 {
+		if err := dest.Chmod(0o755); err != nil {
+			return fmt.Errorf("failed to copy file mode: %v", err)
+		}
 	}
 	return nil
 }
@@ -71,11 +81,13 @@ func walkDirToZip(zipWriter *zip.Writer, contentDir string) error {
 			return err
 		}
 		defer f.Close()
-		w, err := zipWriter.CreateHeader(&zip.FileHeader{
+		header := &zip.FileHeader{
 			Name:     zipPath,
 			Method:   zip.Deflate,
 			Modified: info.ModTime(),
-		})
+		}
+		header.SetMode(info.Mode().Perm())
+		w, err := zipWriter.CreateHeader(header)
 		if err != nil {
 			return err
 		}

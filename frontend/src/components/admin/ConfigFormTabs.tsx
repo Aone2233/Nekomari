@@ -49,10 +49,10 @@ interface PingTaskResponse {
 
 const MAX_SELECTED_NAMES_LENGTH = 50;
 
+// The form writes a selection as JSON text; the panel answers with the array itself.
 function parseSelectionValue(value: unknown): string[] {
-  if (typeof value !== "string") return [];
   try {
-    const source = JSON.parse(value);
+    const source = typeof value === "string" ? JSON.parse(value) : value;
     if (!Array.isArray(source)) return [];
     return source
       .filter(
@@ -127,6 +127,36 @@ function ConfigSelectionField({
         />
       </SettingCard.Action>
     </SettingCard>
+  );
+}
+
+// Keeps the text as it was typed. "1.0" is the number 1, and writing "1" back into the
+// field would turn 1.05 into 15.
+function ConfigNumberField({
+  title,
+  description,
+  value,
+  onValueChange,
+}: {
+  title?: string;
+  description?: string;
+  value: unknown;
+  onValueChange: (value: number | undefined) => void;
+}) {
+  const [text, setText] = useState("");
+  const shown = value === undefined ? "" : String(value);
+  return (
+    <SettingCardShortTextInput
+      title={title}
+      description={description}
+      type="number"
+      showSaveButton={false}
+      value={text !== "" && Number(text) === value ? text : shown}
+      onChange={(e) => {
+        setText(e.target.value);
+        onValueChange(e.target.value === "" ? undefined : Number(e.target.value));
+      }}
+    />
   );
 }
 
@@ -416,18 +446,11 @@ const ConfigFormTabs = ({
       case "number":
         return (
           <Box key={key} id={key}>
-            <SettingCardShortTextInput
+            <ConfigNumberField
               title={title}
               description={description}
-              type="number"
-              showSaveButton={false}
-              value={value !== undefined ? String(value) : ""}
-              onChange={(e) =>
-                onValueChange(
-                  key,
-                  e.target.value === "" ? undefined : Number(e.target.value),
-                )
-              }
+              value={value}
+              onValueChange={(nextValue) => onValueChange(key, nextValue)}
             />
           </Box>
         );

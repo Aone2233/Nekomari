@@ -69,11 +69,15 @@ func adminSetPluginEnabled(ctx context.Context, req *rpc.JsonRpcRequest) (any, *
 	}
 	enabled, _ := rpc.GetParamAs[bool](req, "enabled")
 	approved, _ := rpc.GetParamAs[bool](req, "approved")
-	if err := plugin.SetEnabled(short, enabled, approved); err != nil {
-		if errors.Is(err, plugin.ErrPermissionApprovalRequired) {
-			return map[string]any{"requires_approval": true}, nil
-		}
-		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
+	if _, err := plugin.Manifest(short); enabled && err != nil {
+		return nil, rpc.MakeError(rpc.NotFound, err.Error(), nil)
+	}
+	err := plugin.SetEnabled(short, enabled, approved)
+	if errors.Is(err, plugin.ErrPermissionApprovalRequired) {
+		return map[string]any{"requires_approval": true}, nil
+	}
+	if errors.Is(err, plugin.ErrNotInstalled) {
+		return nil, rpc.MakeError(rpc.NotFound, err.Error(), nil)
 	}
 	// A plugin declares capabilities the panel grants it, and `allowSystemRPC` lets
 	// it call admin RPCs with admin authority. Turning one on is therefore closer to
@@ -86,8 +90,15 @@ func adminSetPluginEnabled(ctx context.Context, req *rpc.JsonRpcRequest) (any, *
 			message += " (approved declared permissions)"
 		}
 	}
+	// A failed enable is recorded as well: the plugin's code ran before it failed.
+	if err != nil {
+		message += " (failed)"
+	}
 	actor, ip := auditActor(ctx)
 	auditlog.Log(ip, actor, message, "warn")
+	if err != nil {
+		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
+	}
 	return nil, nil
 }
 
@@ -104,14 +115,19 @@ func adminDeletePlugin(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.
 	if !ok || strings.TrimSpace(short) == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "short is required", nil)
 	}
-	if err := plugin.Delete(short); err != nil {
-		if errors.Is(err, plugin.ErrNotInstalled) {
-			return nil, rpc.MakeError(rpc.NotFound, err.Error(), nil)
-		}
-		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
+	err := plugin.Delete(short)
+	if errors.Is(err, plugin.ErrNotInstalled) {
+		return nil, rpc.MakeError(rpc.NotFound, err.Error(), nil)
+	}
+	message := "delete plugin:" + short
+	if err != nil {
+		message += " (failed)" // what was deleted until then is gone
 	}
 	actor, ip := auditActor(ctx)
-	auditlog.Log(ip, actor, "delete plugin:"+short, "warn")
+	auditlog.Log(ip, actor, message, "warn")
+	if err != nil {
+		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
+	}
 	return nil, nil
 }
 
@@ -136,14 +152,17 @@ func adminSetPluginConfiguration(ctx context.Context, req *rpc.JsonRpcRequest) (
 	if !ok || strings.TrimSpace(short) == "" {
 		return nil, rpc.MakeError(rpc.InvalidParams, "short is required", nil)
 	}
+	if _, err := plugin.Manifest(short); err != nil {
+		return nil, rpc.MakeError(rpc.NotFound, err.Error(), nil)
+	}
 	data, _ := rpc.GetParamAs[map[string]any](req, "data")
 	if err := plugin.SaveConfiguration(short, data); err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, err.Error(), nil)
 	}
-	if err := plugin.Reload(short); err != nil {
-		return nil, rpc.MakeError(rpc.InternalError, "plugin configuration saved but reload failed: "+err.Error(), nil)
-	}
 	actor, ip := auditActor(ctx)
 	auditlog.Log(ip, actor, "set plugin configuration:"+short, "warn")
+	if err := plugin.Reload(ctx, short); err != nil {
+		return nil, rpc.MakeError(rpc.InternalError, "plugin configuration saved but reload failed: "+err.Error(), nil)
+	}
 	return nil, nil
 }

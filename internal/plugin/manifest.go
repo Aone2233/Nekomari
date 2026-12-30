@@ -33,6 +33,20 @@ func readManifest(dir string) (models.Plugin, error) {
 	return info, nil
 }
 
+// readInstalled reads the manifest of an installed plugin. The server module finds a
+// plugin by the short name in its manifest and everything else by directory name, so
+// a directory that holds another plugin cannot work.
+func readInstalled(short string) (models.Plugin, error) {
+	if !validShort(short) {
+		return models.Plugin{}, fmt.Errorf("invalid plugin short %q", short)
+	}
+	info, err := readManifest(filepath.Join(DataDir, short))
+	if err == nil && info.Short != short {
+		err = fmt.Errorf("plugin directory %q holds plugin %q", short, info.Short)
+	}
+	return info, err
+}
+
 // validateManifest checks the fields the server relies on and fills in
 // defaults.
 // validPluginIcon accepts either a plugin-local path or an absolute http(s)

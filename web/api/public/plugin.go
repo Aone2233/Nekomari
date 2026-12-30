@@ -1,22 +1,13 @@
 package public
 
 import (
-	"net/http"
-	"strings"
-
 	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/gin-gonic/gin"
 )
 
 // ServePluginFile serves a public iframe page declared in a plugin manifest
-// (visibility=public). It is reachable without authentication; the plugin
-// must be enabled and the requested file must be listed as a public page.
+// (visibility=public) and the files in its folder. It is reachable without
+// authentication; the plugin must be enabled.
 func ServePluginFile(c *gin.Context) {
-	name := strings.TrimPrefix(c.Param("filepath"), "/")
-	full, err := plugin.ResolvePublicFile(c.Param("short"), name)
-	if err != nil {
-		c.Status(http.StatusNotFound)
-		return
-	}
-	c.File(full)
+	plugin.ServePublicFile(c.Writer, c.Request, c.Param("short"), c.Param("filepath"))
 }

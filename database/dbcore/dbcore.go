@@ -272,6 +272,11 @@ func unzipToDir(zipPath, dstDir string) error {
 			return err
 		}
 		_, copyErr := io.Copy(out, rc)
+		// Tools that a plugin keeps in its data have to stay executable. Backups from
+		// before the panel stored file modes never have these bits set.
+		if copyErr == nil && f.Mode()&0o111 != 0 {
+			copyErr = out.Chmod(0o755)
+		}
 		if err := errors.Join(copyErr, out.Sync(), out.Close(), rc.Close()); err != nil {
 			return fmt.Errorf("extract %q: %w", f.Name, err)
 		}

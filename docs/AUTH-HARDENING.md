@@ -224,10 +224,10 @@ Measured end to end on a scratch instance with a real TOTP (secret written into
 | same, `X-2FA-Code: <code>` | **200** with an `upload_id` |
 | `purpose=theme`, no header | **200** — the gate is on the purpose, not the handler |
 | `admin:setPluginEnabled` over RPC2, no code | **-32041** `2FA code is required` |
-| same, `2fa_code` in params | reaches the handler (`-32603` no such plugin) |
+| same, `2fa_code` in params | reaches the handler (`-32603` no such plugin; `-32044` since 2026-12-29) |
 
-The last row is the one that matters for reading a refusal: `-32041` is the gate,
-`-32603` is a permitted call arriving at a handler that then fails.
+The last row is the one that matters for reading a refusal: `-32041` is the gate, any
+other code is a permitted call arriving at a handler that then fails.
 
 ### Interaction
 

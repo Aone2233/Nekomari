@@ -47,12 +47,14 @@ func (m *Manager) OnConnect(info *connection.ConnInfo) (deny bool, reason string
 	for _, h := range m.wsHooksFor(hookWSConnect, info.Path) {
 		var denied bool
 		var why string
-		queued, timedOut := runHookTurn(h.host, "plugin wsConnect hook "+h.short, func(vm *goja.Runtime) {
+		// Late or not, the plugin hears of every connection: it may keep a list of them.
+		queued, timedOut := runLateHookTurn(h.host, h.host.Timeout(), func(vm *goja.Runtime) {
 			_ = h.host.RunJob(vm, "plugin wsConnect hook "+h.short, func() error {
 				res, err := h.fn(goja.Undefined(), wsHookContext(vm, info))
 				if err != nil {
 					return err
 				}
+				m.watchHook(h, vm, res)
 				if goja.IsUndefined(res) || goja.IsNull(res) {
 					return nil
 				}
@@ -99,17 +101,19 @@ func (m *Manager) runFrameHooks(kind hookKind, info *connection.ConnInfo, frameT
 	if len(hooks) == 0 || len(data) > maxWSFrameBytes {
 		return frameType, data, false
 	}
-	next := data
 	for _, h := range hooks {
-		var drop bool
+		// A hook that runs out of time still finishes later. It works on its own
+		// variables, so that it cannot change the frame a later hook is looking at.
+		inType, in := frameType, data
+		nextType, next, drop := inType, in, false
 		var hookErr error
-		queued, timedOut := runHookTurnTimeout(h.host, "plugin "+string(kind)+" hook "+h.short, wsFrameHookTimeout, func(vm *goja.Runtime) {
-			msg := wsFrameObject(vm, info, frameType, next)
+		queued, timedOut := runHookTurn(h.host, wsFrameHookTimeout, func(vm *goja.Runtime) {
 			hookErr = h.host.RunJob(vm, "plugin "+string(kind)+" hook "+h.short, func() error {
-				res, err := h.fn(goja.Undefined(), wsHookContext(vm, info), msg)
+				res, err := h.fn(goja.Undefined(), wsHookContext(vm, info), wsFrameObject(vm, info, inType, in))
 				if err != nil {
 					return err
 				}
+				m.watchHook(h, vm, res)
 				if goja.IsUndefined(res) || goja.IsNull(res) {
 					return nil
 				}
@@ -119,7 +123,7 @@ func (m *Manager) runFrameHooks(kind hookKind, info *connection.ConnInfo, frameT
 					return nil
 				}
 				if v := obj.Get("type"); v != nil && !goja.IsUndefined(v) {
-					frameType = int(v.ToInteger())
+					nextType = int(v.ToInteger())
 				}
 				if v := obj.Get("data"); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
 					if data := wsFrameBytes(vm, v); data != nil {
@@ -130,7 +134,7 @@ func (m *Manager) runFrameHooks(kind hookKind, info *connection.ConnInfo, frameT
 			})
 		})
 		if !queued {
-			return frameType, next, false // runtime closed: pass the frame on
+			continue // runtime closed; later plugins still get the frame
 		}
 		if timedOut {
 			m.logWSHookTimeout(h)
@@ -143,22 +147,27 @@ func (m *Manager) runFrameHooks(kind hookKind, info *connection.ConnInfo, frameT
 		if drop {
 			return frameType, nil, true
 		}
+		frameType, data = nextType, next
 	}
-	return frameType, next, false
+	return frameType, data, false
 }
 
 // OnClose implements connection.FrameInterceptor for connection teardown.
 func (m *Manager) OnClose(info *connection.ConnInfo) {
 	for _, h := range m.wsHooksFor(hookWSClose, info.Path) {
 		var hookErr error
-		queued, timedOut := runHookTurn(h.host, "plugin wsClose hook "+h.short, func(vm *goja.Runtime) {
+		queued, timedOut := runLateHookTurn(h.host, h.host.Timeout(), func(vm *goja.Runtime) {
 			hookErr = h.host.RunJob(vm, "plugin wsClose hook "+h.short, func() error {
-				_, err := h.fn(goja.Undefined(), wsHookContext(vm, info))
-				return err
+				res, err := h.fn(goja.Undefined(), wsHookContext(vm, info))
+				if err != nil {
+					return err
+				}
+				m.watchHook(h, vm, res)
+				return nil
 			})
 		})
 		if !queued {
-			return
+			continue // runtime closed; later plugins still hear of it
 		}
 		if timedOut {
 			m.logWSHookTimeout(h)
@@ -226,7 +235,7 @@ func wsFrameBytes(vm *goja.Runtime, v goja.Value) []byte {
 
 // logWSHookTimeout records a timed-out ws hook for the plugin console.
 func (m *Manager) logWSHookTimeout(h *hookEntry) {
-	_, _ = m.logStore(h.short).Write([]byte("[plugin] " + string(h.kind) + " hook timed out; the message passed through unmodified\n"))
+	m.logLine(h.short, string(h.kind)+" hook timed out; the message passed through unmodified")
 }
 
 // The Manager is the process-wide WebSocket frame interceptor.

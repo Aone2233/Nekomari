@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -87,9 +88,9 @@ func TestHookUpgradePassesThrough(t *testing.T) {
 	withTempDataDir(t)
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	engine.GET("/ws", func(c *gin.Context) {
-		c.String(http.StatusOK, "direct")
-	})
+	for _, path := range []string{"/api/rpc2", "/page"} {
+		engine.GET(path, func(c *gin.Context) { c.String(http.StatusOK, "direct") })
+	}
 	Init(engine)
 
 	zipPath := writePluginZip(t, map[string]string{
@@ -109,13 +110,21 @@ func TestHookUpgradePassesThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/ws", nil)
-	req.Header.Set("Connection", "upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	WrapHandler(engine).ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || rec.Body.String() != "direct" {
-		t.Fatalf("upgrade passthrough failed: status = %d, body = %q", rec.Code, rec.Body.String())
+	// The headers of an upgrade are no way around the hooks of an ordinary page.
+	for _, tt := range []struct{ path, upgrade, want string }{
+		{"/api/rpc2", "websocket", "direct"},
+		{"/api/rpc2", "h2c", "changed"},
+		{"/api/rpc2", "", "changed"},
+		{"/page", "websocket", "changed"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+		req.Header.Set("Connection", "upgrade")
+		req.Header.Set("Upgrade", tt.upgrade)
+		WrapHandler(engine).ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.String() != tt.want {
+			t.Errorf("GET %s with Upgrade %q: status = %d, body = %q, want %q", tt.path, tt.upgrade, rec.Code, rec.Body.String(), tt.want)
+		}
 	}
 }
 
@@ -492,7 +501,14 @@ func TestGetConfigFromScript(t *testing.T) {
 	}
 }
 
-func TestResolvePublicFileScopedToEnabledPublicPages(t *testing.T) {
+// served returns the status and body that a page handler answers for one file.
+func served(serve func(http.ResponseWriter, *http.Request, string, string), short, name string) (int, string) {
+	rec := httptest.NewRecorder()
+	serve(rec, httptest.NewRequest(http.MethodGet, "/plugin/"+short+"/"+url.PathEscape(name), nil), short, name)
+	return rec.Code, rec.Body.String()
+}
+
+func TestServePublicFileScopedToEnabledPublicPages(t *testing.T) {
 	withTempDataDir(t)
 	zipPath := writePluginZip(t, map[string]string{
 		"komari-plugin.json": `{"name":"Pub","short":"pub","version":"1.0.0","pages":[{"file":"pages/pub.html","title":"Pub","visibility":"public"},{"file":"admin.html","title":"Admin"}]}`,
@@ -506,27 +522,28 @@ func TestResolvePublicFileScopedToEnabledPublicPages(t *testing.T) {
 	}
 
 	// 未启用：公开文件不可访问。
-	if _, err := ResolvePublicFile("pub", "pages/pub.html"); err == nil {
-		t.Fatal("disabled plugin public page must not resolve")
+	if code, _ := served(ServePublicFile, "pub", "pages/pub.html"); code != http.StatusNotFound {
+		t.Fatalf("public page of a disabled plugin: status = %d", code)
 	}
 
 	// 启用后：页面与同目录资源可访问，admin 页面与目录外文件不可访问。
 	if err := SetEnabled("pub", true, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolvePublicFile("pub", "pages/pub.html"); err != nil {
-		t.Fatalf("public page must resolve when enabled: %v", err)
+	if code, body := served(ServePublicFile, "pub", "pages/pub.html"); code != http.StatusOK || body != "<h1>pub</h1>" {
+		t.Fatalf("public page: status = %d, body = %q", code, body)
 	}
-	if _, err := ResolvePublicFile("pub", "pages/pub.js"); err != nil {
-		t.Fatalf("relative asset must resolve: %v", err)
+	if code, body := served(ServePublicFile, "pub", "/pages/pub.js"); code != http.StatusOK || body != `console.log("asset")` {
+		t.Fatalf("asset next to a public page: status = %d, body = %q", code, body)
 	}
-	for _, bad := range []string{"admin.html", "script.js", "../evil"} {
-		if _, err := ResolvePublicFile("pub", bad); err == nil {
-			t.Fatalf("ResolvePublicFile(%q) should fail", bad)
+	for _, bad := range []string{"admin.html", "script.js", "../evil", "pages/../admin.html", "pages/../script.js", ""} {
+		if code, body := served(ServePublicFile, "pub", bad); code != http.StatusNotFound || body != "" {
+			t.Errorf("ServePublicFile(%q): status = %d, body = %q", bad, code, body)
 		}
 	}
 }
-func TestResolveFileRejectsTraversal(t *testing.T) {
+
+func TestServeFileRejectsTraversal(t *testing.T) {
 	withTempDataDir(t)
 	zipPath := writePluginZip(t, map[string]string{
 		"komari-plugin.json": featureManifest,
@@ -536,16 +553,15 @@ func TestResolveFileRejectsTraversal(t *testing.T) {
 	if _, err := InstallZip(zipPath); err != nil {
 		t.Fatal(err)
 	}
-	full, err := ResolveFile("feat", "pages/hello.html")
-	if err != nil {
+	if code, body := served(ServeFile, "feat", "pages/hello.html"); code != http.StatusOK || body != "<h1>hello</h1>" {
+		t.Fatalf("page: status = %d, body = %q", code, body)
+	}
+	if err := os.WriteFile(filepath.Join(DataDir, "evil"), []byte("evil"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(full, "hello.html") {
-		t.Fatalf("path = %q", full)
-	}
-	for _, bad := range []string{"../evil", "/abs", "..", "pages/../evil"} {
-		if _, err := ResolveFile("feat", bad); err == nil {
-			t.Fatalf("ResolveFile(%q) should fail", bad)
+	for _, bad := range []string{"../evil", "/../evil", "//etc/hosts", "..", "pages/../../evil"} {
+		if code, body := served(ServeFile, "feat", bad); code != http.StatusNotFound || body != "" {
+			t.Errorf("ServeFile(%q): status = %d, body = %q", bad, code, body)
 		}
 	}
 }

@@ -104,39 +104,53 @@ export default function PluginConfigPage() {
   }, [loadList]);
 
 
-  const selectPlugin = useCallback(async (plugin: PluginInfo) => {
-    setSelected(plugin);
+  // 复制一份：再次点击同一个插件也会得到新的引用，从而重新读取已保存的值。
+  const selectPlugin = (plugin: PluginInfo) => {
+    setSelected({ ...plugin });
     setConfiguration(null);
     setValues({});
     setError(null);
-    try {
-      const result = await call<any, ConfigurationResponse>("admin:getPluginConfiguration", {
-        short: plugin.short,
-      });
-      const configuration = result?.configuration || {};
-      setConfiguration(configuration);
-      const items: PluginConfigItem[] = Array.isArray(configuration.data)
-        ? configuration.data
-        : [];
-      const init: Record<string, any> = {};
-      items.forEach((item) => {
-        if (item.type !== "title" && item.type !== "textbox" && item.key) {
-          const saved = result?.data?.[item.key];
-          const selection = item.type === "nodes" || item.type === "pingtasks";
-          init[item.key] =
-            saved !== undefined
-              ? selection
-                ? JSON.stringify(saved)
-                : saved
-              : item.default ??
-                (selection ? "[]" : undefined);
-        }
-      });
-      setValues(init);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [call]);
+  };
+
+  // 切换插件后丢弃前一个插件迟到的响应，否则它的值会出现在当前插件的表单里，
+  // 并在保存时写进当前插件的配置。
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
+    void (async () => {
+      try {
+        const result = await call<any, ConfigurationResponse>("admin:getPluginConfiguration", {
+          short: selected.short,
+        });
+        if (!active) return;
+        const configuration = result?.configuration || {};
+        setConfiguration(configuration);
+        const items: PluginConfigItem[] = Array.isArray(configuration.data)
+          ? configuration.data
+          : [];
+        const init: Record<string, any> = {};
+        items.forEach((item) => {
+          if (item.type !== "title" && item.type !== "textbox" && item.key) {
+            const saved = result?.data?.[item.key];
+            const selection = item.type === "nodes" || item.type === "pingtasks";
+            init[item.key] =
+              saved !== undefined
+                ? selection
+                  ? JSON.stringify(saved)
+                  : saved
+                : item.default ??
+                  (selection ? "[]" : undefined);
+          }
+        });
+        setValues(init);
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selected, call]);
   // 从插件管理页跳转过来时（?short=xxx）自动选中对应插件。原实现在 effect 里同步写
   // autoSelectDone 再调 selectPlugin；这里改为渲染期间按同一批依赖做守卫式同步，effect
   // 随之删除。守卫覆盖原 effect 的整个依赖集（loading / target / configurablePlugins），

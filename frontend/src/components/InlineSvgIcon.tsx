@@ -1,16 +1,7 @@
+import DOMPurify from "dompurify";
 import { useEffect, useState, type CSSProperties } from "react";
 
 const MAX_INLINE_SVG_BYTES = 64 * 1024;
-const BLOCKED_ELEMENTS = new Set([
-  "canvas",
-  "embed",
-  "foreignobject",
-  "iframe",
-  "link",
-  "object",
-  "script",
-  "video",
-]);
 
 interface InlineSvgIconProps {
   src: string;
@@ -22,29 +13,35 @@ interface InlineSvgIconProps {
 
 const isSvgUrl = (src: string) => /\.svg$/i.test(src.split(/[?#]/, 1)[0]);
 
+// CSS can name a resource without url(), and spell url() with escapes.
 const hasUnsafeReference = (value: string) =>
-  /(?:javascript:|data:text\/html|url\(\s*(?!#))/i.test(value);
+  /(?:javascript:|data:text\/html|url\(\s*(?!#)|image-set\(|@import|\\)/i.test(value);
 
 const sanitizeSvg = (source: string): string | null => {
   const document = new DOMParser().parseFromString(source, "image/svg+xml");
-  const root = document.documentElement;
+  const svg = document.documentElement;
   if (
-    !root ||
-    root.localName?.toLowerCase() !== "svg" ||
+    !svg ||
+    svg.localName?.toLowerCase() !== "svg" ||
     document.querySelector("parsererror")
   ) {
     return null;
   }
 
+  // The icon is inserted into an HTML page, where the text of an XML comment or CDATA
+  // section can turn into elements. DOMPurify judges what the HTML parser makes of the
+  // markup and keeps known SVG elements and attributes only.
+  const root = DOMPurify.sanitize(svg.outerHTML, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    RETURN_DOM_FRAGMENT: true,
+  })?.querySelector("svg");
+  if (!root) return null;
+
+  // It does not stop an icon from loading things from elsewhere.
   const elements = [root, ...Array.from(root.querySelectorAll("*"))];
   for (const element of elements) {
-    const tagName = element.localName?.toLowerCase();
-    if (tagName && BLOCKED_ELEMENTS.has(tagName)) {
-      element.remove();
-      continue;
-    }
     if (
-      tagName === "style" &&
+      element.localName?.toLowerCase() === "style" &&
       hasUnsafeReference(element.textContent || "")
     ) {
       element.remove();
@@ -54,10 +51,6 @@ const sanitizeSvg = (source: string): string | null => {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim();
-      if (name.startsWith("on") || name === "src") {
-        element.removeAttribute(attribute.name);
-        continue;
-      }
       if (name === "href" || name === "xlink:href") {
         if (!value.startsWith("#")) element.removeAttribute(attribute.name);
         continue;

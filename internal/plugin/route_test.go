@@ -1,0 +1,274 @@
+package plugin
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+const allowRoutes = `{"allowRoutes":true,"node":true,"timeout":2}`
+
+// gin hands a context to the next request as soon as the handler returns. A guest's
+// request that waited for its turn must not run with the identity of whoever came after.
+func TestRouteKeepsItsOwnRequest(t *testing.T) {
+	engine := newEngine(t)
+	engine.Use(func(c *gin.Context) { c.Set("role", c.GetHeader("X-Role")) })
+	engine.GET("/panel", func(c *gin.Context) { c.Status(http.StatusOK) })
+	startPlugin(t, "demo", allowRoutes, `function load() {
+		server.route("GET", "/slow", (req, res) => { console.log("busy"); const end = Date.now() + 400; while (Date.now() < end) {} res.end(); });
+		server.route("POST", "/act", (req, res) => {
+			console.log("ran as " + req.context.role + " at " + req.url + " with " + req.headers["cookie"] + " and " + req.body);
+			res.end();
+		});
+	}`)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // so that the context is reused at once
+	slow := make(chan struct{})
+	go func() { defer close(slow); fetch(engine, "/slow") }()
+	waitForLog(t, "demo", "busy")
+
+	ctx, hangUp := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer hangUp()
+	guest := httptest.NewRequest(http.MethodPost, "/act", strings.NewReader("a wish")).WithContext(ctx)
+	guest.Header.Set("X-Role", "guest")
+	engine.ServeHTTP(httptest.NewRecorder(), guest)
+	admin := httptest.NewRequest(http.MethodGet, "/panel", nil)
+	admin.Header.Set("X-Role", "admin")
+	admin.Header.Set("Cookie", "session_token=secret")
+	engine.ServeHTTP(httptest.NewRecorder(), admin)
+
+	<-slow
+	waitForLog(t, "demo", "ran as")
+	if logs := GetLogs("demo"); !strings.Contains(logs, "ran as guest at /act with undefined and a wish") {
+		t.Fatalf("the guest's request ran with another one's data:\n%s", logs)
+	}
+}
+
+func TestRouteResponses(t *testing.T) {
+	engine := newEngine(t)
+	engine.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store") })
+	raw := "\x89P\xff\x00"
+	startPlugin(t, "demo", allowRoutes, `
+		const bytes = [0x89, 0x50, 0xff, 0];
+		const route = (path, handler) => server.route("GET", path, handler);
+		function load() {
+			route("/bytes", (req, res) => res.end(new Uint8Array(bytes)));
+			route("/buffer", (req, res) => { res.write(Buffer.from(bytes)); res.end(); });
+			route("/array-buffer", (req, res) => res.end(new Uint8Array(bytes).buffer));
+			route("/file", (req, res) => res.end(require("fs").readFileSync("image.png")));
+			route("/text", (req, res) => { res.write("héllo "); res.end(42); });
+			route("/params", (req, res) => { res.write(new URLSearchParams({ a: "1" })); res.end(new URLSearchParams({ b: "2" })); });
+			route("/cookies", (req, res) => { res.setHeader("set-cookie", ["a=1", "b=2"]); res.end(JSON.stringify(res.getHeader("Set-Cookie"))); });
+			route("/headers", (req, res) => { res.setHeader("X-A", "1"); res.removeHeader("x-a"); res.setHeader("Cache-Control", ""); res.end(); });
+			route("/odd-status", (req, res) => { res.statusCode = null; res.end("ok"); });
+			route("/no-status", (req, res) => { res.statusCode = 99999; res.end("ok"); });
+			route("/throws", (req, res) => { res.setHeader("X-A", "1"); res.write("half"); throw new Error("thrown"); });
+			route("/rejects", async (req, res) => { await null; throw new Error("rejected"); });
+			route("/stream", (req, res) => { res.streaming = true; for (const part of "abc") res.write(part); res.end("d"); });
+			route("/stream-status", (req, res) => { res.statusCode = 206; res.setHeader("X-A", "1"); res.write("early "); res.streaming = true; res.write("late"); setTimeout(() => res.end(), 20); });
+			route("/stream-buffer", (req, res) => { res.streaming = true; const b = Buffer.alloc(2); for (const c of "xyz") { b.fill(c.charCodeAt(0)); res.write(b); } setTimeout(() => res.end(), 20); });
+			route("/large", (req, res) => { res.streaming = true; for (let i = 0; i < 40; i++) res.write(String(i % 10).repeat(65536)); res.end("!"); });
+		}`, "image.png", raw)
+	var large strings.Builder
+	for i := range 40 {
+		large.WriteString(strings.Repeat(fmt.Sprint(i%10), 65536))
+	}
+	for path, want := range map[string]struct {
+		status  int
+		body    string
+		headers http.Header
+	}{
+		"/bytes":         {200, raw, nil},
+		"/buffer":        {200, raw, nil},
+		"/array-buffer":  {200, raw, nil},
+		"/file":          {200, raw, nil},
+		"/text":          {200, "héllo 42", nil},
+		"/params":        {200, "a=1b=2", nil},
+		"/cookies":       {200, `["a=1","b=2"]`, http.Header{"Set-Cookie": {"a=1", "b=2"}}},
+		"/headers":       {200, "", http.Header{"X-A": nil, "Cache-Control": nil}},
+		"/odd-status":    {200, "ok", nil},
+		"/no-status":     {200, "ok", nil},
+		"/throws":        {500, "plugin route handler failed", http.Header{"X-A": nil}},
+		"/rejects":       {500, "plugin route handler failed", nil},
+		"/stream":        {200, "abcd", nil},
+		"/stream-status": {206, "early late", http.Header{"X-A": {"1"}}},
+		"/stream-buffer": {200, "xxyyzz", nil},
+		"/large":         {200, large.String() + "!", nil},
+	} {
+		start := time.Now()
+		got := fetch(engine, path)
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s took %v", path, took)
+		}
+		if got.Code != want.status || got.Body.String() != want.body {
+			t.Errorf("%s: %d %.80q, want %d %.80q", path, got.Code, got.Body.String(), want.status, want.body)
+		}
+		for name, values := range want.headers {
+			if sent := got.Header().Values(name); !reflect.DeepEqual(append([]string(nil), sent...), append([]string(nil), values...)) {
+				t.Errorf("%s: %s = %q, want %q", path, name, sent, values)
+			}
+		}
+	}
+	for _, failure := range []string{"thrown", "rejected"} {
+		waitForLog(t, "demo", failure)
+	}
+}
+
+// A viewer who stops reading must not hold up everything else the plugin does.
+func TestStalledStreamDoesNotHoldUpThePlugin(t *testing.T) {
+	engine := newEngine(t)
+	startPlugin(t, "demo", allowRoutes, `function load() {
+		server.route("GET", "/stream", (req, res) => { console.log("streaming"); res.streaming = true; for (let i = 0; i < 400; i++) res.write("x".repeat(65536)); res.end(); });
+		server.route("GET", "/other", (req, res) => res.end("ok"));
+	}`)
+	server := httptest.NewServer(engine)
+	defer server.Close()
+	viewer, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	if _, err := io.WriteString(viewer, "GET /stream HTTP/1.1\r\nHost: panel\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitForLog(t, "demo", "streaming")
+	if got := fetch(engine, "/other"); got.Code != http.StatusOK || got.Body.String() != "ok" {
+		t.Errorf("another request: %d %q", got.Code, got.Body.String())
+	}
+	start := time.Now()
+	if err := SetEnabled("demo", false, false); err != nil || time.Since(start) > 2*time.Second {
+		t.Errorf("disabling: %v after %v", err, time.Since(start))
+	}
+}
+
+func TestRequestsEndWithThePlugin(t *testing.T) {
+	engine := newEngine(t)
+	startPlugin(t, "demo", `{"allowRoutes":true,"timeout":30}`, `function load() {
+		server.route("GET", "/waiting", () => console.log("waiting"));
+		server.route("GET", "/streaming", (req, res) => { res.streaming = true; res.write("a"); console.log("streaming"); });
+	}`)
+	answers := make(chan string, 2)
+	for _, path := range []string{"/waiting", "/streaming"} {
+		go func() {
+			got := fetch(engine, path)
+			answers <- fmt.Sprintf("%s: %d %s", path, got.Code, got.Body.String())
+		}()
+		waitForLog(t, "demo", path[1:])
+	}
+	if err := SetEnabled("demo", false, false); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case got := <-answers:
+			if got != "/waiting: 503 plugin route handler was stopped" && got != "/streaming: 200 a" {
+				t.Error(got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request goes on although its plugin is gone")
+		}
+	}
+}
+
+// The server waits for open requests before it stops, and a stream may never end.
+func TestEndStreamsEndsOnlyStreams(t *testing.T) {
+	engine := newEngine(t)
+	startPlugin(t, "demo", `{"allowRoutes":true,"timeout":30}`, `function load() {
+		server.route("GET", "/forever", (req, res) => { res.streaming = true; res.write("a"); console.log("streaming"); });
+		server.route("GET", "/soon", (req, res) => { console.log("working"); setTimeout(() => res.end("done"), 300); });
+	}`)
+	forever, soon := make(chan string, 1), make(chan string, 1)
+	go func() { forever <- fetch(engine, "/forever").Body.String() }()
+	go func() { soon <- fetch(engine, "/soon").Body.String() }()
+	waitForLog(t, "demo", "streaming")
+	waitForLog(t, "demo", "working")
+	EndStreams()
+	EndStreams() // once is enough, twice does no harm
+	for name, answer := range map[string]chan string{"a": forever, "done": soon} {
+		select {
+		case got := <-answer:
+			if got != name {
+				t.Errorf("got %q, want %q", got, name)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the response %q goes on", name)
+		}
+	}
+}
+
+// gin cannot forget a route, so what a plugin registered outlives it.
+func TestPathsOfAGonePlugin(t *testing.T) {
+	engine := newEngine(t)
+	home := func(c *gin.Context) { c.String(http.StatusOK, "home") }
+	engine.NoRoute(home)
+	SetNotFound(home)
+	expect := func(when string, answers map[string]string) {
+		t.Helper()
+		for path, want := range answers {
+			got := fetch(engine, path)
+			if answer := fmt.Sprintf("%d %s", got.Code, got.Body.String()); answer != want {
+				t.Errorf("%s, %s: %q, want %q", when, path, answer, want)
+			}
+		}
+	}
+	landing := func(text string) string {
+		return `function load() { for (const path of ["/", "/api/demo"]) server.route("GET", path, (req, res) => res.end("` + text + `")); }`
+	}
+	startPlugin(t, "first", allowRoutes, landing("first"))
+	expect("enabled", map[string]string{"/": "200 first", "/api/demo": "200 first"})
+	if _, err := InstallZip(pluginPackage(t, "second", "1.0.0", allowRoutes, landing("second"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnabled("second", true, true); err == nil || !strings.Contains(err.Error(), "first") {
+		t.Errorf("taking a path that another running plugin holds: %v", err)
+	}
+	expect("after a conflict", map[string]string{"/": "200 first"})
+	if err := SetEnabled("first", false, false); err != nil {
+		t.Fatal(err)
+	}
+	expect("disabled", map[string]string{"/": "200 home", "/api/demo": "404 "})
+	if err := SetEnabled("second", true, true); err != nil {
+		t.Errorf("taking a path whose plugin is gone: %v", err)
+	}
+	expect("taken over", map[string]string{"/": "200 second", "/api/demo": "200 second"})
+
+	// An update may turn a route into a folder.
+	startPlugin(t, "app", allowRoutes, `function load() { server.route("GET", "/app", (req, res) => res.end("route")); }`)
+	expect("route", map[string]string{"/app": "200 route"})
+	update := pluginPackage(t, "app", "2.0.0", allowRoutes, `function load() { server.static("/app", "web"); }`, "web/index.html", "folder", "web/a.txt", "file")
+	if _, err := InstallZipAuthorized(update, allowReplace); err != nil {
+		t.Fatal(err)
+	}
+	expect("folder", map[string]string{"/app": "200 folder", "/app/": "200 folder", "/app/a.txt": "200 file", "/app/no": "404 "})
+}
+
+// A handler of the panel may set deadlines on the connection, also below a plugin.
+func TestWriteDeadlineReachesTheConnection(t *testing.T) {
+	engine := newEngine(t)
+	engine.GET("/deadline", func(c *gin.Context) {
+		c.String(http.StatusOK, fmt.Sprint(http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(time.Second))))
+	})
+	startPlugin(t, "demo", `{"allowHTMLInject":true,"allowHooks":true}`, `function load() {
+		server.injectHTML("<!-- head -->", "");
+		server.hook("response", "/deadline", () => {});
+	}`)
+	server := httptest.NewServer(HTMLInjectHandler(WrapHandler(engine)))
+	defer server.Close()
+	response, err := http.Get(server.URL + "/deadline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if body, _ := io.ReadAll(response.Body); string(body) != "<nil>" {
+		t.Errorf("SetWriteDeadline: %s", body)
+	}
+}

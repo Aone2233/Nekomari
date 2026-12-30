@@ -43,7 +43,9 @@ func (m *Module) enqueueNextTick(vm *goja.Runtime, tick nodeNextTick) {
 			return
 		}
 	}
-	m.runtime.Loop().SetTimeout(func(vm *goja.Runtime) { m.drainNextTicks(vm) }, 0)
+	m.runtime.Loop().SetTimeout(func(vm *goja.Runtime) {
+		_ = m.runtime.RunJob(vm, "process.nextTick", func() error { m.drainNextTicks(vm); return nil })
+	}, 0)
 }
 
 func (m *Module) drainNextTicks(vm *goja.Runtime) {

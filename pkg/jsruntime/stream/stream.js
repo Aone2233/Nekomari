@@ -168,7 +168,8 @@
 					this.unpipe(dest);
 				},
 				ondrain: () => {
-					if (this.isPaused() && !state.ended && !state.destroyed) this.resume();
+					// Not state.ended: the source may have everything and still hold a part of it.
+					if (this.isPaused() && !state.endEmitted && !state.destroyed) this.resume();
 				},
 				ondesterror: () => {
 					this.unpipe(dest);

@@ -232,11 +232,9 @@ func TestCloseAllUnloadsEverything(t *testing.T) {
 	if err := SetEnabled("demo", true, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := CloseAll(); err != nil {
-		t.Fatal(err)
-	}
+	global.closeAll()
 	if inst := global.instanceFor("demo"); inst != nil {
-		t.Fatal("plugin still loaded after CloseAll")
+		t.Fatal("plugin still loaded after closeAll")
 	}
 	if logs := GetLogs("demo"); !strings.Contains(logs, "bye") {
 		t.Fatalf("unload hook not called: %q", logs)

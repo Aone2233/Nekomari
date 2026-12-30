@@ -36,6 +36,7 @@ import PluginReplaceDialog from "@/components/admin/PluginReplaceDialog";
 import { useSecondFactorPrompt } from "@/hooks/useSecondFactorPrompt";
 import { assertApiSuccess } from "@/lib/apiResponse";
 import { secondFactorRefusal } from "@/lib/secondFactor";
+import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import { resolveI18nText, type I18nText } from "@/utils/i18nText";
 import type { PluginInfo } from "@/types/plugin";
@@ -101,6 +102,7 @@ async function request<T>(input: RequestInfo | URL, init?: RequestInit) {
 // 插件市场：源管理与主题市场一致（增/改/删/启停 + 目录刷新）。
 export default function PluginMarketPage() {
   const { call } = useRPC2Call();
+  const { refreshNavigation } = useAdminNavigation();
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const language = i18n.resolvedLanguage || i18n.language || "";
@@ -212,6 +214,14 @@ export default function PluginMarketPage() {
     }
   };
 
+  // 操作失败后也要刷新：新版本可能已经装好，只是没能启动而被停用。
+  const showChanges = () => {
+    refreshNavigation();
+    return loadCatalog().catch((error) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+    });
+  };
+
   const installPlugin = async (plugin: MarketPlugin) => {
     const key = `${plugin.source_id}:${plugin.short}`;
     setInstalling(key);
@@ -244,9 +254,10 @@ export default function PluginMarketPage() {
         if (!answer) return;
         code = answer;
       }
-      await loadCatalog();
+      await showChanges();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      await showChanges();
     } finally {
       setInstalling(null);
     }
@@ -257,9 +268,10 @@ export default function PluginMarketPage() {
     try {
       await call("admin:deletePlugin", { short: plugin.short });
       toast.success(t("plugin.market_uninstall_success", "Plugin uninstalled"));
-      await loadCatalog();
+      await showChanges();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      await showChanges();
     } finally {
       setDeletingPlugin(null);
     }

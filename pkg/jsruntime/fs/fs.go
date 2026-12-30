@@ -303,37 +303,37 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 	setSync("readFileSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePath(call.Argument(0).String(), false)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "readFile"))
 		}
 		data, err := m.nodeReadFile(path)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "readFile"))
 		}
 		return encodeFSData(vm, data, fsEncoding(call.Argument(1)))
 	})
 	setSync("writeFileSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePathNoFollow(call.Argument(0).String(), true)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "writeFile"))
 		}
-		data := buffer.Bytes(vm, call.Argument(1))
+		data := fsContent(vm, call.Argument(1), call.Argument(2))
 		if err := m.nodeWriteFile(path, data, fsMode(call.Argument(2), 0o666)); err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "writeFile"))
 		}
 		return goja.Undefined()
 	})
 	setSync("appendFileSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePath(call.Argument(0).String(), true)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "appendFile"))
 		}
 		file, err := m.nodeOpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, fsMode(call.Argument(2), 0o666))
 		if err == nil {
-			_, writeErr := file.Write(buffer.Bytes(vm, call.Argument(1)))
+			_, writeErr := file.Write(fsContent(vm, call.Argument(1), call.Argument(2)))
 			err = errors.Join(writeErr, file.Close())
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "appendFile"))
 		}
 		return goja.Undefined()
 	})
@@ -362,11 +362,11 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 	setSync("readdirSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePath(call.Argument(0).String(), false)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "readdir"))
 		}
 		entries, err := m.nodeReadDir(path)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "readdir"))
 		}
 		withTypes := fsWithFileTypes(call.Argument(1))
 		result := make([]any, 0, len(entries))
@@ -382,7 +382,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 	setSync("mkdirSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePathNoFollow(call.Argument(0).String(), true)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "mkdir"))
 		}
 		recursive := fsBooleanOption(call.Argument(1), "recursive")
 		if recursive {
@@ -391,14 +391,14 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeMkdir(path, fsMode(call.Argument(1), 0o777), false)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "mkdir"))
 		}
 		return goja.Undefined()
 	})
 	setSync("rmSync", func(call goja.FunctionCall) goja.Value {
 		path, err := m.resolveNodePathNoFollow(call.Argument(0).String(), true)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "rm"))
 		}
 		if fsBooleanOption(call.Argument(1), "recursive") {
 			err = m.nodeRemove(path, true)
@@ -406,7 +406,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeRemove(path, false)
 		}
 		if err != nil && !fsBooleanOption(call.Argument(1), "force") {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "rm"))
 		}
 		return goja.Undefined()
 	})
@@ -416,7 +416,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeRemove(path, false)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "unlink"))
 		}
 	})
 	setSync("rmdirSync", func(name string) {
@@ -425,7 +425,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeRemove(path, false)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "rmdir"))
 		}
 	})
 	setSync("renameSync", func(oldName, newName string) {
@@ -438,18 +438,18 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			}
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "rename"))
 		}
 	})
 	setSync("copyFileSync", func(sourceName, targetName string) {
 		if err := m.copyNodeFile(sourceName, targetName); err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "copyFile"))
 		}
 	})
 	setSync("realpathSync", func(name string) string {
 		path, err := m.resolveNodePath(name, false)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "realpath"))
 		}
 		return path
 	})
@@ -459,7 +459,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			path, err = m.nodeReadlink(path)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "readlink"))
 		}
 		return path
 	})
@@ -473,7 +473,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			}
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "symlink"))
 		}
 	})
 	setSync("truncateSync", func(name string, size int64) {
@@ -482,7 +482,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeTruncate(path, size)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "truncate"))
 		}
 	})
 	setSync("chmodSync", func(name string, mode uint32) {
@@ -491,7 +491,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeChmod(path, os.FileMode(mode))
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "chmod"))
 		}
 	})
 	setSync("utimesSync", func(name string, accessTime, modifyTime any) {
@@ -500,7 +500,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = m.nodeChtimes(path, fsTime(accessTime), fsTime(modifyTime))
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "utimes"))
 		}
 	})
 	setSync("mkdtempSync", func(prefix string) string {
@@ -509,24 +509,24 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			path, err = m.nodeMkdirTemp(path)
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "mkdtemp"))
 		}
 		return path
 	})
 	setSync("openSync", func(call goja.FunctionCall) goja.Value { return vm.ToValue(m.fsOpen(vm, call)) })
 	setSync("closeSync", func(fd int) {
 		if err := m.fsClose(fd); err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "close"))
 		}
 	})
 	setSync("fstatSync", func(fd int) goja.Value {
 		file, err := m.fsFile(fd)
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "fstat"))
 		}
 		info, err := file.Stat()
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "fstat"))
 		}
 		return fsStatObject(vm, info)
 	})
@@ -536,7 +536,7 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 			err = file.Sync()
 		}
 		if err != nil {
-			panic(vm.NewGoError(err))
+			panic(nodeErrorObject(vm, err, "fsync"))
 		}
 	})
 	setSync("readSync", func(call goja.FunctionCall) goja.Value { return vm.ToValue(m.fsRead(vm, call)) })
@@ -620,14 +620,17 @@ func (m *Module) attachFSPromises(vm *goja.Runtime, exports *goja.Object) {
 }
 
 func (m *Module) fsStat(vm *goja.Runtime, name string, follow bool) goja.Value {
-	path, err := m.resolveNodePathAt(name, m.Cwd(), false, map[bool]nodePathMode{true: nodePathFollowFinal, false: nodePathNoFollowFinal}[follow])
-	if err != nil {
-		panic(vm.NewGoError(err))
+	mode, operation := nodePathFollowFinal, "stat"
+	if !follow {
+		mode, operation = nodePathNoFollowFinal, "lstat"
 	}
-	var info os.FileInfo
-	info, err = m.nodeStat(path, follow)
+	path, err := m.resolveNodePathAt(name, m.Cwd(), false, mode)
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, operation))
+	}
+	info, err := m.nodeStat(path, follow)
+	if err != nil {
+		panic(nodeErrorObject(vm, err, operation))
 	}
 	return fsStatObject(vm, info)
 }
@@ -693,13 +696,21 @@ func fsEncoding(value goja.Value) string {
 		return ""
 	}
 	if object, ok := value.(*goja.Object); ok {
-		encoding := object.Get("encoding")
-		if goja.IsUndefined(encoding) || goja.IsNull(encoding) {
-			return ""
+		if encoding := bridge.Property(object, "encoding"); encoding != nil {
+			return encoding.String()
 		}
-		return encoding.String()
+		return ""
 	}
 	return value.String()
+}
+
+// fsContent returns the bytes to write for a script value: those of a buffer, or text in
+// the encoding that the options name.
+func fsContent(vm *goja.Runtime, value, options goja.Value) []byte {
+	if goja.IsString(value) {
+		return buffer.DecodeBytes(vm, value, vm.ToValue(fsEncoding(options)))
+	}
+	return buffer.Bytes(vm, value)
 }
 
 func encodeFSData(vm *goja.Runtime, data []byte, encoding string) goja.Value {
@@ -714,8 +725,7 @@ func fsMode(value goja.Value, fallback os.FileMode) os.FileMode {
 		return fallback
 	}
 	if object, ok := value.(*goja.Object); ok {
-		value = object.Get("mode")
-		if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
+		if value = bridge.Property(object, "mode"); value == nil {
 			return fallback
 		}
 	}
@@ -792,16 +802,16 @@ func (m *Module) copyNodeFile(sourceName, targetName string) error {
 func (m *Module) fsOpen(vm *goja.Runtime, call goja.FunctionCall) int {
 	path, err := m.resolveNodePath(call.Argument(0).String(), true)
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "open"))
 	}
 	flags := fsOpenFlags(call.Argument(1).String())
 	file, err := m.nodeOpenFile(path, flags, fsMode(call.Argument(2), 0o666))
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "open"))
 	}
 	fd, err := m.registerFile(file)
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "open"))
 	}
 	return fd
 }
@@ -918,25 +928,12 @@ func (m *Module) WriteResolved(path string, data []byte, mode os.FileMode) error
 func (m *Module) fsRead(vm *goja.Runtime, call goja.FunctionCall) int {
 	file, err := m.fsFile(int(call.Argument(0).ToInteger()))
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "read"))
 	}
-	object := call.Argument(1).ToObject(vm)
-	data := buffer.Bytes(vm, object)
-	offset := int(call.Argument(2).ToInteger())
-	length := int(call.Argument(3).ToInteger())
-	position := call.Argument(4)
-	if offset < 0 || length < 0 || offset+length > len(data) {
-		panic(vm.NewTypeError("buffer range is out of bounds"))
-	}
-	if !goja.IsNull(position) && !goja.IsUndefined(position) {
-		_, err = file.Seek(position.ToInteger(), io.SeekStart)
-	}
-	var count int
-	if err == nil {
-		count, err = file.Read(data[offset : offset+length])
-	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		panic(vm.NewGoError(err))
+	data := bufferPart(vm, buffer.Bytes(vm, call.Argument(1).ToObject(vm)), call.Argument(2), call.Argument(3))
+	count, err := positionArgument(call.Argument(4)).read(file, data)
+	if err != nil {
+		panic(nodeErrorObject(vm, err, "read"))
 	}
 	return count
 }
@@ -944,23 +941,79 @@ func (m *Module) fsRead(vm *goja.Runtime, call goja.FunctionCall) int {
 func (m *Module) fsWrite(vm *goja.Runtime, call goja.FunctionCall) int {
 	file, err := m.fsFile(int(call.Argument(0).ToInteger()))
 	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "write"))
 	}
-	data := buffer.Bytes(vm, call.Argument(1))
-	if call.Argument(1).ExportType().Kind() == 0 {
-		data = []byte(call.Argument(1).String())
-	}
-	if position := call.Argument(4); !goja.IsNull(position) && !goja.IsUndefined(position) {
-		_, err = file.Seek(position.ToInteger(), io.SeekStart)
-	}
+	data, position := writeArguments(vm, call.Arguments[min(1, len(call.Arguments)):])
+	count, err := position.write(file, data)
 	if err != nil {
-		panic(vm.NewGoError(err))
-	}
-	count, err := file.Write(data)
-	if err != nil {
-		panic(vm.NewGoError(err))
+		panic(nodeErrorObject(vm, err, "write"))
 	}
 	return count
+}
+
+// bufferPart returns the part of a buffer that a read or write names by offset and
+// length. Left out, they cover the whole buffer or the rest of it.
+func bufferPart(vm *goja.Runtime, data []byte, offset, length goja.Value) []byte {
+	index := func(value goja.Value) int64 {
+		at := value.ToInteger()
+		if at < 0 || at > int64(len(data)) {
+			panic(vm.NewTypeError("buffer range is out of bounds"))
+		}
+		return at
+	}
+	if given(offset) {
+		data = data[index(offset):]
+	}
+	if given(length) {
+		data = data[:index(length)]
+	}
+	return data
+}
+
+// writeArguments reads the arguments of a write after the file descriptor: a buffer with
+// offset, length and position, or text with position and encoding.
+func writeArguments(vm *goja.Runtime, arguments []goja.Value) ([]byte, filePosition) {
+	source := fsArgument(arguments, 0)
+	if goja.IsString(source) {
+		return fsContent(vm, source, fsArgument(arguments, 2)), positionArgument(fsArgument(arguments, 1))
+	}
+	data := bufferPart(vm, buffer.Bytes(vm, source), fsArgument(arguments, 1), fsArgument(arguments, 2))
+	return data, positionArgument(fsArgument(arguments, 3))
+}
+
+// filePosition is where a read or write starts: at a place in the file, which leaves the
+// file's current position alone, or at that position, which is a negative value.
+type filePosition int64
+
+func positionArgument(value goja.Value) filePosition {
+	if !given(value) {
+		return -1
+	}
+	return filePosition(value.ToInteger())
+}
+
+// read returns 0 at the end of the file.
+func (p filePosition) read(file *os.File, data []byte) (count int, err error) {
+	if p < 0 {
+		count, err = file.Read(data)
+	} else {
+		count, err = file.ReadAt(data, int64(p))
+	}
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return count, err
+}
+
+func (p filePosition) write(file *os.File, data []byte) (int, error) {
+	if p < 0 {
+		return file.Write(data)
+	}
+	return file.WriteAt(data, int64(p))
+}
+
+func given(value goja.Value) bool {
+	return value != nil && !goja.IsUndefined(value) && !goja.IsNull(value)
 }
 
 //go:embed promises.js

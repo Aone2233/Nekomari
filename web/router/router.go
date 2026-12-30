@@ -1,6 +1,7 @@
 package router
 
 import (
+	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/Aone2233/nekomari/web/api/admin"
 	"github.com/Aone2233/nekomari/web/api/client"
@@ -29,6 +30,7 @@ func Register(r *gin.Engine) {
 
 	public.Static(r.Group("/"), func(handlers ...gin.HandlerFunc) {
 		r.NoRoute(handlers...)
+		plugin.SetNotFound(handlers...)
 	})
 }
 

@@ -505,6 +505,9 @@ func (m *Module) randomFill(vm *goja.Runtime, call goja.FunctionCall, sync bool)
 			arguments = arguments[:len(arguments)-1]
 		}
 	}
+	if !sync && callback == nil {
+		invalidArgType(vm, "callback", "a function")
+	}
 	bufferValue := argAt(arguments, 0)
 	meta, ok := typedArrayMeta(vm, bufferValue)
 	if !ok {
@@ -522,8 +525,8 @@ func (m *Module) randomFill(vm *goja.Runtime, call goja.FunctionCall, sync bool)
 	if size == 0 {
 		size = length - offset
 	}
-	if offset < 0 || size < 0 || offset+size > length {
-		outOfRange(vm, "size + offset", fmt.Sprintf("It must be <= %d. Received %d", length, offset+size))
+	if size < 0 || size > length-offset {
+		outOfRange(vm, "size + offset", fmt.Sprintf("It must be <= %d. Received %d + %d", length, offset, size))
 	}
 	byteOffset := offset * meta.elemSize
 	byteCount := size * meta.elemSize

@@ -100,8 +100,12 @@ func (m *Module) Load(vm *goja.Runtime, module *goja.Object) {
 		userMicros, systemMicros := usage.UserCPU.Microseconds(), usage.SystemCPU.Microseconds()
 		if previous := call.Argument(0); !goja.IsUndefined(previous) && !goja.IsNull(previous) {
 			object := previous.ToObject(vm)
-			userMicros -= object.Get("user").ToInteger()
-			systemMicros -= object.Get("system").ToInteger()
+			if user := bridge.Property(object, "user"); user != nil {
+				userMicros -= user.ToInteger()
+			}
+			if system := bridge.Property(object, "system"); system != nil {
+				systemMicros -= system.ToInteger()
+			}
 		}
 		return vm.ToValue(map[string]int64{"user": max(userMicros, 0), "system": max(systemMicros, 0)})
 	})

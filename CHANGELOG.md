@@ -19,6 +19,65 @@ Nekomari's own.
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;
   the chunked upload now records the theme and its version too.
+- **A plugin's public page could hand out any file the panel can read.** Files next to a public page were
+  opened through symbolic links, so a link in that folder led anywhere, the panel's database included,
+  and no login was needed. A public page in the plugin's top folder also published `script.js`, the
+  manifest and whatever the plugin had written there, and an admin page below a public folder was public
+  too. Files are now opened only inside the plugin's folder or its storage, a page in the top folder
+  publishes nothing but itself, and admin pages stay private.
+- **A visitor's request could run with someone else's identity.** A plugin route that had to wait for its
+  turn read the request after the panel had already reused it for the next one, cookies and role
+  included. Each handler now gets its own copy.
+- **Request hooks could be walked around.** Any request that carried WebSocket upgrade headers skipped
+  them, and a hook that changed nothing still turned `//a/secret` into `/secret`. Now only the panel's own
+  WebSocket endpoints skip them, and an address the hook leaves alone stays as it was. A hook's
+  `remote_ip` follows the trusted-proxy setting instead of any `X-Forwarded-For` header.
+- **One plugin could end the whole panel, and end it again after every restart.** Leaving out an option of
+  a Node.js call was enough, and so was an RPC result that the script went on changing, or endless
+  recursion. Such a failure now stops only that plugin, which is disabled with the reason. The time limit
+  also covers what a script does after an `await`; before, an endless loop there blocked the plugin for
+  good.
+- **A plugin could keep the panel from stopping cleanly.** With a stream open, or an `unload()` that threw
+  or never returned, the shutdown counted as failed, which skips the final metric flush and holds back a
+  staged restore. Streams now end with the server, and `unload()` gets a limited time.
+- **A refused package had already destroyed the installed plugin.** Packages are now unpacked and checked
+  on the side, and one that is refused leaves the running plugin alone. An install cut short by a restart
+  is put right at the next start. A package that installs but fails to load, or that asks for new
+  permissions, still leaves the new version in place, disabled, and the message says so. A market package
+  is compared with its catalog entry before it is installed instead of afterwards.
+- **A plugin's saved on/off state could be lost without a word.** A damaged state file counted as empty and
+  was then overwritten, and a state that could not be written was reported as saved. The damaged file is
+  kept next to the new one, and a failed write is an error.
+- **A plugin that saves its own settings while it starts or stops ran into its own reload.** Saving settings
+  reloads the plugin. One that did so in `load()` or `unload()` stalled the panel's start for 30 seconds,
+  was left running but marked as off, or was started again while the panel shut down. What it saves there
+  is kept, and no reload follows.
+- **A plugin that was switched off kept its addresses.** One that had replaced the home page left a 404
+  there until the next restart, and no other plugin could take the address over. The panel's own page
+  comes back now, and the address is free.
+- **Responses of plugin routes and hooks were altered on the way.** Binary bodies arrive byte for byte,
+  repeated `Set-Cookie` headers survive, output written just before `res.end()` is sent, a stream keeps its
+  status and headers, and one viewer who stops reading no longer holds up everything else the plugin does.
+- **Async handlers were not waited for.** An async RPC method answered `{}` and a route whose handler
+  rejected ran into its timeout; both now give the real result. Hooks and cron jobs still are not awaited,
+  but their failures reach the plugin's log.
+- **Injected HTML could go missing or outlive its plugin.** The page kept the panel's own cache tag, so a
+  browser went on showing the copy from before a plugin was enabled or disabled. Compressed pages were not
+  injected, and certain letters in a title moved the insertion point.
+- **A backup could succeed and then be impossible to restore.** A restore refuses names with a colon or a
+  backslash and names that are not UTF-8, and one such file from a plugin made it refuse the whole archive.
+  The backup now stops and names the file, and plugin and theme packages with such names are not installed.
+  A dangling link no longer makes the backup fail, and tools that a plugin keeps in its data are still
+  executable after a restore.
+- **Notifications sent through a plugin had one attempt, no audit line, and the node's agent token in them.**
+  They now get the three attempts and the audit lines of the built-in channels, except that a message is not
+  sent again after a timeout because it may have arrived. The token is left out.
+- **Plugin settings pages could mislead or run foreign script.** An SVG icon could run script in the admin
+  page. Switching quickly between plugins could show one plugin's settings in another one's form. Typing
+  `1.05` into a number field gave `15`. Saving a notification channel a second time emptied its node and
+  ping-task selection. After a failed action the plugin list kept showing the old state.
+- **Failed plugin changes left no audit line.** Enabling a plugin runs its code even when it then fails, so a
+  failed enable or deletion is recorded, and so is a configuration that was saved before the reload failed.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 

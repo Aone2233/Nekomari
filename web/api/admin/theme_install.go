@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Aone2233/nekomari/internal/restorearchive"
 )
 
 // Only directory replacement and deletion need serialization. Slow downloads
@@ -128,6 +130,10 @@ func installThemeFiles(short string, files []*zip.File) error {
 
 func extractThemeEntry(root string, file *zip.File) error {
 	if !filepath.IsLocal(file.Name) || strings.Contains(file.Name, "\\") {
+		return errors.New("无效的主题文件路径")
+	}
+	// 恢复流程不接受的文件名会让之后的每个备份都无法使用。
+	if name := filepath.ToSlash(filepath.Clean(file.Name)); name != "." && !restorearchive.ValidName(name) {
 		return errors.New("无效的主题文件路径")
 	}
 	path := filepath.Join(root, file.Name)

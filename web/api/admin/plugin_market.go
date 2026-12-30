@@ -345,13 +345,18 @@ func InstallPluginFromMarket(c *gin.Context) {
 		api.RespondError(c, http.StatusInternalServerError, "Failed to save temporary plugin file")
 		return
 	}
+	manifest, err := plugin.PackageManifest(tempPath)
+	if err != nil {
+		api.RespondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if manifest.Short != selected.Short || manifest.Version != selected.Version {
+		api.RespondError(c, http.StatusBadRequest, "Plugin manifest does not match the market catalog")
+		return
+	}
 	installed, err := installPluginPackage(c, tempPath, "market source "+source.ID+" "+selected.Download)
 	if err != nil {
 		respondPluginInstallError(c, err)
-		return
-	}
-	if installed.Short != selected.Short || installed.Version != selected.Version {
-		api.RespondError(c, http.StatusBadRequest, "Plugin manifest does not match the market catalog")
 		return
 	}
 	api.RespondSuccessMessage(c, "Plugin installed from market", installed)

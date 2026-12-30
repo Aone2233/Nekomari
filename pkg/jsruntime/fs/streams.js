@@ -13,6 +13,7 @@
 		const end = options.end; // inclusive byte position; undefined means EOF
 		let fd = null;
 		let position = start;
+		let reading = false;
 		let finished = false;
 		let openEmitted = false;
 
@@ -39,15 +40,19 @@
 			source.destroy(err);
 		}
 
+		// Opening the file starts a read, and so does the first consumer. Two at once would
+		// deliver the same bytes twice.
 		function readChunk() {
-			if (fd === null || finished) return;
+			if (fd === null || finished || reading) return;
 			if (end != null && position > end) {
 				finish();
 				return;
 			}
 			const remaining = end == null ? highWaterMark : Math.min(highWaterMark, end - position + 1);
 			const buffer = Buffer.alloc(remaining);
+			reading = true;
 			fs.read(fd, buffer, 0, remaining, position, (err, bytesRead) => {
+				reading = false;
 				if (err) {
 					fail(err);
 					return;
