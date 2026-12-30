@@ -423,6 +423,16 @@ go test ./utils/geoip/ -count=1 -run '^TestIpInfo$|^TestIpApi$|^TestGeojs$' -v
 go test ./utils/geoip/ -count=1 -run '^TestMmdb$|^TestUpdateDatabase' -v
 ```
 
+### The allocation budget of an agent report
+
+`TestGenerateReportAllocationBudget` (`agent/monitoring`) limits how many allocations one
+report may cost. It used to include counting the machine's sockets. Linux reads two totals for
+that, but on Windows gopsutil formats the addresses of every open socket, so the result followed
+the load of the runner: on 2026-12-30 the same agent measured between 1001 and 1274 against a
+limit of 1000, and the rerun of one failed job failed as well. The test now gives the report a
+fixed socket count and allows 450 on Linux and Windows. No test limits what counting the sockets
+costs on Windows.
+
 ## Checking a deployed page in a real browser
 
 Two features so far were "implemented, released, and wrong" in ways no suite caught, so opening
