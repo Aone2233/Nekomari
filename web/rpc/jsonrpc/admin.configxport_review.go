@@ -115,7 +115,6 @@ func configImportReviewToken(tx *gorm.DB, document configxport.Document) (string
 	// credential and imported configuration participate in the review, so an
 	// unrelated heartbeat does not continually invalidate the operator's plan.
 	clientRecords := make([]map[string]any, 0, len(clients))
-	fields := append(append([]string{}, exportClientFields...), "token")
 	type addressFamilyState struct {
 		UUID    string
 		HasIPv4 bool
@@ -123,7 +122,7 @@ func configImportReviewToken(tx *gorm.DB, document configxport.Document) (string
 	}
 	families := make([]addressFamilyState, 0, len(clients))
 	for _, client := range clients {
-		record, err := toRecord(client, fields)
+		record, err := clientRecord(client, true)
 		if err != nil {
 			return "", errors.New("cannot inspect configuration for preview")
 		}

@@ -89,6 +89,7 @@ jobs:
           python script/users.browser.spec.py
           python script/site-backup.browser.spec.py
           python script/client-token.browser.spec.py
+          python script/node-token.browser.spec.py
           python script/plugin-admin.browser.spec.py
 
   # The fixtures above mount one component against stubs. This job boots the

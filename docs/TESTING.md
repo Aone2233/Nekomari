@@ -62,6 +62,7 @@ python script/number-picker.browser.spec.py
 python script/remote-file-tree.browser.spec.py
 python script/account-sso-2fa.browser.spec.py
 python script/client-token.browser.spec.py
+python script/node-token.browser.spec.py
 python script/node-events.browser.spec.py
 ```
 
@@ -78,6 +79,7 @@ python script/node-events.browser.spec.py
 | `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, and selection and context-menu targeting |
 | `account-sso-2fa.browser.spec.py` | `pages/admin/account` | the SSO bind/unbind buttons against the `RequireSensitive2FA` gate: an account without a factor keeps the bare URL and is shown no prompt, an account with one gets the OTP dialog, an empty code sends no request at all, the code reaches the query percent-encoded, and a `401` renders the server's message instead of navigating away to a raw JSON page |
 | `client-token.browser.spec.py` | `pages/admin/nodeTable/RotateTokenButton` | independent recovery consent, optional TOTP, duplicate-submit exclusion, no automatic replay after refusal/lost response, secret disposal and mobile-dark in-page behavior |
+| `node-token.browser.spec.py` | `pages/admin/nodeTable/NodeActions` with the real RPC client | the install dialog reading the token once per opening, whatever options are changed; no command and no copy button without a token; the prompt after a refusal, a wrong code corrected, a code sent once, a failed read retried; the edit dialog reading nothing until asked; the token gone on closing; no install or edit button for a viewer; a 360 px dark Chinese prompt |
 | `node-events.browser.spec.py` | `components/NodeEventTimeline` | no `admin:getEvents` call for a visitor, a viewer, an operator or an account still loading; rows with zone-labelled times; "nothing recorded" and "could not be read" as different answers; "Show more" growing the list and a failure keeping it; a late answer not landing on another node; a 360 px dark Chinese page without clipping |
 
 **On Windows, `npm run build` can die with `[vite:esbuild-transpile] remove

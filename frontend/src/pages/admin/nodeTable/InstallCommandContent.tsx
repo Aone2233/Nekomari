@@ -19,6 +19,7 @@ import {
   quoteShellArg,
   quoteShellArgs,
 } from "@/utils/shellQuote";
+import { NodeToken } from "./NodeToken";
 
 /**
  * The "install this node" dialog: builds the one-liner the panel hands out, per
@@ -123,7 +124,7 @@ function InstallCommandForm({ node, settings, snapshot }: InstallCommandProps & 
   const [enableMonthRotate, setEnableMonthRotate] = React.useState(false);
   const [enableInstallVersion, setEnableInstallVersion] = React.useState(snapshot);
 
-  const generateCommand = () => {
+  const generateCommand = (token: string) => {
     const host = function () {
       if (!settings.script_domain) {
         return window.location.origin;
@@ -133,7 +134,6 @@ function InstallCommandForm({ node, settings, snapshot }: InstallCommandProps & 
       }
       return `http://${settings.script_domain.replace(/\/+$/, "")}`;
     }();
-    const token = node.token || "";
     let args = ["-e", host, "-t", token];
     // 根据安装选项生成参数
     if (installOptions.disableWebSsh) {
@@ -869,23 +869,25 @@ function InstallCommandForm({ node, settings, snapshot }: InstallCommandProps & 
             <label className="text-base font-bold">
               {t("admin.nodeTable.generatedCommand", "生成的指令")}
             </label>
-            <div className="relative">
-              <TextArea
-                disabled
-                className="w-full"
-                style={{ minHeight: "80px" }}
-                value={generateCommand()}
-              />
-            </div>
-          </Flex>
-          <Flex justify="center">
-            <Button
-              style={{ width: "100%" }}
-              onClick={() => copyToClipboard(generateCommand())}
-            >
-              <Copy size={16} />
-              {t("common.copy")}
-            </Button>
+            <NodeToken uuid={node.uuid}>
+              {(token) => (
+                <>
+                  <TextArea
+                    disabled
+                    className="w-full"
+                    style={{ minHeight: "80px" }}
+                    value={generateCommand(token)}
+                  />
+                  <Button
+                    style={{ width: "100%" }}
+                    onClick={() => copyToClipboard(generateCommand(token))}
+                  >
+                    <Copy size={16} />
+                    {t("common.copy")}
+                  </Button>
+                </>
+              )}
+            </NodeToken>
           </Flex>
         </div>
       </Dialog.Content>

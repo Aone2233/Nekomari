@@ -36,6 +36,7 @@ import { IcmpCapabilityBadge } from "@/components/admin/IcmpCapabilityBadge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatBytes, stringToBytes } from "@/utils/unitHelper";
 import { requireClientMutationSuccess } from "./mutationResult";
+import { NodeToken } from "./NodeToken";
 
 type FormProps = { node: NodeDetail; onSaved: () => void };
 
@@ -289,6 +290,7 @@ export function EditContent({ node, onSaved }: FormProps) {
   const privateRemarkRef = React.useRef<HTMLTextAreaElement>(null);
   const [hidden, setHidden] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showToken, setShowToken] = useState(false);
   const [traffic_limit, setTrafficLimit] = useState(0);
   const [traffic_limit_type, setTrafficLimitType] = useState("sum");
   // 账期：面板是否定义这个节点的周期。默认 agent 表示面板不定义，由节点自己的
@@ -406,11 +408,17 @@ export function EditContent({ node, onSaved }: FormProps) {
             <label className="block mb-1 text-sm font-medium text-muted-foreground">
               {t("admin.nodeEdit.token", "Token 令牌")}
             </label>
-            <TextField.Root
-              value={node.token}
-              placeholder={t("admin.nodeEdit.tokenPlaceholder", "请输入 Token")}
-              readOnly
-            />
+            {showToken ? (
+              <NodeToken uuid={node.uuid} autoFocus>
+                {(token) => (
+                  <TextField.Root value={token} aria-label={t("admin.nodeEdit.token")} readOnly autoFocus />
+                )}
+              </NodeToken>
+            ) : (
+              <Button variant="soft" onClick={() => setShowToken(true)}>
+                {t("admin.nodeEdit.showToken")}
+              </Button>
+            )}
           </div>
           <div>
             <label className="mb-1 text-sm font-medium text-muted-foreground flex items-center">

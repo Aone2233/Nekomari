@@ -2737,7 +2737,10 @@ lets its holder post as that node, so this was a one-call path from "read-only
 account" to "operate the fleet". Now only a human administrator session sees it,
 and the API-key behaviour it already had is covered by its own test. **Production
 was not exposed**: it holds one `admin` account and no viewer or operator, and its
-logs show no 401/403 in the last eight hours.
+logs show no 401/403 in the last eight hours. **Since 2026-12-30 (not yet released)
+that session does not see it either**: no answer that describes a node carries its
+token, and `admin:getClientToken`, which asks accounts with 2FA for a code, is the way
+to read one ([`AUTH-HARDENING.md`](./AUTH-HARDENING.md#where-an-agent-token-can-be-read)).
 
 **Account count is bounded (2026-12-07, fixed on main, not yet released):** nothing
 limited how many accounts a panel held, and `ListUsers` returns every row without

@@ -9,8 +9,10 @@ import (
 
 // Client represents a registered client device
 type Client struct {
-	UUID             string `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
-	Token            string `json:"token,omitempty" gorm:"type:varchar(255);unique;not null"`
+	UUID string `json:"uuid,omitempty" gorm:"type:varchar(36);primaryKey"`
+	// Token is the credential the agent signs in with, so it is never serialized. What has
+	// to carry it names it: admin:getClientToken and the export with credentials do.
+	Token            string `json:"-" gorm:"type:varchar(255);unique;not null"`
 	Name             string `json:"name" gorm:"type:varchar(100)"`
 	CpuName          string `json:"cpu_name" gorm:"type:varchar(100)"`
 	Virtualization   string `json:"virtualization" gorm:"type:varchar(50)"`

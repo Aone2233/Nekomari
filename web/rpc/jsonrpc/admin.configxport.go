@@ -47,8 +47,7 @@ var (
 		"public_remark", "remark", "region",
 	}
 	// A client's `token` is deliberately absent from the list above, and so is anything else that
-	// authenticates it. `exportClientFieldsWithSecrets` is what an explicit secrets export uses.
-	exportClientSecretFields = []string{"token"}
+	// authenticates it. `clientRecord` is what adds it for an explicit secrets export.
 
 	exportPingTaskFields = []string{
 		"id", "name", "clients", "default_on", "type", "target", "reference", "interval", "weight",
@@ -104,19 +103,28 @@ func (s exportStore) ExportClients(includeSecrets bool) ([]map[string]any, error
 	if err := db.Order("uuid asc").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	fields := exportClientFields
-	if includeSecrets {
-		fields = append(append([]string{}, exportClientFields...), exportClientSecretFields...)
-	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		record, err := toRecord(row, fields)
+		record, err := clientRecord(row, includeSecrets)
 		if err != nil {
 			return nil, fmt.Errorf("client %s: %w", row.UUID, err)
 		}
 		out = append(out, record)
 	}
 	return out, nil
+}
+
+// clientRecord renders a node's exportable fields. The model does not serialize the agent
+// token, so a caller whose record has to carry it asks for it here.
+func clientRecord(client models.Client, includeToken bool) (map[string]any, error) {
+	record, err := toRecord(client, exportClientFields)
+	if err != nil {
+		return nil, err
+	}
+	if includeToken {
+		record["token"] = client.Token
+	}
+	return record, nil
 }
 
 func (s exportStore) ExportPingTasks() ([]map[string]any, error) {

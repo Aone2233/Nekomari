@@ -99,6 +99,8 @@ DB model: session-authorized node reads/install commands and secret exports
 are not redesigned here. A dialog displaying a response once is **not** proof
 of digest-only storage, universal step-up on legacy reads or memory erasure.
 Protect the database, backups, browser session and clipboard accordingly.
+(Since 2026-12-30 node reads no longer contain the token, and the install command asks for
+the step-up: [`AUTH-HARDENING.md`](./AUTH-HARDENING.md#where-an-agent-token-can-be-read).)
 
 ## Compatibility and rollback
 

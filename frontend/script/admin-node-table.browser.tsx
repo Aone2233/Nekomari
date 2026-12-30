@@ -114,10 +114,15 @@ const settingsPayload = {
   custom_head: "",
 };
 
-window.fetch = async (input: RequestInfo | URL) => {
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   urlCalls.push(url);
 
+  if (url === "/api/rpc2") {
+    const { id, method, params } = JSON.parse(String(init?.body));
+    if (method !== "admin:getClientToken") throw new Error(`Unexpected RPC method: ${method}`);
+    return Response.json({ jsonrpc: "2.0", id, result: { token: `token-of-${params.uuid}` } });
+  }
   if (url === "/api/version") {
     const version = fixtureWindow.backendVersions?.shift() ?? "v1.8.10";
     return Response.json({ status: "success", data: { version } });
