@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/mattn/go-sqlite3"
@@ -21,8 +20,6 @@ import (
 )
 
 func TestHistoryPagingBoundsAndRetention(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	const prefix = "history-test-"
 	t.Cleanup(func() {
@@ -102,8 +99,6 @@ func TestHistoryPagingBoundsAndRetention(t *testing.T) {
 }
 
 func TestHistoryIndexSupportsBoundedKeyset(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	var plan []struct{ Detail string }
 	if err := db.Raw(`EXPLAIN QUERY PLAN SELECT rowid, substr(CAST(client AS TEXT), 1, 36) AS client, CASE WHEN octet_length(client) <= 128 AND instr(CAST(client AS BLOB), x'00') = 0 THEN CAST(client AS TEXT) ELSE '' END AS client_full FROM task_results AS r WHERE task_id = ? AND (r.client, rowid) > (?, ?) ORDER BY r.client, rowid LIMIT ?`, "task", "client", 1, HistoryResultPageSize+1).Scan(&plan).Error; err != nil {
@@ -271,8 +266,6 @@ func TestHistoryTaskCursorHandlesTiedOrders(t *testing.T) {
 }
 
 func TestHistoryDetailAndByteChunks(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	id := "history-chunk-test"
 	t.Cleanup(func() {
@@ -493,8 +486,6 @@ func TestHistorySummaryCountsEveryResult(t *testing.T) {
 }
 
 func TestHistoryOversizedFieldsDoNotMaterialize(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	const id = "history-oversized-test"
 	t.Cleanup(func() {
@@ -538,8 +529,6 @@ func TestHistoryOversizedFieldsDoNotMaterialize(t *testing.T) {
 }
 
 func TestHistoryLargeFieldBoundaries(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	const id = "history-field-limit"
 	t.Cleanup(func() {
@@ -574,8 +563,6 @@ func TestHistoryLargeFieldBoundaries(t *testing.T) {
 }
 
 func TestHistoryConnectionLimitRestored(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task-history-test?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	sqlDB, err := db.DB()
 	if err != nil {

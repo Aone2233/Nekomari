@@ -15,6 +15,7 @@ func getHandler(name string) Handler {
 // 重复注册
 func TestRegisterDuplicateAndReserved(t *testing.T) {
 	name := "sample.method"
+	t.Cleanup(func() { Unregister(name) })
 	// first register should succeed
 	if err := Register(name, func(ctx context.Context, req *JsonRpcRequest) (any, *JsonRpcError) { return "ok", nil }); err != nil {
 		t.Fatalf("first Register failed: %v", err)
@@ -31,6 +32,7 @@ func TestRegisterDuplicateAndReserved(t *testing.T) {
 
 func TestRegisterWithoutMetadataIsDiscoverable(t *testing.T) {
 	method := "sample.noMeta"
+	t.Cleanup(func() { Unregister(method) })
 	if err := Register(method, func(context.Context, *JsonRpcRequest) (any, *JsonRpcError) {
 		return map[string]any{"ok": true}, nil
 	}); err != nil {
@@ -69,10 +71,13 @@ func TestInternalMethods(t *testing.T) {
 func TestRpcHelp(t *testing.T) {
 	// Register a method with metadata
 	method := "demo.echo"
-	RegisterWithMeta(method, func(ctx context.Context, req *JsonRpcRequest) (any, *JsonRpcError) {
+	t.Cleanup(func() { Unregister(method) })
+	if err := RegisterWithMeta(method, func(ctx context.Context, req *JsonRpcRequest) (any, *JsonRpcError) {
 		v, _ := GetParamAs[string](req, "v")
 		return v, nil
-	}, &MethodMeta{Summary: "echo back string", Description: "Returns the provided string parameter v", Params: []ParamMeta{{Name: "v", Type: "string", Required: false, Description: "value to echo"}}, Returns: "string"})
+	}, &MethodMeta{Summary: "echo back string", Description: "Returns the provided string parameter v", Params: []ParamMeta{{Name: "v", Type: "string", Required: false, Description: "value to echo"}}, Returns: "string"}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Query single method
 	resp := Call(1, "rpc.help", map[string]any{"method": method})

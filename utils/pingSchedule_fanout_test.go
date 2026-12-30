@@ -16,6 +16,7 @@ func TestPlanFanoutSkipsFollowers(t *testing.T) {
 		{Id: 2, Type: "icmp", Target: "1.1.1.1", Interval: 60, Clients: models.StringArray{"node-a"}},
 		{Id: 3, Type: "icmp", Target: "8.8.8.8", Interval: 60, Clients: models.StringArray{"node-a"}},
 	}
+	useOwnLedger(t)
 	before := fanout.Default.Len()
 	skip, _ := m.planFanout(tasks, 60)
 	if len(skip) != 1 {

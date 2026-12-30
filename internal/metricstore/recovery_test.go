@@ -47,6 +47,8 @@ func prepareRecoveryTest(t *testing.T) {
 		store = previousStore
 		storeFingerprint = previousFingerprint
 		storeMu.Unlock()
+		// The last report of a node is kept outside the store, and other tests use the same name.
+		clearReportTrafficStates()
 	})
 }
 

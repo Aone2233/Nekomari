@@ -35,15 +35,13 @@ func TestV2BasicInfoStoresICMPCapability(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			uuid := "client-icmp-" + tc.reported
-			if err := db.Create(&models.Client{
+			createNode(t, models.Client{
 				UUID:      uuid,
 				Token:     "token-" + tc.reported,
 				Name:      "client_" + tc.reported,
 				CreatedAt: now,
 				UpdatedAt: now,
-			}).Error; err != nil {
-				t.Fatalf("create client: %v", err)
-			}
+			})
 
 			params, _ := json.Marshal(map[string]interface{}{
 				"info": map[string]interface{}{
@@ -83,15 +81,13 @@ func TestV2BasicInfoLeavesICMPCapabilityEmptyWhenAbsent(t *testing.T) {
 	db := dbcore.GetDBInstance()
 	now := time.Now().UTC()
 	const uuid = "client-icmp-absent"
-	if err := db.Create(&models.Client{
+	createNode(t, models.Client{
 		UUID:      uuid,
 		Token:     "token-absent",
 		Name:      "client_absent",
 		CreatedAt: now,
 		UpdatedAt: now,
-	}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	})
 
 	// The shape an older agent sends: no icmp_capability key at all.
 	resp := handleV2RPC(uuid, v2.RawRequest{

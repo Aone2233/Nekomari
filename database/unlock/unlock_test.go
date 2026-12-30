@@ -174,6 +174,10 @@ func TestLoadVisibleAdminReadsHiddenNodes(t *testing.T) {
 func TestSaveRoundTripsThroughLoadVisible(t *testing.T) {
 	const uuid = "unlock-roundtrip"
 	db := dbcore.GetDBInstance()
+	t.Cleanup(func() {
+		db.Where("uuid = ?", uuid).Delete(&models.UnlockReport{})
+		db.Where("uuid = ?", uuid).Delete(&models.Client{})
+	})
 	if err := db.Create(&models.Client{UUID: uuid, Name: "roundtrip", Token: "test-only-token-unlock-roundtrip"}).Error; err != nil {
 		t.Fatal(err)
 	}

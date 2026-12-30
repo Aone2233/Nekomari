@@ -454,6 +454,24 @@ costs on Windows.
 
 ## Tests that share state
 
+The tests of a package run in one process, and each one finds what the others have left. It has to pass
+alone, twice in a row and in any order, so it removes what it adds:
+
+| Shared by the tests of a package | What a test does about it |
+|---|---|
+| The panel's database. A process opens it once, and not again after it was closed | Leave it to `TestMain`. A test that sets `flags.DatabaseFile` chooses the database only if it is the first to need one |
+| Rows in it | Remove them in `t.Cleanup`, as `createNode` in `web/api/client` and `createPingTasks` in `database/tasks` do |
+| An in-memory database with a name. It lasts as long as a connection to it | Close it in `t.Cleanup` |
+| What the code keeps in memory, such as the last report of each node, the fan-out plans or the RPC methods | Use `useReportTestStore` in `internal/metricstore`, `useOwnLedger` in `utils` and `Unregister` in `pkg/rpc` |
+| What a process settles once, such as where its theme cache is, and work that goes on after the test | Run in a child process, as in `internal/server` and `web/rpc/jsonrpc` |
+| The directory of the package | `t.Chdir(t.TempDir())` before anything writes to `./data` |
+
+On 2026-12-30, 49 tests did not pass like that, and now do. They were in `database/clients`,
+`database/models`, `database/tasks`, `database/unlock`, `internal/metricstore`, `internal/migrations`,
+`internal/plugin`, `internal/server`, `pkg/rpc`, `utils`, `utils/messageSender`, `web/api/client` and
+`web/mcp`. CI runs these packages once and in the order of their files, so it would not notice a new
+one there. The commands below do.
+
 All tests of `web/rpc/jsonrpc` run in one process and use one in-memory database, which
 `TestMain` opens. Whatever a test leaves behind, in a table or in a variable of the package, is
 found by the tests that run after it. Until 2026-12-30 four of them failed in some orders or when

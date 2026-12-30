@@ -52,12 +52,10 @@ func TestIngestFeedsTheCycleShadow(t *testing.T) {
 	})
 
 	const uuid = "node-cycle-shadow"
-	if err := db.Create(&models.Client{
+	createNode(t, models.Client{
 		UUID: uuid, Token: "token-cycle-shadow", Name: "shadow",
 		CycleMode: "monthly", CycleResetDay: 11, CycleTimezone: "UTC",
-	}).Error; err != nil {
-		t.Fatalf("create node: %v", err)
-	}
+	})
 
 	reportAt := func(at time.Time, up, down, cycleUp, cycleDown int64) v2.Report {
 		return v2.Report{
@@ -149,12 +147,10 @@ func TestIngestFeedsTheCycleShadow(t *testing.T) {
 	// reason the fleet experiment is only readable after one full period boundary: a node configured
 	// mid-cycle has no way to know what it missed.
 	const rebooted = "node-cycle-rebooted"
-	if err := db.Create(&models.Client{
+	createNode(t, models.Client{
 		UUID: rebooted, Token: "token-cycle-rebooted", Name: "rebooted",
 		CycleMode: "monthly", CycleResetDay: 11, CycleTimezone: "UTC",
-	}).Error; err != nil {
-		t.Fatalf("create rebooted node: %v", err)
-	}
+	})
 	before := reportAt(first, 39_000_000_000, 8_900_000_000, 0, 0)
 	before.BootIDHash = "before00before00"
 	before.CounterScope = "1111111111111111"

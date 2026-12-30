@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/utils/messageSender/factory"
 	"gorm.io/driver/sqlite"
@@ -44,7 +45,10 @@ func TestOperationalNoticeAvailabilityAndErrorRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	t.Cleanup(func() {
+		config.SetDb(dbcore.GetDBInstance())
+		_ = sqlDB.Close()
+	})
 	previous := currentProvider
 	t.Cleanup(func() { currentProvider = previous })
 	sender := &operationalTestSender{name: "test"}

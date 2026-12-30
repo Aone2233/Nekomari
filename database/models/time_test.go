@@ -12,6 +12,17 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// closeAfterTest closes an in-memory database. It lives as long as a connection to it does, so
+// without this a second run of the test would find the tables of the first.
+func closeAfterTest(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+}
+
 func TestTimeFieldsStoreAndSerializeAsUTCWithNanoseconds(t *testing.T) {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
@@ -21,6 +32,7 @@ func TestTimeFieldsStoreAndSerializeAsUTCWithNanoseconds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+	closeAfterTest(t, db)
 	if err := db.AutoMigrate(&Log{}); err != nil {
 		t.Fatalf("migrate log: %v", err)
 	}
@@ -53,6 +65,7 @@ func TestNullableTimeFieldReadsAndSerializesNull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+	closeAfterTest(t, db)
 	if err := db.AutoMigrate(&Client{}); err != nil {
 		t.Fatalf("migrate client: %v", err)
 	}
