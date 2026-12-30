@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -359,38 +360,26 @@ func TestRecordCycleShadowNeedsAPanelDefinedPeriod(t *testing.T) {
 	}
 }
 
-func TestRecordAddressEventIgnoresFailedProbes(t *testing.T) {
+func TestAddressChangesIgnoresFailedProbes(t *testing.T) {
 	db := openEventTestDB(t)
-	ctx := context.Background()
 
-	// A round where the v6 probe failed reports an empty family; only v4 is compared.
-	if err := recordAddressEventOn(ctx, db, "node-a", map[string]interface{}{"ipv4": "1.1.1.1"}); err != nil {
-		t.Fatalf("same address: %v", err)
-	}
-	if got := countEvents(t, db, eventlog.KindIPChange); got != 0 {
-		t.Fatalf("an unchanged address is not an event, got %d", got)
-	}
-
-	if err := recordAddressEventOn(ctx, db, "node-a", map[string]interface{}{"ipv4": "2.2.2.2"}); err != nil {
-		t.Fatalf("changed address: %v", err)
-	}
-	if got := countEvents(t, db, eventlog.KindIPChange); got != 1 {
-		t.Fatalf("a changed address must record one event, got %d", got)
-	}
-	var event models.Event
-	if err := db.Where("kind = ?", eventlog.KindIPChange).Take(&event).Error; err != nil {
-		t.Fatalf("load event: %v", err)
-	}
-	if event.Detail != `{"ipv4":["1.1.1.1","2.2.2.2"]}` {
-		t.Fatalf("detail = %q", event.Detail)
-	}
-
-	// An unknown node registers before it reports: nothing to compare, and no row invented.
-	if err := recordAddressEventOn(ctx, db, "node-unknown", map[string]interface{}{"ipv4": "9.9.9.9"}); err != nil {
-		t.Fatalf("unknown node: %v", err)
-	}
-	if got := countEvents(t, db, eventlog.KindIPChange); got != 1 {
-		t.Fatalf("an unknown node must not record an event, got %d", got)
+	for _, tc := range []struct {
+		name, uuid, ipv4 string
+		want             map[string][2]string
+	}{
+		// A round where the v6 probe failed reports an empty family; only v4 is compared.
+		{"an unchanged address", "node-a", "1.1.1.1", nil},
+		{"a changed address", "node-a", "2.2.2.2", map[string][2]string{"ipv4": {"1.1.1.1", "2.2.2.2"}}},
+		// An unknown node registers before it reports: nothing to compare, and no change invented.
+		{"an unknown node", "node-unknown", "9.9.9.9", nil},
+	} {
+		got, err := addressChanges(db, tc.uuid, map[string]interface{}{"ipv4": tc.ipv4})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !maps.Equal(got, tc.want) {
+			t.Fatalf("%s: changes = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

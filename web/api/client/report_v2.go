@@ -117,7 +117,7 @@ func handleV2RPCOperation(ctx context.Context, uuid string, req v2.RawRequest, a
 		}
 		params.Info["uuid"] = uuid
 		appendClientRegionFromGeoIP(params.Info)
-		if err := admit(func() error { return clients.SaveClientInfoContext(ctx, params.Info) }); err != nil {
+		if err := admit(func() error { return saveClientBasicInfo(ctx, uuid, params.Info) }); err != nil {
 			return failure("failed to save basic info", err)
 		}
 		return v2.Success(req.ID, gin.H{"status": "success"})
