@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
+	"github.com/Aone2233/nekomari/internal/sharelink"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
@@ -142,6 +144,9 @@ func renderResponse(c *gin.Context, cfg *bindConfig, resp *rpc.JsonRpcResponse) 
 		if refusal, ok := resp.Error.Data.(*api.Sensitive2FAError); ok {
 			api.RespondSensitive2FAError(c, rpcErrorHTTPStatus(resp.Error.Code), refusal)
 			return
+		}
+		if refused, ok := resp.Error.Data.(*sharelink.RefusedError); ok {
+			api.SetRetryAfter(c, time.Duration(refused.RetryAfter)*time.Second)
 		}
 		out := gin.H{"status": "error", "message": resp.Error.Message}
 		if key := resp.Error.LocalizationKey(); key != "" {

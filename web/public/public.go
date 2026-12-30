@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/internal/sharelink"
 	"github.com/gin-gonic/gin"
 )
 
@@ -906,42 +908,9 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 			c.Status(http.StatusNotFound)
 			return
 		}
-		//
-		func() {
-			tempKey := c.Query("temp_key")
-			if tempKey == "" {
-				return
-			}
-
-			tempKeyExpireTime, err := config.GetAs[int64]("tempory_share_token_expire_at", 0)
-			if err != nil {
-				return
-			}
-			allowTempKey, err := config.GetAs[string]("tempory_share_token", "")
-			if err != nil {
-				return
-			}
-
-			if allowTempKey == "" || tempKey != allowTempKey {
-				return
-			}
-			now := time.Now().Unix()
-			if tempKeyExpireTime < now {
-				return
-			}
-			expireSeconds := int(tempKeyExpireTime - now)
-			if expireSeconds > 0 {
-				c.SetCookie(
-					"temp_key",    // key
-					tempKey,       // value
-					expireSeconds, // maxAge（秒）
-					"/",           // path
-					"",            // domain
-					false,         // secure
-					false,         // httpOnly
-				)
-			}
-		}()
+		if key := c.Query(sharelink.KeyName); key != "" && !openShareLink(c, key) {
+			return
+		}
 		reqPath := c.Request.URL.Path
 		if reqPath == "/" {
 			serveIndex(c)
@@ -982,6 +951,39 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 		// 路由 (如 /dashboard, /settings) -> 返回 index.html
 		serveIndex(c)
 	})
+}
+
+// openShareLink keeps the key of a share link in a cookie if it is right. A page is served with
+// a wrong key too, and its API requests are refused then. It reports false if it has answered
+// the request itself: too many wrong keys came from the address to look at this one.
+func openShareLink(c *gin.Context, key string) bool {
+	expires, err := sharelink.Check(c.ClientIP(), key)
+	if err == nil {
+		if maxAge := int(expires.Unix() - time.Now().Unix()); maxAge > 0 {
+			c.SetCookie(
+				sharelink.KeyName, // key
+				key,               // value
+				maxAge,            // maxAge（秒）
+				"/",               // path
+				"",                // domain
+				false,             // secure
+				false,             // httpOnly
+			)
+		}
+		return true
+	}
+	var refused *sharelink.RefusedError
+	if !errors.As(err, &refused) || refused.RetryAfter == 0 {
+		return true
+	}
+	if private, err := config.GetAs[bool](config.PrivateSiteKey, false); err == nil && !private {
+		// Nobody needs a key to see this page.
+		return true
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("Retry-After", strconv.Itoa(refused.RetryAfter))
+	c.String(http.StatusTooManyRequests, refused.Error())
+	return false
 }
 
 // sniffFaviconType 按内容判断 favicon 的真实类型。

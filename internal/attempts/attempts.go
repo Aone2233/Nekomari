@@ -268,6 +268,12 @@ func (l *Limiter) Stats() (buckets, held int) {
 	return buckets, held
 }
 
+// Seconds turns a delay into whole seconds for a Retry-After header. It rounds up, and is never
+// below one.
+func Seconds(delay time.Duration) int {
+	return max(1, int(math.Ceil(delay.Seconds())))
+}
+
 // spent is how long until every bucket holds a token again, or 0 if they do.
 func spent(buckets []*bucket) (retryAfter time.Duration) {
 	for _, b := range buckets {

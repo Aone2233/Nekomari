@@ -463,3 +463,13 @@ func TestTakeUsesATryUp(t *testing.T) {
 		}
 	})
 }
+
+func TestSecondsRoundUp(t *testing.T) {
+	for delay, want := range map[time.Duration]int{
+		0: 1, time.Millisecond: 1, time.Second: 1, time.Second + 1: 2, 90 * time.Second: 90,
+	} {
+		if got := Seconds(delay); got != want {
+			t.Errorf("Seconds(%v) = %d, want %d", delay, got, want)
+		}
+	}
+}
