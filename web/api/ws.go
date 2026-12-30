@@ -5,8 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/clients"
 	"github.com/Aone2233/nekomari/internal/config"
+	"github.com/Aone2233/nekomari/pkg/rpc"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
 	"github.com/gin-gonic/gin"
@@ -40,6 +42,8 @@ func GetClients(c *gin.Context) {
 	defer conn.Close()
 	conn.SetReadLimit(4096)
 
+	var principal *rpc.Principal
+	var session accounts.SessionPrincipal
 	// 请求
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
@@ -56,9 +60,14 @@ func GetClients(c *gin.Context) {
 			return
 		}
 		message := string(data)
-		principal := IdentifyPrincipal(c)
-		if principal.Type != initial.Type || principal.APIKeyID != initial.APIKeyID || principal.UserUUID != initial.UserUUID || principal.ClientUUID != initial.ClientUUID {
-			return
+		// Access can end while the connection is open: through a logout, a new password,
+		// another role, the session's expiry. Each of these also ends the last lookup's
+		// answer, so the message after it is identified again before anything is sent.
+		if !session.Current() {
+			principal, session = identifyPrincipal(c)
+			if principal.Type != initial.Type || principal.APIKeyID != initial.APIKeyID || principal.UserUUID != initial.UserUUID || principal.ClientUUID != initial.ClientUUID {
+				return
+			}
 		}
 		isLogin := principal.CanReadPrivateNodes()
 		private, configErr := config.GetAs[bool](config.PrivateSiteKey, false)

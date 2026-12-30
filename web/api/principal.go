@@ -17,9 +17,27 @@ import (
 // principalContextKey 是 principal 在 gin.Context 中的存储键。
 const principalContextKey = "principal"
 
+// getSessionPrincipal is a variable so that a test can count the lookups.
+var getSessionPrincipal = accounts.GetSessionPrincipal
+
 // IdentifyPrincipal 识别当前请求的调用主体。不写入任何状态,可安全多次调用。
 // 识别优先级与历史 IdentityMiddleware 一致:API Key > Session > Client Token > 匿名。
 func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
+	principal, _ := identifyPrincipal(c)
+	return principal
+}
+
+// identifyPrincipal is IdentifyPrincipal for a connection that stays open. It also
+// returns the session lookup that decided the answer; while that is Current, asking
+// again would name the same principal.
+//
+// Only a session can be kept this way, or the fact that the cookie names none. API
+// keys and agent tokens are read from the database on every call, so that a change
+// to one counts from the next message; docs/API-KEYS.md promises that for keys. For
+// those the lookup is the zero value, which is never Current.
+func identifyPrincipal(c *gin.Context) (*rpc.Principal, accounts.SessionPrincipal) {
+	var session accounts.SessionPrincipal
+
 	// 1. API Key(Authorization: Bearer <key>)
 	authorization := c.GetHeader("Authorization")
 	if authorization != "" {
@@ -29,12 +47,12 @@ func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
 			Authorization: authorization,
 			RemoteIP:      c.ClientIP(),
 		}); err == nil {
-			return p
+			return p, session
 		}
 		// New API keys have a reserved prefix. Never reinterpret a revoked key
 		// as an agent credential (or put its plaintext in a client-token query).
 		if strings.HasPrefix(authorization, "Bearer nk_") {
-			return rpc.NewAnonymousPrincipal()
+			return rpc.NewAnonymousPrincipal(), session
 		}
 	}
 
@@ -44,22 +62,25 @@ func IdentifyPrincipal(c *gin.Context) *rpc.Principal {
 	//
 	// 角色来自会话查找已经做过的那个 JOIN(`users.role`),所以这条比原来不多查一次库:
 	// 早先的版本先 GetSession 再 GetUserByUUID,是每个已认证请求两次 SELECT。
-	if session, err := c.Cookie("session_token"); authorization == "" && err == nil && session != "" {
-		if principal, err := accounts.GetSessionPrincipal(session); err == nil && principal.UUID != "" {
-			return rpc.NewUserPrincipalWithRole(principal.UUID, principal.Role)
+	if token, err := c.Cookie("session_token"); authorization == "" && err == nil && token != "" {
+		session, err = getSessionPrincipal(token)
+		if err == nil && session.UUID != "" {
+			return rpc.NewUserPrincipalWithRole(session.UUID, session.Role), session
 		}
 	}
 
 	// 3. Client Token(agent 客户端)
 	if token := extractClientToken(c); token != "" {
+		// From here on this token decides, not the cookie.
+		session = accounts.SessionPrincipal{}
 		if uuid, err := checkTokenAndGetUUID(token); err == nil && uuid != "" {
 			c.Set("authenticated_agent_token", token)
-			return rpc.NewAgentPrincipal(uuid)
+			return rpc.NewAgentPrincipal(uuid), session
 		}
 	}
 
 	// 4. 匿名访客
-	return rpc.NewAnonymousPrincipal()
+	return rpc.NewAnonymousPrincipal(), session
 }
 
 // SetPrincipal 将已识别的主体写入 gin.Context,供下游(RPC 边界等)复用。

@@ -51,6 +51,17 @@ about once a minute. Revocations invalidate explicitly (`DeleteSession`,
 `DeleteAllSessions`, `DeleteOtherSessions`, `RemoveExpiredSessions`), and account
 changes still empty the cache because the cached record is a JOIN against `users`.
 
+A lookup queries outside the cache's lock, so a revocation can finish while it runs.
+Each lookup therefore notes the session epoch first, which is the number of revocations
+and the `users` revision, and stores its row only if the epoch is still the same. Code
+that takes access away must move the epoch once its change is committed, through
+`forgetSession`, `forgetAllSessions` or a GORM write to `users`.
+
+An open `/api/clients` connection relies on the same epoch. It keeps its session lookup
+until the epoch moves, the session expires or the cached row reaches its 30 seconds, and
+only then looks the session up again. API keys and agent tokens are never kept; they are
+read from the database for every message.
+
 When the writer is full, new admissions return an error; already queued records
 remain available for retry. Failed writes do not advance traffic baselines.
 Automatic failed flushes back off from 3 seconds to at most one minute; explicit
@@ -93,6 +104,11 @@ files. They do not load-test a deployed server:
 - `database/accounts/session_cache_test.go`: an activity UPDATE moves the sessions
   revision without forcing a single session SELECT, a revocation still takes effect
   immediately, and a full cache evicts instead of emptying.
+- `database/accounts/session_epoch_test.go`: a lookup overtaken by a revocation, an
+  account deletion or a role change does not bring the old answer back.
+- `web/api/ws_test.go`: 200 messages on `/api/clients` make **1 session lookup**, compared
+  with 200 before, and the first message after a logout, revocation, password change,
+  demotion, account deletion or expiry ends the connection.
 - `web/rpc/jsonrpc/public_history_test.go`: an unknown or deleted client UUID is
   refused by metric entity admission and by the record endpoints, a known node is
   admitted, and a hidden node answers exactly like an unknown one.
