@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/gin-gonic/gin"
 )
@@ -17,13 +15,6 @@ import (
 // pluginEngine returns the panel's routes with one plugin enabled on top of them.
 func pluginEngine(t *testing.T, permissions, script string) *gin.Engine {
 	t.Helper()
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:hardening?mode=memory&cache=shared"
-	if db, err := dbcore.GetDBInstance().DB(); err != nil {
-		t.Fatal(err)
-	} else {
-		db.SetMaxOpenConns(1)
-	}
 	oldData, oldStorage := plugin.DataDir, plugin.StorageDir
 	plugin.DataDir, plugin.StorageDir = t.TempDir(), t.TempDir()
 	t.Cleanup(func() {

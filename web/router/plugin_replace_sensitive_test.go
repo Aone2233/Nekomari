@@ -16,16 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/plugin"
+	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/Aone2233/nekomari/web/upload"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -34,21 +33,8 @@ import (
 // for the second factor, and must leave the installed code alone when refusing.
 // A new or disabled plugin is inert until it is enabled and needs no code.
 func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:hardening?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-
-	username := "pluginreplace" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	user, err := accounts.CreateAccount(username, "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(username) })
+	user := testAccount(t, rpc.RoleAdmin)
 	factor, err := totp.Generate(totp.GenerateOpts{Issuer: "test", AccountName: "plugin-replace"})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +223,8 @@ func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		db.Exec("DELETE FROM configs WHERE key IN ?", []string{config.SSRFProtectionEnabledKey, config.PluginMarketSourcesKey})
+		_ = config.Set(config.SSRFProtectionEnabledKey, true)
+		db.Exec("DELETE FROM configs WHERE key = ?", config.PluginMarketSourcesKey)
 	})
 	install := map[string]any{"source_id": "probe", "short": "replace-probe"}
 	assertRefused(post("/api/admin/plugin/market/install", install, ""), "required")

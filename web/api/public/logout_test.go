@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"runtime"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,13 +161,35 @@ func TestLogoutWithoutASessionIsNotLogged(t *testing.T) {
 func TestLogoutWithoutASessionWritesNothing(t *testing.T) {
 	p := newLogoutPanel(t)
 	const name = "test:writes"
-	var writes atomic.Int64
-	count := func(tx *gorm.DB) { writes.Add(1) }
+	var mu sync.Mutex
+	var writes []string
+	record := func(kind string) func(*gorm.DB) {
+		return func(tx *gorm.DB) {
+			mu.Lock()
+			defer mu.Unlock()
+			// Raw SQL names no table here, and the other statements are not built yet.
+			writes = append(writes, kind+" "+tx.Statement.Table+tx.Statement.SQL.String())
+		}
+	}
+	goroutines := runtime.NumGoroutine()
+	wantWrites := func(what string, want ...string) {
+		t.Helper()
+		// A write in the background counts as well, so wait for whatever the requests have started.
+		for end := time.Now().Add(5 * time.Second); runtime.NumGoroutine() > goroutines && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(writes, want) {
+			t.Fatalf("%s wrote %q, want %q", what, writes, want)
+		}
+	}
 	callbacks := p.db.Callback()
 	for _, err := range []error{
-		callbacks.Create().Before("gorm:create").Register(name, count),
-		callbacks.Update().Before("gorm:update").Register(name, count),
-		callbacks.Delete().Before("gorm:delete").Register(name, count),
+		callbacks.Create().Before("gorm:create").Register(name, record("create")),
+		callbacks.Update().Before("gorm:update").Register(name, record("update")),
+		callbacks.Delete().Before("gorm:delete").Register(name, record("delete")),
+		callbacks.Raw().Before("gorm:raw").Register(name, record("exec")),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -175,20 +199,17 @@ func TestLogoutWithoutASessionWritesNothing(t *testing.T) {
 		_ = callbacks.Create().Remove(name)
 		_ = callbacks.Update().Remove(name)
 		_ = callbacks.Delete().Remove(name)
+		_ = callbacks.Raw().Remove(name)
 	})
 
 	for range 20 {
 		p.wantAnswer(p.logout(""), http.StatusFound)
 		p.wantAnswer(p.logout(uuid.NewString()), http.StatusFound)
 	}
-	if n := writes.Load(); n != 0 {
-		t.Fatalf("%d writes for 40 requests without a session", n)
-	}
-	// Signing in, ending the session and the line about it: the count does work.
+	wantWrites("40 requests without a session")
+	// The check above would also pass if nothing were recorded, so these writes have to show up.
 	p.wantAnswer(p.logout(p.signIn(3600)), http.StatusFound)
-	if n := writes.Load(); n != 3 {
-		t.Fatalf("%d writes for a login and a logout, want 3", n)
-	}
+	wantWrites("a login and a logout", "create sessions", "delete sessions", "create logs")
 }
 
 // A double click, or two tabs. All of them carry a session that works when they arrive, and it

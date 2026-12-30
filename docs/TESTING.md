@@ -470,21 +470,41 @@ it for all others. `testAccount` creates an account and removes it with its sess
 lines. The limits on wrong passwords cannot be reset from there and outlive a test, so its
 accounts have new names, and a test that sends wrong passwords takes an address from `newAddress`.
 
-CI runs both packages under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
-repeats that order, so in the second pass every test has run after every other one, and a leftover
-that breaks a test does so in every order instead of in some. The output names the seed, and
-`-shuffle=<seed>` gives the same order again:
+`web/router` works this way too. Nothing failed there, but most of its tests left sessions and audit
+lines behind, and some wrote files into the source tree. Its `testAccount` removes all audit lines
+since the test began, because some are about an API key or a visitor, and its `TestMain` moves to a
+temporary directory.
+
+A test can also need what an earlier one left. `config.GetAs` saves the default of a setting that is
+not in the database yet, so the first login of a process wrote one row more than any later one.
+`TestLogoutWithoutASessionWritesNothing` counts what a login and a logout write, and failed when none
+of the 22 other tests of `web/api/public` that sign in had run before it. That is one shuffled run in
+23, and on 2026-12-30 it failed the checks of a pull request that had touched none of this. A panel
+saves all its settings when it starts. `TestMain` in `web/api/public` and `web/router` now does that
+as well, and in `database/accounts` it saves the one setting that a login reads.
+
+CI has a check for each kind. The first is the race detector with `-shuffle=on` and `-count=2` or
+more. Go shuffles once and repeats that order, so in the second pass every test has run after every
+other one, and a leftover that breaks a test does so in every order instead of in some. The output
+names the seed, and `-shuffle=<seed>` gives the same order again:
 
 ```bash
-go test -race ./web/api/admin ./web/rpc/jsonrpc -count=2 -shuffle=on
+go test -race ./web/api/admin ./web/router ./web/rpc/jsonrpc -count=2 -shuffle=on
 ```
 
-Leftover nodes can still hide in `web/rpc/jsonrpc`, because the export tests empty that table between the two
-passes. Running a new test twice on its own shows them:
+A test that needs a leftover is found that way only by chance, however often it is repeated: it has
+to come first, and only the first pass starts with nothing. The second check runs each test in a
+process of its own, twice. The second pass there also finds leftovers that another test would have
+removed, as the export tests of `web/rpc/jsonrpc` do when they empty the table of nodes. The 435 tests
+take about half a minute:
 
 ```bash
-go test ./web/rpc/jsonrpc -run '^TestName$' -count=2
+bash script/go-test-alone.sh ./database/accounts ./web/api/admin ./web/api/public ./web/router ./web/rpc/jsonrpc
 ```
+
+For one test, `go test ./web/router -run '^TestName$' -count=2` does the same. Thirteen other packages
+have tests that do not pass this yet; they are in
+[`OPEN-WORK.md`](./OPEN-WORK.md#repository-and-documentation-hygiene).
 
 ## Checking a deployed page in a real browser
 
