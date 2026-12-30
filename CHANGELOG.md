@@ -15,10 +15,10 @@ Nekomari's own.
   a session cookie alone. Uploads and market installs now refuse with `403` before touching the
   installed plugin, and the panel asks for the code and continues without uploading the file again. New
   and disabled plugins install as before, and accounts without 2FA see no change.
-- **An admin account could be created without a second factor.** `admin:createUser` now asks accounts with
-  2FA for a code, as creating an API key or restoring a backup already did, so a stolen session or the
-  script of a plugin page is not enough to leave an administrator behind. The accounts page has a field
-  for the code; a script that creates accounts with such a session has to send `2fa_code`.
+- **Making an administrator needed no second factor.** Creating an account and changing a role
+  (`admin:createUser`, `admin:setUserRole`) now ask accounts with 2FA for a code, as creating an API key or
+  restoring a backup already did. The accounts page asks for it; a script that does either with such a
+  session has to send `2fa_code`.
 - **A new plugin's pages ran without anyone agreeing to them.** A plugin's page, and HTML in the text of its
   settings, run script with the session of the admin who opens them. That is as much as any permission
   gives, yet a plugin that declared none was enabled without a question. Enabling a newly installed plugin

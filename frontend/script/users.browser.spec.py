@@ -166,6 +166,40 @@ class UsersPageBrowserTest(unittest.TestCase):
             sent = [call["params"].get("2fa_code") for call in self.calls() if call["method"] == "admin:createUser"]
             self.assertEqual(sent, ["000000", "123456"] if two_factor else [None])
 
+    def test_changing_a_role_asks_for_a_code_only_with_2fa(self):
+        for two_factor in (False, True):
+            self.open("?twoFactor=1" if two_factor else "")
+            role = self.rows().filter(has_text="a-viewer").get_by_role("combobox")
+            dialog = self.page.get_by_role("dialog")
+
+            def choose_admin():
+                role.click()
+                self.page.get_by_role("option", name="Admin").click()
+
+            choose_admin()
+            if two_factor:
+                expect(dialog).to_contain_text("a-viewer: Viewer → Admin")
+                dialog.get_by_role("button", name="Cancel").click()
+                expect(dialog).to_have_count(0)
+                expect(role).to_have_text("Viewer")
+                self.assertNotIn("admin:setUserRole", [call["method"] for call in self.calls()])
+                choose_admin()
+                code = dialog.get_by_label("one-time password")
+                save = dialog.get_by_role("button", name="Save")
+                expect(save).to_be_disabled()
+                code.fill("000000")
+                save.click()
+                expect(self.page.get_by_text("Invalid 2FA code")).to_be_visible()
+                expect(code).to_have_value("")
+                expect(dialog).to_contain_text("a-viewer: Viewer → Admin")
+                code.fill("123456")
+                code.press("Enter")
+            expect(self.page.get_by_text("Role changed.")).to_be_visible()
+            expect(dialog).to_have_count(0)
+            expect(role).to_have_text("Admin")
+            sent = [call["params"].get("2fa_code") for call in self.calls() if call["method"] == "admin:setUserRole"]
+            self.assertEqual(sent, ["000000", "123456"] if two_factor else [None])
+
     def test_the_page_is_admin_only(self):
         # A viewer who reaches the URL by hand gets an explanation, not a table of
         # accounts they cannot manage.

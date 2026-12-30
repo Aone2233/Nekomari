@@ -33,6 +33,8 @@ type UserRow = {
   created_at: string;
 };
 
+type RoleChange = { user: UserRow; role: Role };
+
 const ROLE_LABEL: Record<Role, string> = {
   admin: "roles.admin",
   operator: "roles.operator",
@@ -48,6 +50,7 @@ const UsersPage = () => {
   const [users, setUsers] = React.useState<UserRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [roleChange, setRoleChange] = React.useState<RoleChange | null>(null);
 
   // A viewer cannot manage accounts at all; the menu entry is hidden for them,
   // but a direct URL still reaches this component.
@@ -91,14 +94,22 @@ const UsersPage = () => {
   const adminCount = users.filter((u) => u.role === "admin").length;
   const isLastAdmin = (u: UserRow) => u.role === "admin" && adminCount <= 1;
 
-  async function changeRole(user: UserRow, role: Role) {
+  function chooseRole(user: UserRow, role: Role) {
     if (role === user.role) return;
+    // The server asks accounts with 2FA for a code before it changes a role.
+    if (account?.["2fa_enabled"]) setRoleChange({ user, role });
+    else void changeRole({ user, role });
+  }
+
+  async function changeRole({ user, role }: RoleChange, code?: string) {
     setBusy(true);
     try {
-      const res = await call<{ uuid: string; role: Role }, { previous: string }>("admin:setUserRole", {
+      const res = await call<Record<string, string>, { previous: string }>("admin:setUserRole", {
         uuid: user.uuid,
         role,
+        ...(code ? { "2fa_code": code } : {}),
       });
+      setRoleChange(null);
       // A demotion ends the account's sessions server-side, so this is worth
       // saying rather than letting the operator discover it at the next request.
       if (res.previous === "admin" && role !== "admin") {
@@ -173,7 +184,7 @@ const UsersPage = () => {
               <Table.Cell>
                 <Select.Root
                   value={user.role}
-                  onValueChange={(value) => void changeRole(user, value as Role)}
+                  onValueChange={(value) => chooseRole(user, value as Role)}
                   disabled={busy || isLastAdmin(user)}
                 >
                   <Select.Trigger />
@@ -202,6 +213,15 @@ const UsersPage = () => {
         </Table.Body>
       </Table.Root>
 
+      {roleChange ? (
+        <RoleCodeDialog
+          change={roleChange}
+          busy={busy}
+          onCode={(code) => void changeRole(roleChange, code)}
+          onClose={() => setRoleChange(null)}
+        />
+      ) : null}
+
       {adminCount <= 1 ? (
         <Text size="1" color="gray">
           {t(
@@ -211,6 +231,84 @@ const UsersPage = () => {
         </Text>
       ) : null}
     </Flex>
+  );
+};
+
+/** The one-time code that the server asks accounts with 2FA for. */
+const CodeField = ({
+  id,
+  code,
+  setCode,
+  autoFocus,
+}: {
+  id: string;
+  code: string;
+  setCode: (value: string) => void;
+  autoFocus?: boolean;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <label htmlFor={id} className="flex flex-col gap-2">
+      <Text size="2">{t("account.2fa_otp_input_prompt")}</Text>
+      <TextField.Root
+        id={id}
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={8}
+        autoFocus={autoFocus}
+      />
+    </label>
+  );
+};
+
+/** Holds a chosen role back until there is a code to send with it. */
+const RoleCodeDialog = ({
+  change: { user, role },
+  busy,
+  onCode,
+  onClose,
+}: {
+  change: RoleChange;
+  busy: boolean;
+  onCode: (code: string) => void;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation();
+  const [code, setCode] = React.useState("");
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <Dialog.Content maxWidth="420px">
+        <Dialog.Title>{t("roles.changeTitle", "Change role")}</Dialog.Title>
+        <Dialog.Description size="2" mb="3">
+          {user.username}: {t(ROLE_LABEL[user.role], user.role)} → {t(ROLE_LABEL[role], role)}
+        </Dialog.Description>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onCode(code.trim());
+            setCode(""); // good for one attempt
+          }}
+        >
+          <CodeField id="role-change-otp" code={code} setCode={setCode} autoFocus />
+          <Flex gap="2" mt="3" justify="end">
+            <Button type="button" variant="soft" onClick={onClose}>
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button type="submit" disabled={busy || !code.trim()}>
+              {t("common.save", "Save")}
+            </Button>
+          </Flex>
+        </form>
+      </Dialog.Content>
+    </Dialog.Root>
   );
 };
 
@@ -300,17 +398,7 @@ const CreateUserDialog = ({
             </Select.Content>
           </Select.Root>
           {needsCode ? (
-            <label htmlFor="new-account-otp" className="flex flex-col gap-2">
-              <Text size="2">{t("account.2fa_otp_input_prompt")}</Text>
-              <TextField.Root
-                id="new-account-otp"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={8}
-              />
-            </label>
+            <CodeField id="new-account-otp" code={code} setCode={setCode} />
           ) : null}
         </Flex>
         <Flex gap="2" mt="3" justify="end">

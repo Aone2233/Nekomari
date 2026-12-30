@@ -199,14 +199,15 @@ code before opening the file picker, and `frontend/src/lib/chunkUpload.ts` carri
 open, and so do packages for a plugin that is new or disabled: those are inert until
 the plugin is enabled, and enabling is gated.
 
-**Creating an account joined the list on 2026-12-29** (`admin:createUser`, decision D14).
-An account outlives the session that made it, and the other ways to leave access behind,
-an API key, a password or a restored backup, already asked for a code. The accounts page
-shows a field for it when the signed-in account has 2FA. Pinned by
-`TestCreateUserNeedsASecondFactor`. Two ways around it are left, and D14 in
-[`OPEN-WORK.md`](./OPEN-WORK.md) asks what to do about them: `admin:setUserRole` makes an
-administrator of an account that already exists, and the MCP endpoint calls
-`jsonrpc.Dispatch` without this gate, for every method on the list.
+**Creating an account and changing a role joined the list on 2026-12-29**
+(`admin:createUser`, `admin:setUserRole`, decision D14). An account outlives the session
+that made it, and a raised role makes an administrator of one that exists. Creating an API
+key, changing a password and restoring a backup leave access behind too and already asked for
+a code. A demotion asks as well, because the mark is per method. The accounts page asks for the
+code when the signed-in account has 2FA. Pinned by
+`TestMakingAnAdministratorNeedsASecondFactor`.
+One way around it is left, and D14 in [`OPEN-WORK.md`](./OPEN-WORK.md) asks what to do about
+it: the MCP endpoint calls `jsonrpc.Dispatch` without this gate, for every method on the list.
 
 **Replacing an enabled plugin was the exception that reasoning missed (closed
 2026-12-29).** The installer restarts an enabled plugin after a reinstall, and the

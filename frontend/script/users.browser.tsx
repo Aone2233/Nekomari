@@ -73,6 +73,7 @@ const call = async <TParams, TResult>(method: string, callParams?: TParams): Pro
     return { users } as unknown as TResult;
   }
   if (method === "admin:setUserRole") {
+    if (twoFactor && body["2fa_code"] !== "123456") throw new Error("Invalid 2FA code");
     const uuid = String(body.uuid);
     const role = body.role as Role;
     const target = users.find((entry) => entry.uuid === uuid);
@@ -80,8 +81,9 @@ const call = async <TParams, TResult>(method: string, callParams?: TParams): Pro
     if (target && target.role === "admin" && role !== "admin" && admins <= 1) {
       throw new Error("refusing to remove the last admin; promote another account first");
     }
+    const previous = target?.role;
     if (target) target.role = role;
-    return { previous: "admin", role } as unknown as TResult;
+    return { previous, role } as unknown as TResult;
   }
   if (method === "admin:createUser") {
     if (twoFactor && body["2fa_code"] !== "123456") throw new Error("Invalid 2FA code");
