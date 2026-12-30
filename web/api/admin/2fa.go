@@ -2,9 +2,7 @@ package admin
 
 import (
 	"image/png"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +70,7 @@ func Rebind2FA(c *gin.Context) {
 	ip := c.ClientIP()
 	attempt, retryAfter := public.ReserveSensitivePasswordCheck(ip, user.Username)
 	if attempt == nil {
-		c.Header("Retry-After", strconv.Itoa(secondsAtLeastOne(retryAfter)))
+		api.SetRetryAfter(c, retryAfter)
 		api.RespondError(c, http.StatusTooManyRequests, "Too many attempts. Try again later.")
 		return
 	}
@@ -81,7 +79,7 @@ func Rebind2FA(c *gin.Context) {
 	if err != nil {
 		// Saturation is not a credential answer: it must not consume an attempt.
 		attempt.Refund()
-		c.Header("Retry-After", strconv.Itoa(secondsAtLeastOne(accounts.PasswordRetryAfter())))
+		api.SetRetryAfter(c, accounts.PasswordRetryAfter())
 		api.RespondError(c, http.StatusServiceUnavailable, "Password verification is temporarily busy. Try again.")
 		return
 	}
@@ -189,13 +187,4 @@ func Disable2FA(c *gin.Context) {
 		return
 	}
 	api.RespondSuccess(c, "")
-}
-
-// secondsAtLeastOne rounds a throttle delay up to whole seconds, never below one.
-func secondsAtLeastOne(delay time.Duration) int {
-	seconds := int(math.Ceil(delay.Seconds()))
-	if seconds < 1 {
-		return 1
-	}
-	return seconds
 }

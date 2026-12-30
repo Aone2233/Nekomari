@@ -17,7 +17,7 @@ real defect (H1, below).
 | Bounded KDF admission | **Implemented in v0.1.13**, corrected after v0.1.13 — `database/accounts/password.go` |
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
-| Login limit for requests that arrive together | **Implemented**, unreleased — `web/api/public/login_limiter.go` (`LoginAttempt`) |
+| Login limit for requests that arrive together | **Implemented**, unreleased — `internal/attempts` |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -98,7 +98,8 @@ Argon2id prefix.
 
 ## 2. Login throttling
 
-Shipped as `web/api/public/login_limiter.go`. `Login` (`web/api/public/login.go`)
+The policy is in `web/api/public/login_limiter.go`. The buckets are in `internal/attempts`
+since 2026-12-30, because other limits use them too. `Login` (`web/api/public/login.go`)
 starts an attempt before `CheckPassword`, and the same attempt covers `Verify2Fa`.
 
 ### Shipped policy
@@ -141,8 +142,8 @@ together all passed on the same token: of 60 wrong passwords sent at once to a b
 were checked. The same went for wrong codes with the right password, and for the password of
 the re-enrollment below.
 
-`Reserve` now takes a token of both buckets before anything is checked and returns a
-`LoginAttempt`, which holds them until its outcome is known:
+`Reserve` now takes a token of both buckets before anything is checked and returns an
+`Attempt`, which holds them until its outcome is known:
 
 | Outcome | When | Tokens |
 |---|---|---|
@@ -400,12 +401,13 @@ Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsks
 
 ### Tests
 
-`web/api/public/login_limiter_test.go` pins the account burst and its refill, the IP
-bucket across many usernames, the account bucket across many IPs, the reset on
-success, the bounded maps, the TTL sweep, the H1 lockout itself (a full account map
-must not deny an account absent from it), and that the re-enrollment step-up shares
-the login buckets. On a fake clock it also pins what overlapping attempts get: how many are
-under way at once, who is let in or refused when one ends, and when waiting ends.
+`internal/attempts/attempts_test.go` pins the buckets: tries that come back one by one, the
+bounded maps, the TTL sweep and the H1 lockout itself (a full account map must not deny an
+account absent from it). On a fake clock it also pins what overlapping attempts get: how many
+are under way at once, who is let in or refused when one ends, and when waiting ends.
+`web/api/public/login_limiter_test.go` pins the login policy on top of them: the account
+burst, the IP bucket across many usernames, the account bucket across many IPs, the reset on
+success, and that the re-enrollment step-up shares the login buckets.
 
 `web/api/public/login_burst_test.go` sends 60 logins at the same moment, six ways, and counts
 the answers as well as the passwords that were really checked: five for an account, ten for an

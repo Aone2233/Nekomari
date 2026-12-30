@@ -13,7 +13,7 @@ shipped and tested, section 4's migration is a proposal that is not in the code.
 
 | Item | State |
 |---|---|
-| Per-IP admission on OAuth start | **Implemented** — `web/api/public/oauth.go` (`admitIP`), section 1 |
+| Per-IP admission on OAuth start | **Implemented** — `web/api/public/oauth.go` (`defaultOAuthStartLimiter`), section 1 |
 | Global pending-state cap, 5-minute expiry, atomic consume | **Unchanged** — `web/oauth/internal/oauthutil/state.go` |
 | QQ callback-query preservation | **Verified against a fake aggregator** — `TestOAuthQQCallbackQueryPreservation` |
 | Provider changed mid-login | **Verified** — `TestOAuthProviderReloadInvalidatesPendingLogin` |
@@ -47,16 +47,16 @@ all 4096 slots takes on the order of 200 distinct sources instead of one.
 
 ### Reuse, and where it differs from login throttling
 
-The bucket is the login limiter's machinery, not a second rate-limiting idiom:
-`loginBucket.refill`/`retryAfter`, `loginLimiterMaxEntries`, the TTL sweep, and
-eviction of the least recently seen entry when the map is full. Only the question
-differs:
+The bucket is the login limiter's machinery (`internal/attempts`), not a second
+rate-limiting idiom: the refill and `Retry-After`, the bound on the entries, the TTL
+sweep, and eviction of the least recently seen entry when the map is full. Only the
+question differs:
 
 - login throttling **charges only what turns out to be wrong**, so an attempt holds a
-  token until its outcome is known (`LoginAttempt`);
-- admission control must **charge every attempt**, so `admitIP` consumes as it
-  admits. `peekLocked` still never creates a bucket, so a refused caller cannot
-  grow the map, and `bucketLocked` still evicts rather than failing closed — the
+  token until its outcome is known (`Reserve`);
+- admission control must **charge every attempt**, so `Take` consumes as it
+  admits. `peekLocked` still never keeps a new bucket, so a refused caller cannot
+  grow the map, and `storeLocked` still evicts rather than failing closed — the
   failure that once turned a bounded login map into a permanent lockout.
 
 `defaultOAuthStartLimiter` is a separate instance from `defaultLoginLimiter`: a

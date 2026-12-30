@@ -258,7 +258,7 @@ func TestLoginDatabaseFaultDoesNotSkipTheSecondFactor(t *testing.T) {
 			if w.Code != http.StatusInternalServerError || hasCookie(w, "session_token") || f.sessions(t) != 0 {
 				t.Fatalf("answer %d %s and %d sessions, want 500 and none", w.Code, w.Body.String(), f.sessions(t))
 			}
-			requireFullBuckets(t, defaultLoginLimiter)
+			requireWholeLimit(t, factorTestIP, loginAccountKey(user.Username))
 		})
 	}
 	if w := postLogin(router, factorTestIP, right); w.Code != http.StatusOK || f.sessions(t) != 1 {
