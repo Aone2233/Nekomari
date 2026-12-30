@@ -67,6 +67,8 @@ Nekomari's own.
   missing or could not be read, the login took it for off, and saved that if it was missing. It now goes by
   the default. Without a notification method, a login no longer looks up its address for a message that
   cannot be sent, and leaves no failure in the audit log.
+- **A test of plugin streams could fail on a busy machine.** Its time limit also counted how long the plugin's
+  script needed itself. It now counts only the waiting. Nothing changes in the panel.
 - **Anybody could fill the audit log by opening `/api/logout`.** Every request left a `logged out` line, also
   without a login, and lines stay for 30 days. Now only a logout that ends a session is recorded, and the line
   names the account. If the database fails during a logout, the panel says that the session has not ended;
