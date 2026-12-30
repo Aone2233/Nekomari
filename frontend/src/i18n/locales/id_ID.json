@@ -1730,7 +1730,7 @@
     "export_text": "Ekspor Teks",
     "find": "Cari",
     "no_active_connection": "Tidak ada koneksi aktif",
-    "otp_invalid": "Kode 2FA tidak valid atau kedaluwarsa",
+    "otp_invalid": "Kode 2FA tidak valid atau kedaluwarsa. Setelah terlalu banyak percobaan, tunggu beberapa menit.",
     "reconnecting": "Koneksi terputus. Menyambung ulang...",
     "rename_tab": "Ubah Nama Tab",
     "resource_monitor": {

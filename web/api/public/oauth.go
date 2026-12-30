@@ -3,11 +3,11 @@ package public
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/auditlog"
+	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/utils"
 	"github.com/Aone2233/nekomari/web/api"
@@ -23,12 +23,11 @@ import (
 // TTL drains. A per-IP token bucket in front of the store keeps that ceiling out
 // of one caller's reach while leaving the global cap and its expiry untouched.
 //
-// The bucket reuses the login limiter's machinery — loginBucket.refill,
-// retryAfter, the bounded map with least-recently-seen eviction and the TTL
-// sweep — instead of adding a second rate-limiting idiom. Only the question
-// differs: login throttling charges only what turns out to be wrong, so it holds a
-// token until then (LoginAttempt); admission control must charge every attempt, so
-// admitIP consumes as it admits.
+// The bucket is the login limiter's kind (package attempts), with its bounded map,
+// least-recently-seen eviction and TTL sweep, instead of a second rate-limiting
+// idiom. Only the question differs: login throttling charges only what turns out to
+// be wrong, so it holds a token until then (Reserve); admission control must charge
+// every attempt, so it consumes as it admits (Take).
 //
 // 10 start attempts per IP, one token back every 30s: enough for a user who
 // restarts after an expiry, a provider reload or a back button, and at most ~20
@@ -42,27 +41,11 @@ const (
 // defaultOAuthStartLimiter is deliberately a separate instance from
 // defaultLoginLimiter: draining the OAuth bucket must not throttle password
 // logins, and a password flood must not block logins through a provider.
-var defaultOAuthStartLimiter = newLoginLimiter()
+var defaultOAuthStartLimiter = newOAuthStartLimiter()
 
-// admitIP consumes one token for key from the IP dimension and reports how long
-// until the next one is available.
-//
-// It is declared here, next to its only caller, rather than in login_limiter.go
-// so the OAuth bucket shares that file's type, bounds and sweep rather than
-// reimplementing them. peekLocked never creates a bucket, so a denied caller
-// cannot grow the map; consumeLocked then creates one for an admitted caller
-// through bucketLocked, which evicts the least recently seen entry when the map
-// is full instead of failing closed — the failure mode that once turned a
-// bounded login map into a permanent lockout.
-func (l *loginLimiter) admitIP(key string, now time.Time, burst, refillSeconds float64) (bool, time.Duration) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.cleanupLocked(now)
-	if retry := l.peekLocked(l.ips, key, now, burst, refillSeconds).retryAfter(refillSeconds); retry > 0 {
-		return false, retry
-	}
-	l.consumeLocked(l.ips, key, now, burst, refillSeconds)
-	return true, 0
+// newOAuthStartLimiter returns a limiter whose key is an address.
+func newOAuthStartLimiter() *attempts.Limiter {
+	return attempts.New(attempts.Rule{Burst: oauthStartIPBurst, Refill: oauthStartIPRefillSeconds * time.Second})
 }
 
 // RegisterOAuth mounts the provider sign-in. landing is the page a finished sign-in
@@ -93,8 +76,8 @@ func OAuth(c *gin.Context) {
 	// request, so a caller over budget must be turned away before either happens.
 	// A start is not refunded when the store is full — the caller is the one being
 	// bounded.
-	if allowed, retryAfter := defaultOAuthStartLimiter.admitIP(c.ClientIP(), time.Now(), oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
-		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+	if allowed, retryAfter := defaultOAuthStartLimiter.Take(time.Now(), c.ClientIP()); !allowed {
+		api.SetRetryAfter(c, retryAfter)
 		api.RespondError(c, http.StatusTooManyRequests, "Too many OAuth login attempts. Try again later.")
 		return
 	}
@@ -191,12 +174,12 @@ func oauthCallback(c *gin.Context, landing string) {
 	}
 
 	account := loginAccountKey(user.Username)
-	if allowed, retryAfter := defaultLoginLimiter.Allow(c.ClientIP(), account, time.Now()); !allowed {
-		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+	if allowed, retryAfter := defaultLoginLimiter.Allow(time.Now(), c.ClientIP(), account); !allowed {
+		api.SetRetryAfter(c, retryAfter)
 		api.RespondError(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.")
 		return
 	}
-	defaultLoginLimiter.Reset(account)
+	defaultLoginLimiter.Forgive(c.ClientIP(), account)
 
 	// 创建会话
 	session, err := accounts.CreateSession(user.UUID, sessionCookieMaxAge, c.Request.UserAgent(), c.ClientIP(), "oauth")

@@ -1,4 +1,8 @@
-/** Why the server refused a sensitive operation, and so whether to ask again. */
+/**
+ * Why the server refused a sensitive operation, and so whether to ask again. It also refuses
+ * with "throttled", when the account has no tries left. Another code does not help then, so for
+ * a page that is an error like any other, and its message says how long to wait.
+ */
 export type SecondFactorRefusal = "required" | "invalid";
 
 /** Asks the operator for a one-time code; null means they declined. */
@@ -24,7 +28,7 @@ export function secondFactorRefusal(
   return refusalIn((payload as { data?: unknown }).data);
 }
 
-/** The same marker on an error the RPC client threw (`secondFactorData` in transport.go). */
+/** The same marker on an error the RPC client threw (`sensitive2FAErrorResponse` in transport.go). */
 export function rpcSecondFactorRefusal(error: unknown): SecondFactorRefusal | null {
   if (error === null || typeof error !== "object") return null;
   return refusalIn((error as { data?: unknown }).data);

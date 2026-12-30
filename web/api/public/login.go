@@ -3,13 +3,11 @@ package public
 import (
 	"encoding/json"
 	"io"
-	"math"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/auditlog"
+	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/utils"
 	logger "github.com/Aone2233/nekomari/utils/log"
@@ -36,15 +34,6 @@ func setSessionCookie(c *gin.Context, value string, maxAge int) {
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-// retryAfterSeconds rounds a throttle delay up to whole seconds for Retry-After.
-func retryAfterSeconds(delay time.Duration) int {
-	seconds := int(math.Ceil(delay.Seconds()))
-	if seconds < 1 {
-		return 1
-	}
-	return seconds
 }
 
 func Login(c *gin.Context) {
@@ -74,7 +63,7 @@ func Login(c *gin.Context) {
 
 	attempt, retryAfter := defaultLoginLimiter.Reserve(c.ClientIP(), loginAccountKey(data.Username))
 	if attempt == nil {
-		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+		api.SetRetryAfter(c, retryAfter)
 		api.RespondError(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.")
 		return
 	}
@@ -87,7 +76,7 @@ func Login(c *gin.Context) {
 		// drove every account — the administrator's included — toward lockout with
 		// a correct password.
 		attempt.Refund()
-		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(accounts.PasswordRetryAfter())))
+		api.SetRetryAfter(c, accounts.PasswordRetryAfter())
 		api.RespondError(c, http.StatusServiceUnavailable, "Password verification is temporarily busy. Try again.")
 		return
 	}
@@ -131,7 +120,7 @@ func Login(c *gin.Context) {
 
 // failLogin reports a fault of the panel. Nothing was found wrong with the login, so the
 // attempt does not count.
-func failLogin(c *gin.Context, attempt *LoginAttempt, err error) {
+func failLogin(c *gin.Context, attempt *attempts.Attempt, err error) {
 	attempt.Refund()
 	logger.Errorf("login", "Failed to check the second factor of a login: %v", err)
 	api.RespondError(c, http.StatusInternalServerError, "Failed to check the login. Try again.")

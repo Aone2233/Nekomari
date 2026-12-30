@@ -36,7 +36,7 @@ func RequestTerminal(c *gin.Context) {
 		// existing session is authorized by its owner below and must not require
 		// a fresh (and potentially expired) TOTP code.
 		if err := api.VerifySensitive2FA(c); err != nil {
-			api.RespondError(c, http.StatusUnauthorized, err.Error())
+			api.RespondSensitive2FAError(c, http.StatusUnauthorized, err)
 			return
 		}
 	} else {

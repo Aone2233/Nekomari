@@ -63,20 +63,25 @@ func dispatchWithSensitive(ctx context.Context, c *gin.Context, meta *rpc.Contex
 			if !rpc.APIKeySensitiveGrant(meta.Principal, req.Method) {
 				return rpc.ErrorResponse(req.ID, rpc.PermissionDenied, "API key has no sensitive-operation grant", nil)
 			}
-		} else if err := api.VerifySensitive2FACore(meta.Principal.UserUUID, code); err != nil {
-			return rpc.ErrorResponse(req.ID, rpc.PermissionDenied, err.Error(), secondFactorData(err))
+		} else if err := api.VerifySensitive2FACore(meta.Principal.UserUUID, code, meta.RemoteIP, req.Method); err != nil {
+			return sensitive2FAErrorResponse(req.ID, err)
 		}
 	}
 	return Dispatch(ctx, meta, req)
 }
 
-// secondFactorData marks a refusal that a page can answer by asking for a code, the way
-// api.RespondSensitive2FARefusal marks it for REST.
-func secondFactorData(err error) any {
-	if reason, ok := api.Sensitive2FARefusal(err); ok {
-		return map[string]any{"second_factor": reason}
+// sensitive2FAErrorResponse answers for a VerifySensitive2FACore that failed. The data says
+// why, as it does over REST: a page can answer some refusals by asking for a code.
+func sensitive2FAErrorResponse(id any, err error) *rpc.JsonRpcResponse {
+	refusal, ok := api.Sensitive2FARefusal(err)
+	if !ok {
+		return rpc.ErrorResponse(id, rpc.PermissionDenied, err.Error(), nil)
 	}
-	return nil
+	code := rpc.PermissionDenied
+	if refusal.RetryAfter > 0 {
+		code = rpc.ResourceExhausted
+	}
+	return rpc.ErrorResponse(id, code, err.Error(), refusal)
 }
 
 // extractRequestTwoFACode 从单条 RPC 请求的命名参数中提取 2FA code。

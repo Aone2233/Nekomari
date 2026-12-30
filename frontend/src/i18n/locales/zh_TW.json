@@ -1730,7 +1730,7 @@
     "export_text": "匯出文字",
     "find": "尋找",
     "no_active_connection": "沒有活動連線",
-    "otp_invalid": "2FA 驗證碼無效或已過期",
+    "otp_invalid": "2FA 驗證碼無效或已過期。嘗試次數過多時，請等待幾分鐘後再試。",
     "reconnecting": "連線中斷，正在重新連線...",
     "rename_tab": "重新命名分頁",
     "resource_monitor": {

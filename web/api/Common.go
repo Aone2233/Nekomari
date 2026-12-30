@@ -1,7 +1,10 @@
 package api
 
 import (
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -30,4 +33,14 @@ func RespondSuccessMessage(c *gin.Context, message string, data interface{}) {
 // RespondError sends an error response with message.
 func RespondError(c *gin.Context, httpStatus int, message string) {
 	Respond(c, httpStatus, "error", message, nil)
+}
+
+// SetRetryAfter tells the caller to come back after delay.
+func SetRetryAfter(c *gin.Context, delay time.Duration) {
+	c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(delay)))
+}
+
+// retryAfterSeconds rounds a delay up to whole seconds, never below one.
+func retryAfterSeconds(delay time.Duration) int {
+	return max(1, int(math.Ceil(delay.Seconds())))
 }

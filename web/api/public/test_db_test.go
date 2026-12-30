@@ -32,12 +32,8 @@ func isolateLoginLimiter(t *testing.T) {
 	previous := defaultLoginLimiter
 	defaultLoginLimiter = newLoginLimiter()
 	t.Cleanup(func() {
-		for _, buckets := range []map[string]*loginBucket{defaultLoginLimiter.ips, defaultLoginLimiter.accounts} {
-			for key, bucket := range buckets {
-				if bucket.held != 0 || bucket.ended != nil {
-					t.Errorf("%s still has %d attempts under way", key, bucket.held)
-				}
-			}
+		if _, held := defaultLoginLimiter.Stats(); held != 0 {
+			t.Errorf("attempts under way still hold %d tokens", held)
 		}
 		defaultLoginLimiter = previous
 	})

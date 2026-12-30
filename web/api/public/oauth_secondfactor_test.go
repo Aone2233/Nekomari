@@ -268,9 +268,7 @@ func TestOAuthSecondFactorSignsIn(t *testing.T) {
 	if got := f.audit(t); !slices.Equal(got, []string{"login: logged in (OAuth, 2FA)"}) {
 		t.Fatalf("audit = %q", got)
 	}
-	if tokens := defaultLoginLimiter.ips[factorTestIP].tokens; tokens != loginIPBurst {
-		t.Fatalf("a successful sign-in cost its address: %v tokens left", tokens)
-	}
+	requireWholeLimit(t, factorTestIP, f.user.Username)
 }
 
 func TestOAuthChallengeCookieIsSecureBehindHTTPS(t *testing.T) {
@@ -313,9 +311,8 @@ func TestOAuthSecondFactorWrongCodeCanBeCorrected(t *testing.T) {
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK || f.sessions(t) != 1 {
 		t.Fatalf("the right code after a wrong one was answered with %d %s", w.Code, w.Body.String())
 	}
-	if tokens := defaultLoginLimiter.accounts[f.user.Username].tokens; tokens != loginAccountBurst {
-		t.Fatalf("the right code did not forgive the account the wrong ones: %v tokens left", tokens)
-	}
+	// The right code has forgiven the account the wrong ones. The address still has them.
+	requireWholeLimit(t, "198.51.100.1", f.user.Username)
 	if got, want := f.audit(t), []string{
 		"warn: OAuth login refused: invalid 2FA code",
 		"warn: OAuth login refused: invalid 2FA code",
@@ -478,8 +475,11 @@ func TestOAuthSecondFactorRefusesForgedAndMissingTokens(t *testing.T) {
 			}
 		})
 	}
-	if f.sessions(t) != 0 || len(f.audit(t)) != 0 || len(defaultLoginLimiter.ips) != 0 || len(defaultLoginLimiter.accounts) != 0 {
+	if f.sessions(t) != 0 || len(f.audit(t)) != 0 {
 		t.Fatal("a token that names no sign-in left a trace on the account")
+	}
+	if buckets, _ := defaultLoginLimiter.Stats(); buckets != 0 {
+		t.Fatal("a token that names no sign-in was counted as an attempt")
 	}
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK {
 		t.Fatalf("the real token stopped working: %d %s", w.Code, w.Body.String())
@@ -567,7 +567,7 @@ func TestOAuthSecondFactorThrottleKeepsTheSignIn(t *testing.T) {
 	if w.Header().Get("Retry-After") == "" {
 		t.Fatal("no Retry-After")
 	}
-	defaultLoginLimiter.Reset(f.user.Username)
+	defaultLoginLimiter.Forgive(factorTestIP, f.user.Username)
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK {
 		t.Fatalf("after the wait: %d %s", w.Code, w.Body.String())
 	}
@@ -582,7 +582,7 @@ func TestOAuthSecondFactorWithoutACodeIsNoAttempt(t *testing.T) {
 			t.Fatalf("%.20q was answered with %d %s", body, w.Code, w.Body.String())
 		}
 	}
-	if pendingOAuthChallenges.pending[0].attempts != 0 || len(defaultLoginLimiter.accounts) != 0 {
+	if buckets, _ := defaultLoginLimiter.Stats(); buckets != 0 || pendingOAuthChallenges.pending[0].attempts != 0 {
 		t.Fatal("a request without a code was counted as an attempt")
 	}
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK {
@@ -603,14 +603,14 @@ func TestOAuthSecondFactorDatabaseFaultIsNoAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRefused(t, w, http.StatusInternalServerError, "", true)
-	if len(defaultLoginLimiter.accounts) != 0 {
+	if buckets, _ := defaultLoginLimiter.Stats(); buckets != 0 {
 		t.Fatal("a database fault was charged to the account")
 	}
 
 	// The same when the account was found and only its factor cannot be read.
 	failUserQuery(t, 2, func() { w = f.answer(token, f.code(t)) })
 	requireRefused(t, w, http.StatusInternalServerError, "", true)
-	requireFullBuckets(t, defaultLoginLimiter)
+	requireWholeLimit(t, factorTestIP, f.user.Username)
 	if w := f.answer(token, f.code(t)); w.Code != http.StatusOK {
 		t.Fatalf("after the fault: %d %s", w.Code, w.Body.String())
 	}

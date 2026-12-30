@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/web/oauth"
 	"github.com/gin-gonic/gin"
@@ -35,7 +36,7 @@ func oauthTestInstance(t *testing.T, providerName, providerConfig string) {
 		_ = oauth.Shutdown()
 		defaultOAuthStartLimiter = previousLimiter
 	})
-	defaultOAuthStartLimiter = newLoginLimiter()
+	defaultOAuthStartLimiter = newOAuthStartLimiter()
 	if err := config.Set(config.OAuthEnabledKey, true); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +223,7 @@ func TestOAuthCallbackRequiresExactStateForEveryProvider(t *testing.T) {
 func TestOAuthStartAdmissionRejectsOneIPButNotAnother(t *testing.T) {
 	upstream := newFakeGenericUpstream(t, "admission-user")
 	oauthTestInstance(t, "generic", upstream.config(t))
+	isolateLoginLimiter(t)
 	router := oauthRouter()
 
 	flooder, bystander := "203.0.113.7", "198.51.100.4"
@@ -244,7 +246,7 @@ func TestOAuthStartAdmissionRejectsOneIPButNotAnother(t *testing.T) {
 
 	// The endpoint's budget is the OAuth bucket, not the login bucket: a flood of
 	// provider logins must not create password-login state.
-	if _, ok := defaultLoginLimiter.ips[flooder]; ok {
+	if buckets, _ := defaultLoginLimiter.Stats(); buckets != 0 {
 		t.Fatal("OAuth starts created a login-limiter bucket")
 	}
 }
@@ -254,14 +256,14 @@ func TestOAuthStartAdmissionRejectsOneIPButNotAnother(t *testing.T) {
 func TestOAuthStartAdmissionBursts(t *testing.T) {
 	now := time.Now()
 	for range 300 {
-		limiter := newLoginLimiter()
+		limiter := newOAuthStartLimiter()
 		var admitted atomic.Int64
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		for range burstSize {
 			wg.Go(func() {
 				<-start
-				if allowed, _ := limiter.admitIP(factorTestIP, now, oauthStartIPBurst, oauthStartIPRefillSeconds); allowed {
+				if allowed, _ := limiter.Take(now, factorTestIP); allowed {
 					admitted.Add(1)
 				}
 			})
@@ -278,14 +280,14 @@ func TestOAuthStartAdmissionBursts(t *testing.T) {
 // login limiter's schedule, so a long-running panel does not keep an entry for
 // every source it has ever seen.
 func TestOAuthStartAdmissionExpiresIdleEntries(t *testing.T) {
-	limiter := newLoginLimiter()
+	limiter := newOAuthStartLimiter()
 	now := time.Now()
-	limiter.admitIP("203.0.113.7", now, oauthStartIPBurst, oauthStartIPRefillSeconds)
+	limiter.Take(now, "203.0.113.7")
 
-	later := now.Add(loginLimiterEntryTTL + loginLimiterCleanupInterval)
-	limiter.admitIP("192.0.2.1", later, oauthStartIPBurst, oauthStartIPRefillSeconds)
+	later := now.Add(attempts.EntryTTL + attempts.CleanupInterval)
+	limiter.Take(later, "192.0.2.1")
 
-	if _, ok := limiter.ips["203.0.113.7"]; ok {
+	if buckets, _ := limiter.Stats(); buckets != 1 {
 		t.Fatal("an idle admission bucket should have been swept")
 	}
 }
@@ -293,23 +295,23 @@ func TestOAuthStartAdmissionExpiresIdleEntries(t *testing.T) {
 // TestOAuthStartAdmissionIsABucketNotALock pins expiry: the refused caller
 // recovers on its own once a token refills, with no operator action.
 func TestOAuthStartAdmissionIsABucketNotALock(t *testing.T) {
-	limiter := newLoginLimiter()
+	limiter := newOAuthStartLimiter()
 	now := time.Now()
 	ip := "203.0.113.7"
 
 	for i := 0; i < int(oauthStartIPBurst); i++ {
-		if allowed, _ := limiter.admitIP(ip, now, oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
+		if allowed, _ := limiter.Take(now, ip); !allowed {
 			t.Fatalf("start %d should be admitted", i+1)
 		}
 	}
-	allowed, retry := limiter.admitIP(ip, now, oauthStartIPBurst, oauthStartIPRefillSeconds)
+	allowed, retry := limiter.Take(now, ip)
 	if allowed {
 		t.Fatal("a start past the burst should be refused")
 	}
 	if retry <= 0 || retry > time.Duration(oauthStartIPRefillSeconds)*time.Second {
 		t.Fatalf("retry-after = %v, want within one refill interval", retry)
 	}
-	if allowed, _ := limiter.admitIP(ip, now.Add(time.Duration(oauthStartIPRefillSeconds)*time.Second), oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
+	if allowed, _ := limiter.Take(now.Add(time.Duration(oauthStartIPRefillSeconds)*time.Second), ip); !allowed {
 		t.Fatal("the bucket should have refilled one token")
 	}
 }
@@ -317,18 +319,18 @@ func TestOAuthStartAdmissionIsABucketNotALock(t *testing.T) {
 // TestOAuthStartAdmissionFairBetweenTwoIPs pins the unit-level property the
 // endpoint test relies on: one source's spent budget does not move another's.
 func TestOAuthStartAdmissionFairBetweenTwoIPs(t *testing.T) {
-	limiter := newLoginLimiter()
+	limiter := newOAuthStartLimiter()
 	now := time.Now()
 	drained, bystander := "203.0.113.7", "198.51.100.4"
 
 	for i := 0; i < int(oauthStartIPBurst); i++ {
-		limiter.admitIP(drained, now, oauthStartIPBurst, oauthStartIPRefillSeconds)
+		limiter.Take(now, drained)
 	}
-	if allowed, _ := limiter.admitIP(drained, now, oauthStartIPBurst, oauthStartIPRefillSeconds); allowed {
+	if allowed, _ := limiter.Take(now, drained); allowed {
 		t.Fatal("the drained IP was admitted past its burst")
 	}
 	for i := 0; i < int(oauthStartIPBurst); i++ {
-		if allowed, retry := limiter.admitIP(bystander, now, oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
+		if allowed, retry := limiter.Take(now, bystander); !allowed {
 			t.Fatalf("bystander start %d refused (retry-after %v) because of another IP's budget", i+1, retry)
 		}
 	}
@@ -338,16 +340,16 @@ func TestOAuthStartAdmissionFairBetweenTwoIPs(t *testing.T) {
 // map must stay at its bound and, crucially, a new source must still be admitted:
 // a full map that failed closed would be the H1 lockout again, one dimension over.
 func TestOAuthStartAdmissionStaysBounded(t *testing.T) {
-	limiter := newLoginLimiter()
+	limiter := newOAuthStartLimiter()
 	now := time.Now()
 
-	for i := 0; i < loginLimiterMaxEntries+100; i++ {
-		limiter.admitIP(testIP(i), now, oauthStartIPBurst, oauthStartIPRefillSeconds)
+	for i := 0; i < attempts.MaxEntries+100; i++ {
+		limiter.Take(now, testIP(i))
 	}
-	if len(limiter.ips) > loginLimiterMaxEntries {
-		t.Fatalf("admission map grew to %d entries, want <= %d", len(limiter.ips), loginLimiterMaxEntries)
+	if buckets, _ := limiter.Stats(); buckets > attempts.MaxEntries {
+		t.Fatalf("admission map grew to %d entries, want <= %d", buckets, attempts.MaxEntries)
 	}
-	if allowed, retry := limiter.admitIP("192.0.2.200", now, oauthStartIPBurst, oauthStartIPRefillSeconds); !allowed {
+	if allowed, retry := limiter.Take(now, "192.0.2.200"); !allowed {
 		t.Fatalf("a fresh source was locked out by a full admission map (retry-after %v)", retry)
 	}
 }
@@ -357,21 +359,21 @@ func TestOAuthStartAdmissionStaysBounded(t *testing.T) {
 // by admissions, never by denials. (This is the property Allow had to be fixed
 // for in the login limiter.)
 func TestOAuthStartAdmissionDoesNotGrowOnRefusal(t *testing.T) {
-	limiter := newLoginLimiter()
+	limiter := newOAuthStartLimiter()
 	now := time.Now()
 	ip := "203.0.113.7"
 
 	for i := 0; i < int(oauthStartIPBurst); i++ {
-		limiter.admitIP(ip, now, oauthStartIPBurst, oauthStartIPRefillSeconds)
+		limiter.Take(now, ip)
 	}
-	size := len(limiter.ips)
+	size, _ := limiter.Stats()
 	for i := 0; i < 1000; i++ {
-		if allowed, _ := limiter.admitIP(ip, now, oauthStartIPBurst, oauthStartIPRefillSeconds); allowed {
+		if allowed, _ := limiter.Take(now, ip); allowed {
 			t.Fatal("refused start was admitted")
 		}
 	}
-	if len(limiter.ips) != size {
-		t.Fatalf("refusals grew the map from %d to %d entries", size, len(limiter.ips))
+	if buckets, _ := limiter.Stats(); buckets != size {
+		t.Fatalf("refusals grew the map from %d to %d entries", size, buckets)
 	}
 }
 

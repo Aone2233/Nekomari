@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -234,7 +233,7 @@ func answerOAuthChallenge(c *gin.Context, landing string) {
 	ip := c.ClientIP()
 	attempt, retryAfter := defaultLoginLimiter.Reserve(ip, loginAccountKey(user.Username))
 	if attempt == nil {
-		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+		api.SetRetryAfter(c, retryAfter)
 		refuseOAuthCode(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.", "login_throttled", true)
 		return
 	}
