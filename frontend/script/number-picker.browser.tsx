@@ -7,7 +7,7 @@
  * mounts the real page against a stubbed `/api/admin/logs` so pagination can be
  * driven for real.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -88,13 +88,15 @@ function PickerSection() {
     setStableCalls((previous) => [...previous, value]);
   }, []);
 
-  window.numberPickerFixture.setDefaultValue = setDefaultValue;
-  window.numberPickerFixture.rerender = () =>
-    setRerenders((count) => count + 1);
-  window.numberPickerFixture.resetCount = () => {
-    setCalls([]);
-    setStableCalls([]);
-  };
+  useEffect(() => {
+    window.numberPickerFixture.setDefaultValue = setDefaultValue;
+    window.numberPickerFixture.rerender = () =>
+      setRerenders((count) => count + 1);
+    window.numberPickerFixture.resetCount = () => {
+      setCalls([]);
+      setStableCalls([]);
+    };
+  }, []);
 
   return (
     <section id="picker">

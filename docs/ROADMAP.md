@@ -601,7 +601,20 @@ ok  github.com/Aone2233/nekomari/web/api/public    1.386s
 `-shuffle=on` makes the run order vary, so a pass is no longer evidence about
 one lucky ordering.
 
-### A4. React Compiler rules: keep advisory, do not adopt yet — **corrected 2026-10-13**
+### A4. React Compiler rules — **adopted 2026-12-30**
+
+`eslint.config.js` now names all 14 compiler rules of the recommended set, so
+`npm run lint` fails on them. The triage this section asked for:
+
+- `src/` had nothing left: 0 findings and no suppressed ones.
+- `script/`, which the audit had never looked at, had three, all `immutability` in
+  `number-picker.browser.tsx`: the fixture wrote to `window` while rendering. It does so in
+  an effect now. Nothing is suppressed.
+
+This covers the lint rules only. The compiler itself is not in the build, and nothing here
+proposes that. What the rules cannot see is in [`TESTING.md`](./TESTING.md).
+
+The state before, **as corrected 2026-10-13**:
 
 `react-hooks` v7 folds 14 compiler rules into `recommended`; `eslint.config.js` names
 the two classic rules explicitly so the upgrade did not silently adopt them.

@@ -208,6 +208,12 @@ Nekomari's own.
   signed-in requests share each time. It now keeps the answer until a session is revoked, an account changes,
   the session expires or 30 seconds have passed, so access that is taken away still ends with the next
   message. API keys and agent tokens are checked for every message, as before.
+- **The Chinese README was three months behind.** It has everything the English one has again: the metrics
+  export, certificate list and status badge, which release files and image tags to use, all documents, and the
+  second licence for Nekomari's own additions. CI fails when the sections, tables or links of the two differ.
+  Both now also name the macOS agents.
+- **The React Compiler's rules only warned contributors who asked.** `npm run lint` fails on all of them now.
+  Nothing changes in the panel, and the compiler itself is still not used.
 - **The terminal page opened no terminal on a panel reached over plain HTTP.** It said that the servers could
   not be loaded. The page named its tabs with a browser function that exists only over HTTPS and on
   localhost. It now counts them, so terminals open under any address. HTTPS is still the better choice:
@@ -1550,7 +1556,7 @@ required for the panel changes.
   final redirect target cannot resolve, an earlier TCP connection no longer
   fabricates a final-hop reachability result.
 - Refresh quality-page ages and expose failures; forecast read errors no longer
-  appear as empty zero-risk results. See `docs/V1.8.1-CURRENT-STATUS.md` for
+  appear as empty zero-risk results. See `docs/V1.8.1-ACCEPTANCE.md` for
   pending real-world acceptance and release policy.
 - Answer `HEAD /` with the same public theme shell headers as `GET /`, so
   themes that check their home page no longer receive a misleading 404.

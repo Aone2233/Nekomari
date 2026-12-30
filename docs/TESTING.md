@@ -105,8 +105,23 @@ every admin page other than `dashboard` and `log` still has **no** browser
 coverage, and changes there rest on the type checker, lint, the unit tests and
 the build.
 
-`npm run audit:compiler` is a separate CI gate from `npm run lint`: configured
-lint rules do not cover every shape the React Compiler rejects.
+`npm run lint` enforces the React Compiler rules, in `src/` and in the fixtures under
+`script/`. `npm run audit:compiler` checks `src/` once more with the list the plugin
+recommends, whatever `eslint.config.js` says. Neither compiles anything.
+
+The rules do not see everything. On 2026-12-30 a write to a ref during render and a
+`setState` in an effect were put into each of the 322 components and hooks of `src/`, one
+at a time, with `eslint-plugin-react-hooks` 7.1.1. Both were reported in 314:
+
+- In `LoadAlertProvider`, `PluginMarketPage`, `UsersPage` and `useRemoteFileUpload` only
+  the `setState` was. The plugin cannot analyse something else there and stops before it
+  checks refs.
+- In `Flag`, `LocaleHint`, `UsageBar` and `SettingCardCollapse.Header` neither was. The
+  plugin skips a file in which every component is wrapped in `memo`, and a component that
+  is assigned to a property.
+
+Review changes to these eight by eye. The rules can also be satisfied without fixing
+anything; see [the migration ledger](./COMPILER-MIGRATION-2026-09-23.md#the-audit-can-be-evaded-and-two-shapes-of-finding-look-alike).
 
 ### Admin cold start
 

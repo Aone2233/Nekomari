@@ -2,6 +2,10 @@
 
 Baseline for this entry: `415ff6e` (main after PR #19 and #20), 2026-09-23.
 
+> **Adopted 2026-12-30.** The rules below are no longer advisory: `npm run lint` enforces
+> them. The state now is in [`ROADMAP.md`](./ROADMAP.md) A4; the rest of this page is the
+> record of September.
+
 This document tracks the advisory React Compiler migration. It is a work ledger,
 not a release record: it exists so a later session can resume from the exact
 inventory, the batches already attempted, and the evidence behind each claim.
