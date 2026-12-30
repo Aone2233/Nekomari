@@ -19,6 +19,11 @@ Nekomari's own.
   (`admin:createUser`, `admin:setUserRole`) now ask accounts with 2FA for a code, as creating an API key or
   restoring a backup already did. The accounts page asks for it; a script that does either with such a
   session has to send `2fa_code`.
+- **The MCP endpoint asked for no second factor, whatever the method.** Where it is switched on
+  (`NEKOMARI_MCP=1`, off by default), a session alone was enough to run commands on nodes, write to the
+  database or export secrets. It now asks for a code wherever `/api/rpc2` does, and a client sends it as
+  `2fa_code` in the method's `params`. The audit log names the account and address behind such calls, which
+  were missing.
 - **A new plugin's pages ran without anyone agreeing to them.** A plugin's page, and HTML in the text of its
   settings, run script with the session of the admin who opens them. That is as much as any permission
   gives, yet a plugin that declared none was enabled without a question. Enabling a newly installed plugin

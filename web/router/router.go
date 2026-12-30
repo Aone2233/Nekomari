@@ -82,7 +82,7 @@ func registerPublicRoutes(r *gin.Engine) {
 	r.POST("/api/rpc2", jsonRpc.OnRpcRequest)
 
 	// MCP（Model Context Protocol）入口：把 RPC 注册表桥给 MCP 客户端，鉴权与权限完全复用
-	// IdentityMiddleware + jsonrpc.Dispatch。默认关闭（NEKOMARI_MCP=1 才响应），见 web/mcp。
+	// IdentityMiddleware + jsonrpc.CallFromGin。默认关闭（NEKOMARI_MCP=1 才响应），见 web/mcp。
 	r.POST("/mcp", mcp.Handle)
 }
 

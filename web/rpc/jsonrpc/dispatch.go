@@ -20,6 +20,9 @@ var privateSiteLoginWhitelist = map[string]bool{
 // Dispatch 是所有传输入口的统一分发点：私有站点检查 → 权限校验 → 执行方法。
 // ctx 携带可选的取消/超时；meta 为调用者身份元数据（Principal 为权威来源）。
 // 始终返回完整的 JsonRpcResponse（包含错误）。
+//
+// It does not ask for the second factor of a sensitive method; dispatchWithSensitive does.
+// A handler outside this package that passes on a request has to call CallFromGin.
 func Dispatch(ctx context.Context, meta *rpc.ContextMeta, req *rpc.JsonRpcRequest) *rpc.JsonRpcResponse {
 	if ctx == nil {
 		ctx = context.Background()
