@@ -59,6 +59,13 @@ Nekomari's own.
   panel cannot tell whether the site is private, visitors get an error.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
+- **`/metrics` had the upload and download totals the wrong way round.** Since 1.8.26
+  `nekomari_network_receive_bytes_total` and `nekomari_traffic_cycle_receive_bytes` contained what a node had
+  sent, and the two `transmit` metrics what it had received. `receive` is now the download everywhere and
+  `transmit` the upload, as in the rates per second, which were right. If a dashboard or alert of yours swaps
+  the two to make up for this, change it back. What your Prometheus has stored already stays the wrong way
+  round, and at the upgrade `rate()` and `increase()` over the two network totals show one jump that did not
+  happen.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with
   public address changes: what changed, from what to what, and when, with the time zone. Only
   administrators see the list, and a visitor's page does not ask for it.

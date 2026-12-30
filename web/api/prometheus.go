@@ -85,15 +85,17 @@ var prometheusNodeMetricSpecs = []prometheusMetricSpec{
 	{Name: "nekomari_disk_mount_used_bytes", Key: metricstore.MetricDiskMountUsed},
 	{Name: "nekomari_disk_mount_total_bytes", Key: metricstore.MetricDiskMountTotal},
 	{Name: "nekomari_load_average", Key: metricstore.MetricLoad},
+	// Receive is what the node downloads, transmit what it uploads. The store says in/out for
+	// the rates and down/up for the totals.
 	{Name: "nekomari_network_receive_bytes_per_second", Key: metricstore.MetricNetIn},
 	{Name: "nekomari_network_transmit_bytes_per_second", Key: metricstore.MetricNetOut},
-	{Name: "nekomari_network_receive_bytes_total", Key: metricstore.MetricNetTotalUp, Counter: true},
-	{Name: "nekomari_network_transmit_bytes_total", Key: metricstore.MetricNetTotalDown, Counter: true},
+	{Name: "nekomari_network_receive_bytes_total", Key: metricstore.MetricNetTotalDown, Counter: true},
+	{Name: "nekomari_network_transmit_bytes_total", Key: metricstore.MetricNetTotalUp, Counter: true},
 	// Billing-cycle totals, not monotonic: they reset on the configured cycle
 	// day, so they stay gauges and keep "cycle" in the name. `rate()` on them
 	// would be wrong by construction.
-	{Name: "nekomari_traffic_cycle_receive_bytes", Key: metricstore.MetricTrafficUp},
-	{Name: "nekomari_traffic_cycle_transmit_bytes", Key: metricstore.MetricTrafficDown},
+	{Name: "nekomari_traffic_cycle_receive_bytes", Key: metricstore.MetricTrafficDown},
+	{Name: "nekomari_traffic_cycle_transmit_bytes", Key: metricstore.MetricTrafficUp},
 	{Name: "nekomari_tcp_out_segments_total", Key: metricstore.MetricTCPOutSegs, Counter: true},
 	{Name: "nekomari_tcp_retransmit_segments_total", Key: metricstore.MetricTCPRetransSegs, Counter: true},
 	{Name: "nekomari_tcp_retransmit_percent", Key: metricstore.MetricTCPRetransPct},

@@ -38,6 +38,7 @@ scrape_configs:
 | **鉴权** | 需要带 `diagnostics:read` 范围的 API Key（Prometheus 的 `authorization.credentials` 就是 Bearer），或一个已登录的会话（浏览器 / curl 用）。匿名抓取返回 401；**探针令牌返回 403** |
 | **只有最新值** | 一次抓取回看 5 分钟、取每条序列的最新点。时间维度交给 Prometheus，面板不在这里重放自己的保留策略 |
 | **命名** | `nekomari_` 前缀 + 基本单位（`_bytes` / `_seconds` / `_percent`）；计数器以 `_total` 结尾且类型就是 counter |
+| **方向** | `receive` 是节点的下载，`transmit` 是节点的上传，速率和累计值都一样。v1.8.26 到 v1.8.33 的累计值（`nekomari_network_*_bytes_total` 和 `nekomari_traffic_cycle_*_bytes`）上下行是反的，速率没有问题；如果你在看板或告警里对调过，升级后请改回来 |
 | **标签** | `node`（UUID）、`node_name`、`group`、`hidden`（仅隐藏节点出现），加上存储里已有的 tags：`mountpoint`/`device`/`fstype`（磁盘分卷）、`device_index`（GPU）、`task`（Ping / HTTP 任务） |
 
 !!! note "为什么面板自身也在里面"

@@ -11,10 +11,13 @@ import (
 	"time"
 
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 var prometheusNamePattern = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
@@ -57,6 +60,166 @@ func TestPrometheusMetricSpecsMatchBuiltinDefinitions(t *testing.T) {
 		if !spec.Counter && strings.HasSuffix(spec.Name, "_total") {
 			t.Errorf("gauge %q must not end in _total", spec.Name)
 		}
+	}
+}
+
+// The table above accepts a wrong key that exists and has the right type. That is how receive came
+// to export the uploaded bytes and transmit the downloaded ones.
+//
+// So this goes by the values. One report, one probe and one sample of the panel pass through the
+// panel's own writers with a different number in every field, and each has to come out under the
+// name that says what it is.
+func TestPrometheusExportsEachFieldUnderItsOwnName(t *testing.T) {
+	initWSOriginTestConfig(t)
+	previousDSN, _ := config.GetAs[string](metricstore.MetricDBDSNKey)
+	if err := config.Set(metricstore.MetricDBDSNKey, "file:prometheus_fields?mode=memory&cache=shared"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := metricstore.CloseStoreContext(context.Background()); err != nil {
+			t.Error(err)
+		}
+		_ = config.Set(metricstore.MetricDBDSNKey, previousDSN)
+	})
+	if err := metricstore.InitializeStore(); err != nil {
+		t.Fatal(err)
+	}
+
+	node, now := uuid.NewString(), time.Now().UTC()
+	restarts := 40.0
+	report := v2.Report{
+		UUID: node, UpdatedAt: now, BootIDHash: "boot", Uptime: 37, Process: 38,
+		CPU: v2.CPUReport{Usage: 1.5, IntervalSeconds: 2.5, Cgroup: &v2.CgroupCPUReport{
+			UsagePercent: new(3.5), QuotaCores: new(4.5), ThrottledSecondsTotal: new(5.5),
+		}},
+		Ram: v2.RamReport{
+			Total: 6, Used: 7, Available: new(int64(8)), Cached: new(int64(9)), Buffers: new(int64(10)), Zswap: new(int64(11)),
+		},
+		Swap: v2.RamReport{Total: 12, Used: 13},
+		Load: v2.LoadReport{Load1: 14.5, Load5: 15.5, Load15: 16.5},
+		Disk: v2.DiskReport{Total: 17, Used: 18, Mounts: []v2.DiskMountReport{{Mountpoint: "/", Total: 19, Used: 20}}},
+		Network: v2.NetworkReport{
+			Up: 21, Down: 22, TotalUp: 23, TotalDown: 24, CycleUp: 25, CycleDown: 26,
+			TCPOutSegs: new(uint64(27)), TCPRetransSegs: new(uint64(28)), TCPRetransPercent: new(29.5),
+		},
+		Connections: v2.ConnectionsReport{TCP: 30, UDP: 31},
+		GPU: &v2.GPUDetailReport{Count: 1, AverageUsage: 32.5, DetailedInfo: []v2.GPUDeviceInfo{
+			{Name: "gpu", MemoryTotal: 33, MemoryUsed: 34, Utilization: 35.5, Temperature: 36},
+		}},
+		Backup: &v2.BackupReport{AgeSeconds: 39, Ok: 1},
+	}
+	probe := models.PingRecord{
+		Client: node, TaskId: 1, Time: now, Value: 41, ValueUS: 41500,
+		Attempts: 42, Success: 43, LossPct: 44.5, MinUS: 45500, AvgUS: 46500, MaxUS: 47500, JitterUS: 48500,
+		HTTP: &models.PingHTTPObservation{
+			DNSUS: new(int64(49500)), TCPUS: new(int64(50500)), TLSUS: new(int64(51500)), TTFBUS: new(int64(52500)),
+			TotalUS: new(int64(53500)), StatusCode: new(204), Redirects: new(54), TLSExpiryDays: new(55.5),
+			Reachable: new(true), Available: new(false),
+		},
+	}
+	unknown := models.PingRecord{Client: node, TaskId: 2, Time: now, ProbeStatus: "unknown"}
+	panel := metricstore.PanelSample{At: now, RSSBytes: 56, HeapBytes: 57, Goroutines: 58}
+
+	ctx := t.Context()
+	if _, err := metricstore.WriteIngestReport(ctx, metricstore.IngestReport{Report: report, Restarts: &restarts}); err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []models.PingRecord{probe, unknown} {
+		if err := metricstore.WritePingRecord(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := metricstore.WritePanelSample(ctx, panel); err != nil {
+		t.Fatal(err)
+	}
+
+	milliseconds := func(us int64) float64 { return float64(us) / 1000 }
+	network, gpu, mount, http := report.Network, report.GPU.DetailedInfo[0], report.Disk.Mounts[0], probe.HTTP
+	want := map[string]float64{
+		"nekomari_cpu_usage_percent":                 report.CPU.Usage,
+		"nekomari_cpu_cgroup_usage_percent":          *report.CPU.Cgroup.UsagePercent,
+		"nekomari_cpu_cgroup_quota_cores":            *report.CPU.Cgroup.QuotaCores,
+		"nekomari_cpu_cgroup_throttled_seconds":      *report.CPU.Cgroup.ThrottledSecondsTotal,
+		"nekomari_memory_used_bytes":                 float64(report.Ram.Used),
+		"nekomari_memory_available_bytes":            float64(*report.Ram.Available),
+		"nekomari_memory_cached_bytes":               float64(*report.Ram.Cached),
+		"nekomari_swap_used_bytes":                   float64(report.Swap.Used),
+		"nekomari_disk_used_bytes":                   float64(report.Disk.Used),
+		"nekomari_disk_mount_used_bytes":             float64(mount.Used),
+		"nekomari_disk_mount_total_bytes":            float64(mount.Total),
+		"nekomari_load_average":                      report.Load.Load1,
+		"nekomari_network_receive_bytes_per_second":  float64(network.Down),
+		"nekomari_network_transmit_bytes_per_second": float64(network.Up),
+		"nekomari_network_receive_bytes_total":       float64(network.TotalDown),
+		"nekomari_network_transmit_bytes_total":      float64(network.TotalUp),
+		"nekomari_traffic_cycle_receive_bytes":       float64(network.CycleDown),
+		"nekomari_traffic_cycle_transmit_bytes":      float64(network.CycleUp),
+		"nekomari_tcp_out_segments_total":            float64(*network.TCPOutSegs),
+		"nekomari_tcp_retransmit_segments_total":     float64(*network.TCPRetransSegs),
+		"nekomari_tcp_retransmit_percent":            *network.TCPRetransPercent,
+		"nekomari_processes":                         float64(report.Process),
+		"nekomari_connections_tcp":                   float64(report.Connections.TCP),
+		"nekomari_connections_udp":                   float64(report.Connections.UDP),
+		"nekomari_uptime_seconds":                    float64(report.Uptime),
+		"nekomari_restarts_total":                    restarts,
+		"nekomari_gpu_usage_percent":                 report.GPU.AverageUsage,
+		"nekomari_gpu_device_usage_percent":          gpu.Utilization,
+		"nekomari_gpu_memory_used_bytes":             float64(gpu.MemoryUsed),
+		"nekomari_gpu_memory_total_bytes":            float64(gpu.MemoryTotal),
+		"nekomari_gpu_temperature_celsius":           float64(gpu.Temperature),
+		"nekomari_ping_latency_milliseconds":         milliseconds(probe.ValueUS),
+		"nekomari_ping_jitter_milliseconds":          milliseconds(probe.JitterUS),
+		"nekomari_ping_loss_percent":                 probe.LossPct,
+		"nekomari_ping_attempts":                     float64(probe.Attempts),
+		"nekomari_ping_successes":                    float64(probe.Success),
+		"nekomari_ping_unknown":                      1,
+		"nekomari_http_status_code":                  float64(*http.StatusCode),
+		"nekomari_http_duration_milliseconds":        milliseconds(*http.TotalUS),
+		"nekomari_http_ttfb_milliseconds":            milliseconds(*http.TTFBUS),
+		"nekomari_http_dns_milliseconds":             milliseconds(*http.DNSUS),
+		"nekomari_http_tcp_milliseconds":             milliseconds(*http.TCPUS),
+		"nekomari_http_tls_milliseconds":             milliseconds(*http.TLSUS),
+		"nekomari_http_redirects":                    float64(*http.Redirects),
+		"nekomari_http_tls_expiry_days":              *http.TLSExpiryDays,
+		"nekomari_http_reachable":                    1,
+		"nekomari_http_available":                    0,
+		"nekomari_backup_age_seconds":                float64(report.Backup.AgeSeconds),
+		"nekomari_backup_ok":                         float64(report.Backup.Ok),
+		"nekomari_panel_rss_bytes":                   float64(panel.RSSBytes),
+		"nekomari_panel_heap_alloc_bytes":            float64(panel.HeapBytes),
+		"nekomari_panel_goroutines":                  float64(panel.Goroutines),
+	}
+	// Two names with the same value could be swapped without this test noticing. Only those that
+	// answer yes or no may share theirs.
+	names := make(map[float64]string, len(want))
+	for name, value := range want {
+		if other, taken := names[value]; taken && value > 1 {
+			t.Errorf("%s and %s both expect %v", name, other, value)
+		}
+		names[value] = name
+	}
+
+	samples, err := collectPrometheusSamples(ctx, metricstore.GetStore(), []models.Client{{UUID: node}}, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]float64, len(samples))
+	for _, sample := range samples {
+		if _, twice := got[sample.Name]; twice {
+			t.Errorf("%s has more than one series", sample.Name)
+		}
+		got[sample.Name] = sample.Value
+	}
+	for _, spec := range prometheusAllMetricSpecs() {
+		expected, known := want[spec.Name]
+		if !known {
+			t.Errorf("%s: this test does not say what it has to be", spec.Name)
+		} else if value, exported := got[spec.Name]; !exported || value != expected {
+			t.Errorf("%s = %v (exported: %v), want %v", spec.Name, value, exported, expected)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("%d metrics were exported, want %d", len(got), len(want))
 	}
 }
 
