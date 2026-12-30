@@ -17,6 +17,7 @@ import React from "react";
 import { toast } from "sonner";
 import Loading from "@/components/loading";
 import { isApiSuccess } from "@/lib/apiResponse";
+import { randomKey } from "@/utils/randomKey";
 
 export default function GeneralSettings() {
   const { t } = useTranslation();
@@ -144,21 +145,13 @@ const ApiCard = ({ settings }: { settings: SettingsResponse }) => {
     }
   }
 
-  // 生成32位随机字符串
-  const generateRandomString = () => {
-    const chars =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let result = "";
-    for (let i = 0; i < 24; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return result;
-  };
-
   // 处理生成按钮点击
   const handleGenerateApiKey = () => {
-    const newApiKey = generateRandomString();
-    setApiValues(newApiKey);
+    try {
+      setApiValues(randomKey(24));
+    } catch {
+      toast.error(t("settings.api.key_generate_error"));
+    }
   };
 
   return (

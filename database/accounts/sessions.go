@@ -20,6 +20,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var errSessionExpired = errors.New("session expired")
+
 // GetAllSessions 获取所有会话
 func GetAllSessions() (sessions []models.Session, err error) {
 	db := dbcore.GetDBInstance()
@@ -127,7 +129,7 @@ func GetSession(session string) (uuid string, err error) {
 	if time.Now().UTC().After(answer.record.Expires) {
 		// 会话已过期，删除它
 		_ = DeleteSession(session)
-		return "", errors.New("session expired")
+		return "", errSessionExpired
 	}
 
 	return answer.record.UUID, nil
@@ -174,7 +176,7 @@ func GetSessionPrincipal(session string) (SessionPrincipal, error) {
 	}
 	if time.Now().UTC().After(answer.record.Expires) {
 		_ = DeleteSession(session)
-		return SessionPrincipal{}, errors.New("session expired")
+		return SessionPrincipal{}, errSessionExpired
 	}
 	if answer.record.Expires.Before(principal.until) {
 		principal.until = answer.record.Expires
@@ -196,13 +198,47 @@ func GetUserBySession(session string) (models.User, error) {
 
 // DeleteSession 删除指定会话
 func DeleteSession(session string) (err error) {
+	_, err = deleteSession(session)
+	return err
+}
+
+// deleteSession also reports whether the session was still there.
+func deleteSession(session string) (deleted bool, err error) {
 	db := dbcore.GetDBInstance()
 	result := db.Where("session = ?", session).Delete(&models.Session{})
 	if result.Error != nil {
-		return result.Error
+		return false, result.Error
 	}
-	forgetSession(session, result.RowsAffected > 0)
-	return nil
+	deleted = result.RowsAffected > 0
+	forgetSession(session, deleted)
+	return deleted, nil
+}
+
+// EndSession is the logout of whoever holds the token. It returns the account whose session
+// has ended. A logout needs no login, so the token can be anything: one that signs nobody in
+// ends nothing, which is an empty account and no error.
+//
+// The lookup comes first because it remembers unknown tokens for a while. A DELETE takes the
+// write lock of the database for every one of them.
+//
+// Logouts of the same session can arrive together. Only the one that deleted it gets the
+// account, so that one session does not end several times in the audit log.
+func EndSession(token string) (uuid string, err error) {
+	if token == "" {
+		return "", nil
+	}
+	uuid, err = GetSession(token)
+	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, errSessionExpired) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	deleted, err := deleteSession(token)
+	if err != nil || !deleted {
+		return "", err
+	}
+	return uuid, nil
 }
 
 // DeleteSessionByID ends the session that ListSessions shows under this ID. Any other

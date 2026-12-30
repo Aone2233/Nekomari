@@ -1266,6 +1266,7 @@
   "settings": {
     "api": {
       "description": "使用API金鑰可以訪問並操作所有資源，包括不限於遠端控制、修改設定和帳號密碼等，請謹慎保管。留空表示取消API金鑰功能。",
+      "key_generate_error": "此瀏覽器無法產生安全的金鑰，請換一個瀏覽器",
       "key_length_error": "API 金鑰長度至少為12",
       "title": "API金鑰"
     },

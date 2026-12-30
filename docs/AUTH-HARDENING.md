@@ -20,6 +20,9 @@ real defect (H1, below).
 | Login limit for requests that arrive together | **Implemented**, unreleased — `internal/attempts` |
 | Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
 | Limits on the auto-discovery key and the share link key | **Implemented**, unreleased — `internal/attempts/secret.go`, `internal/sharelink/sharelink.go` |
+| Shared keys from a source of randomness that is meant for secrets | **Implemented**, unreleased — `frontend/src/utils/randomKey.ts` |
+| No password login while the setting for it cannot be read | **Implemented**, unreleased — `web/api/public/login.go` (`Login`) |
+| Audit lines only for logouts that end a session | **Implemented**, unreleased — `database/accounts/sessions.go` (`EndSession`) |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -452,7 +455,9 @@ What this gives up:
   gives up after five quick starts, so there somebody has to start it again.
 - Somebody with many addresses has the tries of each: ten, and then 1,440 a day. Against that only
   the length of the key helps. The panel's pages make 24 characters for auto-discovery and 8 for a
-  share link; an auto-discovery key that is typed in has at least 12.
+  share link; an auto-discovery key that is typed in has at least 12. Length helps only if nobody
+  can work the key out, so the pages take it from `crypto.getRandomValues`
+  (`frontend/src/utils/randomKey.ts`). Until 2026-12-30 it came from `Math.random`.
 - The tries are kept in memory, as those of the login form are, so a restart gives them back.
 
 Five other ways to do it are in [`REJECTED.md`](./REJECTED.md#credentials).
@@ -466,6 +471,21 @@ not serialize it. Pinned by `TestSessionListNamesSessionsWithoutTheirTokens` and
 `TestSessionsAreRevokedByTheirListedIdentifier`. `TestReadMethodsAnswerWithoutLoginSecrets`
 calls every `get` and `list` method as an admin and looks for session tokens, password hashes,
 2FA secrets, API keys and agent tokens in what comes back.
+
+### What a logout leaves behind
+
+`GET /api/logout` needs no login, so anybody can send it any token as often as they like.
+`accounts.EndSession` looks the token up, deletes the session and returns the account whose session
+it was. Only then does `Logout` write `logged out` to the audit log, with that account. Until
+2026-12-30 every request left such a line, without an account, and the lines stay for 30 days.
+
+- A token that signs nobody in ends nothing: no cookie, or one that is made up, expired or already
+  ended, or whose account is gone. The caller is sent to the home page as after any logout.
+- The lookup comes before the delete. It remembers unknown tokens for ten seconds, where a delete
+  takes the write lock of the database for each of them.
+- Of several logouts of one session that arrive together, only the one that deleted it is logged.
+- If the database fails, the session may still work for somebody who has its token. The answer is
+  `500` and says so, and nothing is logged as a logout. The browser forgets its cookie in any case.
 
 ### Where an agent token can be read
 
@@ -494,7 +514,11 @@ Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsks
 
 ### Interaction
 
-- `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.
+- `DisablePasswordLogin` short-circuits before the limiter; skip throttling there. While the setting
+  cannot be read, the login form answers `500` at the same point: no password is checked, no session
+  is created and no try is used up. Until 2026-12-30 such a login went on as if passwords were
+  allowed. A stored value that is neither `true` nor `false` cannot be read either;
+  `nekomari permit-login` replaces it.
 - A provider sign-in without 2FA is refused while the buckets are empty and never charges them.
   With 2FA its codes are charged as described above.
 - A saturated KDF (`503`) does not consume an attempt.
@@ -519,6 +543,15 @@ database fault must not skip the second factor. `web/router/login_burst_test.go`
 burst over the panel and both guides. The bursts for the other endpoints in the table above are
 in `web/api/admin/2fa_test.go`, `oauth_secondfactor_test.go` and `oauth_test.go`.
 
+`web/api/public/login_test.go` (`TestLoginIsRefusedWhileTheSettingForItCannotBeRead`) sends more
+right passwords than the limit allows while the setting cannot be read, and then checks that there
+is no session and no audit line, that the limit is untouched and that the setting is what it was.
+
+`web/api/public/logout_test.go` pins what a logout leaves behind: 50 requests for each kind of token
+that ends nothing, the number of writes, ten logouts of one session at once, and a database that
+fails at the lookup or at the delete. `web/router/sessions_test.go`
+(`TestOnlyALogoutThatEndsASessionIsAudited`) repeats the main cases through the real router.
+
 `web/api/sensitive_2fa_limit_test.go` pins the limit on the codes of sensitive operations: 60
 wrong codes at once of which five are checked, right codes at once that all pass and cost
 nothing, requests without a code, a database fault, one account next to another, the refill on
@@ -539,6 +572,9 @@ is answered, and that a private site stays private through a failed read.
 REST routes, JSON-RPC, both WebSockets, MCP) and counts the same ten. It also uses up each limit
 in turn, those of the login form and of sensitive operations included, and checks that the others
 still let the right one in. `internal/config/config_test.go` covers the failed read itself.
+`frontend/script/random-key.test.mjs` pins how the pages make a key: every character equally likely,
+and an error instead of a key where the browser has no Web Crypto.
+`frontend/script/generated-keys.browser.spec.py` presses both buttons in a browser.
 
 `web/api/admin/2fa_test.go` (`TestRebindReplacesFactorOnlyAfterPasswordAndCode`)
 covers the replacement itself: a wrong password changes nothing, a correct one

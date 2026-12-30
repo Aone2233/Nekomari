@@ -230,6 +230,60 @@ func TestSessionsAreRevokedByTheirListedIdentifier(t *testing.T) {
 	}
 }
 
+// The audit log keeps its lines for 30 days, and anybody can open /api/logout as often as they
+// like. Only the logout of someone who was signed in belongs there.
+func TestOnlyALogoutThatEndsASessionIsAudited(t *testing.T) {
+	p := newSessionPanel(t)
+	audited := func() (lines []models.Log) {
+		t.Helper()
+		if err := p.db.Where("msg_type = ?", "logout").Find(&lines).Error; err != nil {
+			t.Fatal(err)
+		}
+		return lines
+	}
+	t.Cleanup(func() { p.db.Where("msg_type = ?", "logout").Delete(&models.Log{}) })
+	logout := func(cookie string) {
+		t.Helper()
+		if status, body := p.request(http.MethodGet, "/api/logout", cookie, "", nil); status != http.StatusFound {
+			t.Fatalf("logout = %d %s", status, body)
+		}
+	}
+
+	expired, err := accounts.CreateSession(p.admin.UUID, -1, "test", "127.0.0.1", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cookie := range map[string]string{
+		"nobody": "", "a made-up session": uuid.NewString(), "an expired session": expired,
+		"the listed name of a session": accounts.SessionID(p.token),
+	} {
+		for range 20 {
+			logout(cookie)
+		}
+		if lines := audited(); len(lines) != 0 {
+			t.Fatalf("%s left %d lines", name, len(lines))
+		}
+	}
+	for _, token := range []string{p.token, p.second, p.others} {
+		if !p.signsIn(token, "") {
+			t.Fatal("a session ended without its own logout")
+		}
+	}
+
+	for range 2 {
+		logout(p.token)
+	}
+	if lines := audited(); len(lines) != 1 || lines[0].UUID != p.admin.UUID || lines[0].Message != "logged out" {
+		t.Fatalf("the lines after a logout and its repetition: %+v", lines)
+	}
+	if p.signsIn(p.token, "") {
+		t.Error("the session still signs in after its logout")
+	}
+	if !p.signsIn(p.second, "") || !p.signsIn(p.others, "") {
+		t.Error("the logout ended another session")
+	}
+}
+
 // Every method that reads, called by an administrator who has no second factor and is
 // refused nothing. None may answer with something that signs in as an account or a node,
 // apart from the one whose purpose that is.

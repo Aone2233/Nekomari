@@ -24,6 +24,10 @@ type LoginRequest struct {
 
 const sessionCookieMaxAge = 2592000
 
+// loginFaultMessage answers a login that failed because of the panel and not because of what
+// was entered.
+const loginFaultMessage = "Failed to check the login. Try again."
+
 func setSessionCookie(c *gin.Context, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     "session_token",
@@ -37,8 +41,14 @@ func setSessionCookie(c *gin.Context, value string, maxAge int) {
 }
 
 func Login(c *gin.Context) {
-	DisablePasswordLogin, _ := config.GetAs[bool](config.DisablePasswordLoginKey, false)
-	if DisablePasswordLogin {
+	disabled, err := config.GetAs[bool](config.DisablePasswordLoginKey, false)
+	if err != nil {
+		// Whether passwords are allowed is not known, so they are not.
+		logger.Errorf("login", "Failed to read whether password login is disabled: %v", err)
+		api.RespondError(c, http.StatusInternalServerError, loginFaultMessage)
+		return
+	}
+	if disabled {
 		api.RespondError(c, http.StatusForbidden, "Password login is disabled")
 		return
 	}
@@ -123,13 +133,22 @@ func Login(c *gin.Context) {
 func failLogin(c *gin.Context, attempt *attempts.Attempt, err error) {
 	attempt.Refund()
 	logger.Errorf("login", "Failed to check the second factor of a login: %v", err)
-	api.RespondError(c, http.StatusInternalServerError, "Failed to check the login. Try again.")
+	api.RespondError(c, http.StatusInternalServerError, loginFaultMessage)
 }
 
 func Logout(c *gin.Context) {
 	session, _ := c.Cookie("session_token")
-	accounts.DeleteSession(session)
+	uuid, err := accounts.EndSession(session)
 	setSessionCookie(c, "", -1)
-	auditlog.Log(c.ClientIP(), "", "logged out", "logout")
+	if err != nil {
+		// The session may still work for anyone who has its token.
+		logger.Errorf("login", "Failed to end a session at logout: %v", err)
+		api.RespondError(c, http.StatusInternalServerError, "This browser is signed out, but the panel failed to end the session.")
+		return
+	}
+	// Anybody can open this address, so only a session that ended goes into the audit log.
+	if uuid != "" {
+		auditlog.Log(c.ClientIP(), uuid, "logged out", "logout")
+	}
 	c.Redirect(302, "/")
 }

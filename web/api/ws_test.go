@@ -221,7 +221,7 @@ func TestClientsSocketLooksTheSessionUpOnce(t *testing.T) {
 func TestClientsSocketEndsWithTheAccess(t *testing.T) {
 	s := newClientsServer(t)
 	for name, end := range map[string]func(account, token string) error{
-		"logout":                 func(_, token string) error { return accounts.DeleteSession(token) },
+		"logout":                 func(_, token string) error { _, err := accounts.EndSession(token); return err },
 		"all sessions revoked":   func(_, _ string) error { return accounts.DeleteAllSessions() },
 		"second factor replaced": func(account, _ string) error { return accounts.DeleteOtherSessions(account, "kept") },
 		"account deleted":        func(account, _ string) error { return accounts.DeleteAccountByUUID(account) },
@@ -391,7 +391,7 @@ func TestClientsSocketsLoseAccessTogether(t *testing.T) {
 		end   func(account, token string) error
 		stays bool // the connection goes on without the hidden node
 	}{
-		"logout": {end: func(_, token string) error { return accounts.DeleteSession(token) }},
+		"logout": {end: func(_, token string) error { _, err := accounts.EndSession(token); return err }},
 		"demoted": {end: func(account, _ string) error {
 			_, err := accounts.SetUserRole(account, models.UserRoleViewer)
 			return err
