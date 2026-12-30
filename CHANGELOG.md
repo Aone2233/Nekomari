@@ -19,6 +19,14 @@ Nekomari's own.
   2FA for a code, as creating an API key or restoring a backup already did, so a stolen session or the
   script of a plugin page is not enough to leave an administrator behind. The accounts page has a field
   for the code; a script that creates accounts with such a session has to send `2fa_code`.
+- **A new plugin's pages ran without anyone agreeing to them.** A plugin's page, and HTML in the text of its
+  settings, run script with the session of the admin who opens them. That is as much as any permission
+  gives, yet a plugin that declared none was enabled without a question. Enabling a newly installed plugin
+  now asks for its pages along with its permissions. Until then, and while it is switched off, its files
+  are shown without script and its settings text as plain formatting and links. Plugins that are installed
+  already are not asked about and keep working; one that is deleted, or replaced while it is off, counts as
+  new. A script that enables a new plugin with pages gets `requires_approval` and has to send `approved`,
+  as it does for permissions.
 - **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;

@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Box, Button, Flex, Heading, Tabs } from "@radix-ui/themes";
+import { Box, Button, Flex, Heading, Tabs, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
 import {
   SettingCard,
@@ -19,6 +19,7 @@ import SelectorDialog from "@/components/SelectorDialog";
 import { useNodeList } from "@/contexts/NodeListContext";
 import { useRPC2Call } from "@/contexts/RPC2Context";
 import type { I18nText } from "@/utils/i18nText";
+import { plainHtml } from "@/utils/plainHtml";
 
 export interface ConfigFormItem {
   key?: string;
@@ -160,8 +161,32 @@ function ConfigNumberField({
   );
 }
 
+// The theme or plugin supplies this text, and it may be a whole settings page in a frame.
+function ConfigText({ html, runHtml }: { html: string; runHtml: boolean }) {
+  const { t } = useTranslation();
+  const plain = useMemo(() => (runHtml ? undefined : plainHtml(html)), [html, runHtml]);
+  return (
+    <>
+      <Box
+        className="km-config-textbox"
+        dangerouslySetInnerHTML={{ __html: plain ? plain.html : html }}
+      />
+      {plain?.reduced && (
+        <Text size="1" color="gray">
+          {t(
+            "plugin.config_text_reduced",
+            "Shown without scripts, frames and styling, because the plugin is switched off or was not approved for them.",
+          )}
+        </Text>
+      )}
+    </>
+  );
+}
+
 interface ConfigFormTabsProps {
   items: ConfigFormItem[];
+  /** Whether HTML in the items may run, with the session of whoever opens the form. */
+  runHtml: boolean;
   values: Record<string, any>;
   onValueChange: (key: string, value: any) => void;
   resolveText: (value?: I18nText) => string | undefined;
@@ -188,6 +213,7 @@ const SPY_LINE_OFFSET = 16;
  */
 const ConfigFormTabs = ({
   items,
+  runHtml,
   values,
   onValueChange,
   resolveText,
@@ -369,13 +395,7 @@ const ConfigFormTabs = ({
     const title = resolveText(item.name);
     const description = resolveText(item.help);
     if (item.type === "textbox") {
-      return (
-        <Box
-          key={`textbox-${index}`}
-          className="km-config-textbox"
-          dangerouslySetInnerHTML={{ __html: title || "" }}
-        />
-      );
+      return <ConfigText key={`textbox-${index}`} html={title || ""} runHtml={runHtml} />;
     }
 
     const key = item.key!;

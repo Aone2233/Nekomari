@@ -59,4 +59,5 @@ export interface PluginInfo {
   enabled: boolean;
   running: boolean;
   last_error?: string;
+  own_html?: boolean; // brings pages or HTML in its settings, which enabling it approves
 }

@@ -93,6 +93,7 @@ export function Form() {
         { key: "servers", name: "Servers", type: "nodes" },
         { key: "factor", name: "Factor", type: "number" },
       ]}
+      runHtml={false}
       values={values}
       onValueChange={(key, value) => {
         setValues((old) => ({ ...old, [key]: value }));

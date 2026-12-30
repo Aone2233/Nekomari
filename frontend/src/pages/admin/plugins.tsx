@@ -306,8 +306,7 @@ export default function PluginsPage() {
   // server.registerRPC、server.getConfig、插件目录内文件读写默认授予，不弹确认。
   const permissionLabels = (plugin: PluginInfo): string[] => {
     const labels: string[] = [];
-    const p = plugin.permissions;
-    if (!p) return labels;
+    const p = plugin.permissions ?? {};
     if (p.allowSystemRPC)
       labels.push(t("plugin.permission.allowSystemRPC", "Call system RPC"));
     if (p.allowRoutes)
@@ -332,6 +331,13 @@ export default function PluginsPage() {
         t(
           "plugin.permission.allowAllFileAccess",
           "Access files outside the plugin directory",
+        ),
+      );
+    if (plugin.own_html)
+      labels.push(
+        t(
+          "plugin.permission.ownHTML",
+          "Show its own pages and HTML, which can act with your admin session",
         ),
       );
     return labels;

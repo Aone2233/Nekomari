@@ -80,6 +80,11 @@ func servePage(w http.ResponseWriter, r *http.Request, short, name string) {
 		w.WriteHeader(http.StatusMovedPermanently)
 		return
 	}
+	if !PagesMayRun(short) {
+		// The plugin list shows icons from here before anything is approved, so the file is
+		// still sent, but a page gets no script and no access to the panel.
+		w.Header().Add("Content-Security-Policy", "sandbox")
+	}
 	serveOpened(w, r, file)
 }
 

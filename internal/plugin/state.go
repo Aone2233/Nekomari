@@ -13,8 +13,8 @@ import (
 	logger "github.com/Aone2233/nekomari/utils/log"
 )
 
-// State persists the enabled flag, the approved permissions hash and the
-// last error for each installed plugin in DataDir/state.json. Keeping it
+// State persists the enabled flag, what was approved and the last error for
+// each installed plugin in DataDir/state.json. Keeping it
 // next to the plugin directories keeps plugin management self-contained.
 type State struct {
 	mu      sync.Mutex
@@ -26,6 +26,7 @@ type State struct {
 type PluginState struct {
 	Enabled                 bool      `json:"enabled"`
 	ApprovedPermissionsHash string    `json:"approved_permissions_hash"`
+	Pages                   string    `json:"pages,omitempty"` // whether its pages were approved, see pagesUnapproved
 	LastError               string    `json:"last_error"`
 	UpdatedAt               time.Time `json:"updated_at"`
 }

@@ -239,6 +239,29 @@ Measured end to end on a scratch instance with a real TOTP (secret written into
 The last row is the one that matters for reading a refusal: `-32041` is the gate, any
 other code is a permitted call arriving at a handler that then fails.
 
+**Enabling a plugin approves its pages too (since 2026-12-29, decision D14).** A plugin's page,
+a public one included, and HTML in the text of its settings form run script with the session
+of whoever opens them. For an admin that is as much as `allowSystemRPC`, and a plugin that
+declared no permission had it for free. `plugin.SetEnabled` now asks for both at once, with
+the same `requires_approval` answer.
+
+- Only a plugin installed from then on is asked about. `state.json` records
+  `pages: unapproved` when its files arrive and `approved` after the question. A plugin
+  without that entry was there before and keeps what it had, also when it is updated while
+  it is on. Deleting it, or installing a package over it while it is off, makes it a new one.
+- `plugin.PagesMayRun` is the one place that decides whether such HTML may run. For a new
+  plugin the answer is also no while it is off, because a package for a plugin that is off
+  needs no second factor. The file routes then add `Content-Security-Policy: sandbox`, so a
+  page opened by its address has neither script nor access to the panel, and the settings
+  form reduces the text to formatting and links (`run_html` in
+  `admin:getPluginConfiguration` and `admin:listPluginNotificationChoices`).
+- Two limits. A damaged `state.json` loses the entry with all other approvals, and the plugin
+  then counts as one from before. The settings text of a theme is not covered; that is D10 in
+  [`OPEN-WORK.md`](./OPEN-WORK.md).
+
+Pinned by `internal/plugin/pages_test.go`, with one test for new plugins and one for plugins
+from before the upgrade.
+
 ### Interaction
 
 - `DisablePasswordLogin` short-circuits before the limiter; skip throttling there.

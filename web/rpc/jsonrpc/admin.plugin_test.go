@@ -2,6 +2,7 @@ package jsonrpc
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,56 @@ func TestAdminSetPluginEnabledPermissionGate(t *testing.T) {
 	}
 	if _, jerr := request(map[string]any{"short": "demo", "enabled": false}); jerr != nil {
 		t.Fatalf("disable failed: %v", jerr)
+	}
+}
+
+// Pages need an approval like a permission, and until then the panel is told not to run the
+// HTML in a plugin's forms. A plugin that declares neither has nothing to approve, so what
+// it says once it is running stays without script.
+func TestAdminPluginHTMLNeedsApproval(t *testing.T) {
+	withTempPluginDir(t)
+	call := func(handler rpc.Handler, params map[string]any) map[string]any {
+		t.Helper()
+		result, jerr := handler(t.Context(), &rpc.JsonRpcRequest{Version: rpc.RPC_VERSION, Params: params})
+		if jerr != nil {
+			t.Fatal(jerr)
+		}
+		raw, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]any
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			t.Fatal(err)
+		}
+		return answer
+	}
+	for short, more := range map[string]string{"paged": `,"pages":[{"type":"redirect","url":"/a","title":"A"}]`, "plain": ""} {
+		installTestPlugin(t, `{"name":"Demo","short":"`+short+`","version":"1.0.0"`+more+`}`, `function load() {
+			require("server").registerNotificationChannel("`+short+`", {name: "Pager", data: [{type: "textbox", name: "<b>Hi"}]}, () => {});
+		}`)
+		t.Cleanup(func() { _ = plugin.Delete(short) })
+		asks := call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": true})["requires_approval"] == true
+		if asks != (more != "") {
+			t.Errorf("%s asks for an approval: %v", short, asks)
+		}
+		if call(adminGetPluginConfiguration, map[string]any{"short": short})["run_html"] != false {
+			t.Errorf("the settings text of %s may run script before anyone agreed", short)
+		}
+		call(adminSetPluginEnabled, map[string]any{"short": short, "enabled": true, "approved": true})
+		if runs := call(adminGetPluginConfiguration, map[string]any{"short": short})["run_html"]; runs != asks {
+			t.Errorf("the settings text of %s may run script: %v", short, runs)
+		}
+		choice, _ := call(adminListPluginNotificationChoices, nil)["plugin:"+short+":"+short].(map[string]any)
+		if choice["name"] != "Pager" || choice["run_html"] != asks {
+			t.Errorf("the channel of %s: %v", short, choice)
+		}
+	}
+	plugins, _ := adminListPlugins(t.Context(), nil)
+	for _, info := range plugins.([]plugin.Info) {
+		if info.OwnHTML != (info.Short == "paged") {
+			t.Errorf("%s is listed with HTML of its own: %v", info.Short, info.OwnHTML)
+		}
 	}
 }
 

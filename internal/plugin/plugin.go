@@ -94,8 +94,8 @@ const (
 )
 
 // ErrPermissionApprovalRequired is returned when enabling a plugin whose
-// declared permissions have not been approved, or changed since approval.
-var ErrPermissionApprovalRequired = errors.New("plugin permissions require approval")
+// declared permissions or pages have not been approved, or changed since approval.
+var ErrPermissionApprovalRequired = errors.New("plugin permissions or pages require approval")
 
 var errNotLoaded = errors.New("plugin is not loaded")
 
@@ -108,6 +108,7 @@ type Info struct {
 	Enabled   bool   `json:"enabled"`
 	Running   bool   `json:"running"`
 	LastError string `json:"last_error"`
+	OwnHTML   bool   `json:"own_html"` // see declaresPages; part of what enabling it approves
 }
 
 // Manager owns the installed plugin set: load/unload lifecycle, persisted
@@ -181,7 +182,8 @@ func LoadAll() error {
 }
 
 // SetEnabled is the single switch entry point. Enabling a plugin whose
-// declared permissions differ from the approved hash requires approved=true.
+// declared permissions differ from the approved hash, or whose pages nobody
+// approved yet, requires approved=true.
 func SetEnabled(short string, enabled, approved bool) error {
 	return global.setEnabled(short, enabled, approved)
 }
@@ -601,12 +603,11 @@ func (m *Manager) setEnabled(short string, enabled, approved bool) error {
 	// Enabling a running plugin is idempotent. Re-running load() would fail with
 	// "already loaded" and auto-disable it.
 	if m.instanceFor(short) == nil {
-		hash := approvalPermissionsHash(info.Permissions)
-		if permissionsRequireApproval(info.Permissions) && st.ApprovedPermissionsHash != hash {
+		if approvalMissing(info, st) {
 			if !approved {
 				return ErrPermissionApprovalRequired
 			}
-			st.ApprovedPermissionsHash = hash
+			st.approve(info)
 			if err := m.stateStore().set(short, st); err != nil {
 				return err
 			}
@@ -677,13 +678,12 @@ func (m *Manager) startIfEnabled(short string) error {
 }
 
 // restartPlugin loads an enabled plugin at startup, after a reload and after a
-// reinstall. A failed load or a changed approval hash auto-disables the plugin and
+// reinstall. A failed load or a missing approval auto-disables the plugin and
 // keeps the error visible. The caller holds the plugin's lock.
 func (m *Manager) restartPlugin(short string) error {
 	st := m.stateStore().get(short)
 	info, err := readInstalled(short)
-	if err == nil && permissionsRequireApproval(info.Permissions) &&
-		st.ApprovedPermissionsHash != approvalPermissionsHash(info.Permissions) {
+	if err == nil && approvalMissing(info, st) {
 		err = ErrPermissionApprovalRequired
 	}
 	if err == nil {
@@ -731,6 +731,7 @@ func (m *Manager) list() []Info {
 			Enabled:   st.Enabled,
 			Running:   m.instanceFor(short) != nil,
 			LastError: st.LastError,
+			OwnHTML:   declaresPages(info),
 		})
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Short < infos[j].Short })

@@ -134,11 +134,44 @@ class PluginAdminBrowserTest(unittest.TestCase):
         expect(toggle).to_be_visible()
         # Another session installs a new version while this page is open.
         page.evaluate("plugins => { window.panel.plugins = plugins; }",
-                      [plugin("demo", permissions={"allowRoutes": True, "allowExec": True})])
+                      [plugin("demo", permissions={"allowRoutes": True, "allowExec": True}, own_html=True)])
         toggle.click()
         dialog = page.get_by_role("dialog", name="Permission required")
         expect(dialog.get_by_text("Register HTTP routes")).to_be_visible()
         expect(dialog.get_by_text("Execute child processes")).to_be_visible()
+        expect(dialog.get_by_text("Show its own pages and HTML")).to_be_visible()
+
+    def test_settings_text_runs_only_when_the_server_says_so(self):
+        outside = "http://text.invalid/"
+        text = (f'<b id="toast" class="fixed inset-0" style="position:fixed" onclick="alert(1)">Read me</b>'
+                f'<a href="{outside}docs" target="_blank">Manual</a> <a href="javascript:alert(1)">Trap</a>'
+                f'<img src="{outside}a.png"><img src="x" onerror="window.imageRan = true"><style>b{{color:red}}</style>'
+                f'<svg><image href="{outside}b.png"/></svg><form action="/"><button>Send</button></form>'
+                f'<iframe title="Settings" srcdoc="<script>parent.frameRan = true</script>"></iframe>')
+        items = [{"name": "<strong>Keep</strong> <code>30</code> days.", "type": "textbox"},
+                 {"name": text, "type": "textbox"}, {"key": "greeting", "name": "Greeting", "type": "string"}]
+        demo = plugin("demo", configuration={"type": "managed", "data": items})
+        hint = "Shown without scripts, frames and styling"
+        for run_html in (None, False, True):
+            answer = {"configuration": demo["configuration"], "data": {}}
+            if run_html is not None:
+                answer["run_html"] = run_html
+            page = self.open("config", plugins=[demo], configurations={"demo": answer})
+            page.get_by_role("button", name="Demo").click()
+            formatted, box = (page.locator(".km-config-textbox").nth(index) for index in range(2))
+            expect(box.get_by_text("Read me")).to_be_visible()
+            self.assertEqual(formatted.inner_html(), items[0]["name"])
+            if run_html:
+                page.wait_for_function("() => window.imageRan && window.frameRan")
+                expect(page.get_by_text(hint)).to_have_count(0)
+                expect(box.get_by_title("Settings")).to_be_attached()
+                continue
+            expect(page.get_by_text(hint)).to_have_count(1)
+            page.wait_for_timeout(300)
+            self.assertEqual(box.inner_html(), '<b>Read me</b>'
+                             f'<a href="{outside}docs" target="_blank">Manual</a> <a>Trap</a>Send')
+            self.assertFalse(page.evaluate("Boolean(window.imageRan || window.frameRan)"))
+            self.assertEqual([url for url in self.requests if url.startswith(outside)], [])
 
     def test_late_configuration_does_not_reach_another_plugin(self):
         slow, slow_configuration = configurable("slow", "from slow")

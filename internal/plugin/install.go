@@ -155,10 +155,19 @@ func (m *Manager) replacePlugin(info models.Plugin, files []*zip.File) error {
 		return err
 	}
 
-	restart := m.stateStore().get(info.Short).Enabled
+	st := m.stateStore().get(info.Short)
+	if st.Pages == "" && !st.Enabled {
+		// Files that nobody has agreed to yet, unlike the update of a plugin that is on:
+		// that one had to be authorized, and it must not go off because of a page it had
+		// all along. This is saved first, so that no new page can run unasked.
+		st.Pages = pagesUnapproved
+		if err := m.stateStore().set(info.Short, st); err != nil {
+			return err
+		}
+	}
 	m.stop(info.Short)
 	err = swapPluginDirectory(staging, dir)
-	if restart {
+	if st.Enabled {
 		restartErr := m.restartPlugin(info.Short)
 		switch {
 		case restartErr == nil || err != nil:

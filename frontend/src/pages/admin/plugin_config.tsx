@@ -24,6 +24,7 @@ import type { PluginConfiguration, PluginInfo, PluginConfigItem } from "@/types/
 
 interface ConfigurationResponse {
   configuration?: PluginConfiguration;
+  run_html?: boolean; // 插件已启用且其页面已获批准，说明文本中的 HTML 才能运行
   data?: Record<string, any>;
 }
 
@@ -63,6 +64,7 @@ export default function PluginConfigPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PluginInfo | null>(null);
   const [configuration, setConfiguration] = useState<PluginConfiguration | null>(null);
+  const [runHtml, setRunHtml] = useState(false);
   const [values, setValues] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +127,7 @@ export default function PluginConfigPage() {
         if (!active) return;
         const configuration = result?.configuration || {};
         setConfiguration(configuration);
+        setRunHtml(result?.run_html === true);
         const items: PluginConfigItem[] = Array.isArray(configuration.data)
           ? configuration.data
           : [];
@@ -233,6 +236,7 @@ export default function PluginConfigPage() {
     <Box className="km-page-admin-plugin-config h-full min-h-0 p-4">
       <ConfigFormTabs
         items={items}
+        runHtml={runHtml}
         values={values}
         onValueChange={handleValueChange}
         resolveText={displayText}
