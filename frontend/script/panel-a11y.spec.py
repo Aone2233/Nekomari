@@ -566,6 +566,8 @@ class PanelAccessibilityTest(unittest.TestCase):
         self.assertEqual(handle.get("description"), STRINGS["chart"]["dragInstructions"])
         self.activate("button", "Move: CPU")
         self.wait_for_words("CPU: position 1 of 5")
+        # dnd-kit listens for the keys a moment after that. A key within 20 ms can be lost.
+        self.page.wait_for_timeout(250)
         self.press("ArrowRight")
         self.wait_for_words("CPU: position 2 of 5")
         self.press("Space")
