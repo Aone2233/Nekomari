@@ -107,6 +107,31 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+// A right login forgives the account its earlier mistakes, but not the address: that would
+// let anyone with a login of their own go on guessing at others.
+func TestLoginForgivesTheAccountOnly(t *testing.T) {
+	isolateLoginLimiter(t)
+	user := bindOAuthTestAccountWith2FA(t, "login-forgiven", "generic_login-forgiven", "")
+	router := loginRouter()
+	login := func(username, password string, want int) {
+		t.Helper()
+		if w := postLogin(router, factorTestIP, LoginRequest{Username: username, Password: password}); w.Code != want {
+			t.Fatalf("%s with password %q: %d %s, want %d", username, password, w.Code, w.Body.String(), want)
+		}
+	}
+	for range int(loginAccountBurst) - 1 {
+		login(user.Username, "wrong", http.StatusUnauthorized)
+	}
+	login(user.Username, burstPassword, http.StatusOK)
+	for range int(loginAccountBurst) {
+		login(user.Username, "wrong", http.StatusUnauthorized)
+	}
+	login(user.Username, burstPassword, http.StatusTooManyRequests)
+
+	login("nobody", "wrong", http.StatusUnauthorized)
+	login("nobody-else", "wrong", http.StatusTooManyRequests)
+}
+
 func TestSessionCookieSecureFollowsRequestScheme(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tests := []struct {

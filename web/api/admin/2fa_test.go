@@ -1,9 +1,13 @@
 package admin
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,7 +15,9 @@ import (
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/web/api/public"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -170,5 +176,128 @@ func TestRebindReplacesFactorOnlyAfterPasswordAndCode(t *testing.T) {
 	}
 	if err := db.Where("session = ?", session).First(&models.Session{}).Error; err != nil {
 		t.Fatal("the operator's own session was revoked")
+	}
+}
+
+// burst sends 60 requests to a handler at the same moment, signed in as one account and
+// from an address that no other test has used.
+func burst(user models.User, handler gin.HandlerFunc, request func(i int) *http.Request) []*httptest.ResponseRecorder {
+	address := net.JoinHostPort(netip.AddrFrom16(uuid.New()).String(), "34567")
+	answers := make([]*httptest.ResponseRecorder, 60)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range answers {
+		answers[i] = httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(answers[i])
+		c.Request = request(i)
+		c.Request.RemoteAddr = address
+		c.Set("uuid", user.UUID)
+		wg.Go(func() {
+			<-start
+			handler(c)
+		})
+	}
+	close(start)
+	wg.Wait()
+	return answers
+}
+
+func burstAccount(t *testing.T) models.User {
+	t.Helper()
+	flags.DatabaseType = flags.DatabaseTypeSQLite
+	flags.DatabaseFile = "file:factor-burst?mode=memory&cache=shared"
+	user, err := accounts.CreateAccount("burst-"+uuid.NewString(), "test-only-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(user.Username) })
+	return user
+}
+
+// Passwords that arrive together get no more tries here than at the login form, and use up
+// the tries there.
+func TestRebindBurstSpendsTheLoginLimit(t *testing.T) {
+	user := burstAccount(t)
+	request := func(password string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/rebind", strings.NewReader(`{"password":"`+password+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}
+	// The right password forgives earlier mistakes, so the burst finds the whole limit. It is
+	// answered with 409 because this account has no factor to replace.
+	const mistakes = 4
+	address := net.JoinHostPort(netip.AddrFrom16(uuid.New()).String(), "34567")
+	for i := range mistakes + 1 {
+		password, want := "wrong", http.StatusUnauthorized
+		if i == mistakes {
+			password, want = "test-only-password", http.StatusConflict
+		}
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = request(password)
+		c.Request.RemoteAddr = address
+		c.Set("uuid", user.UUID)
+		Rebind2FA(c)
+		if w.Code != want {
+			t.Fatalf("password %d: %d %s, want %d", i+1, w.Code, w.Body.String(), want)
+		}
+	}
+
+	checked := 0
+	for _, w := range burst(user, Rebind2FA, func(i int) *http.Request { return request("wrong-" + strconv.Itoa(i)) }) {
+		switch w.Code {
+		case http.StatusUnauthorized:
+			checked++
+		case http.StatusTooManyRequests:
+			if seconds, err := strconv.Atoi(w.Header().Get("Retry-After")); err != nil || seconds < 1 {
+				t.Fatalf("Retry-After = %q", w.Header().Get("Retry-After"))
+			}
+		default:
+			t.Fatalf("a wrong password was answered with %d %s", w.Code, w.Body.String())
+		}
+	}
+	var audited int64
+	if err := dbcore.GetDBInstance().Model(&models.Log{}).
+		Where("uuid = ? AND message = ?", user.UUID, "2FA re-enrollment rejected: invalid password").Count(&audited).Error; err != nil {
+		t.Fatal(err)
+	}
+	if checked != 5 || audited != mistakes+5 {
+		t.Fatalf("%d of 60 parallel passwords were checked, want 5, and %d audited, want %d", checked, audited, mistakes+5)
+	}
+	if attempt, _ := public.ReserveSensitivePasswordCheck("192.0.2.77", user.Username); attempt != nil {
+		t.Fatal("the account has tries left for its password")
+	}
+}
+
+// Codes that arrive together share the five tries of an enrollment. Two codes would have to
+// meet within a moment to share one, hence the many bursts.
+func TestEnrollmentBurstsCheckFiveCodes(t *testing.T) {
+	const token = "enrollment-bursts"
+	user := models.User{UUID: uuid.NewString()}
+	t.Cleanup(func() {
+		pendingFactors.Lock()
+		defer pendingFactors.Unlock()
+		delete(pendingFactors.entries, token)
+	})
+	for range 100 {
+		pendingFactors.Lock()
+		pendingFactors.entries[token] = pendingFactor{secret: "JBSWY3DPEHPK3PXP", user: user.UUID, expires: time.Now().Add(time.Minute)}
+		pendingFactors.Unlock()
+		checked := 0
+		for _, w := range burst(user, Enable2FA, func(i int) *http.Request {
+			req := httptest.NewRequest(http.MethodPost, "/enable?code=wrong-"+strconv.Itoa(i), nil)
+			req.AddCookie(&http.Cookie{Name: "2fa_secret", Value: token})
+			return req
+		}) {
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("a wrong code was answered with %d %s", w.Code, w.Body.String())
+			}
+			if strings.Contains(w.Body.String(), "Invalid 2FA code") {
+				checked++
+			}
+		}
+		if checked != 5 {
+			t.Fatalf("%d of 60 parallel codes were checked, want 5", checked)
+		}
 	}
 }

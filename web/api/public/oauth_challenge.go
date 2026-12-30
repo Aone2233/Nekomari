@@ -231,21 +231,23 @@ func answerOAuthChallenge(c *gin.Context, landing string) {
 	}
 
 	// This spends the budget of the login form, so it is no second way to guess codes.
-	ip, account := c.ClientIP(), loginAccountKey(user.Username)
-	if allowed, retryAfter := defaultLoginLimiter.Reserve(ip, account, time.Now()); !allowed {
+	ip := c.ClientIP()
+	attempt, retryAfter := defaultLoginLimiter.Reserve(ip, loginAccountKey(user.Username))
+	if attempt == nil {
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 		refuseOAuthCode(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.", "login_throttled", true)
 		return
 	}
+	defer attempt.Fail()
 	left, ok := pendingOAuthChallenges.attempt(token, time.Now())
 	if !ok {
-		defaultLoginLimiter.Refund(ip, account)
+		attempt.Refund()
 		refuseOAuthChallenge(c)
 		return
 	}
 	valid, err := accounts.Verify2Fa(user.UUID, code)
 	if err != nil {
-		defaultLoginLimiter.Refund(ip, account)
+		attempt.Refund()
 		failOAuthChallenge(c, err)
 		return
 	}
@@ -262,14 +264,14 @@ func answerOAuthChallenge(c *gin.Context, landing string) {
 		return
 	}
 
-	defaultLoginLimiter.Refund(ip, account)
 	// Several requests can get this far with one challenge. Only one can take it, and
 	// only that one creates a session.
 	if !pendingOAuthChallenges.take(token, time.Now()) {
+		attempt.Refund()
 		refuseOAuthChallenge(c)
 		return
 	}
-	defaultLoginLimiter.Reset(account)
+	attempt.Succeed()
 	setOAuthChallengeCookie(c, "", -1)
 	session, err := accounts.CreateSession(user.UUID, sessionCookieMaxAge, c.Request.UserAgent(), ip, "oauth")
 	if err != nil {

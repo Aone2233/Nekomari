@@ -15,6 +15,14 @@ Nekomari's own.
   binding an account work as before.
 - **A provider sign-in on the migration or recovery guide ended on the dashboard**, which the guides do not
   have. It now returns to the guide.
+- **The login limit did not hold for requests sent at the same moment.** An account has five tries and an
+  address ten, and used ones come back one at a time within minutes. The password or 2FA code was checked
+  first and the try counted afterwards, so logins that arrived together were all checked. The same was true
+  of the password asked for when a lost authenticator is replaced. A try now counts before anything is
+  checked. Right logins that arrive together still get in: when the last tries are in use, a login waits up
+  to five seconds for their result.
+- **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
+  had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with
   public address changes: what changed, from what to what, and when, with the time zone. Only
   administrators see the list, and a visitor's page does not ask for it.

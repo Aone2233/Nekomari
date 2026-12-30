@@ -52,8 +52,8 @@ The bucket is the login limiter's machinery, not a second rate-limiting idiom:
 eviction of the least recently seen entry when the map is full. Only the question
 differs:
 
-- login throttling is a **penalty recorded on failure**, so it splits `Allow`
-  (peek, never create) from `RecordFailure` (consume);
+- login throttling **charges only what turns out to be wrong**, so an attempt holds a
+  token until its outcome is known (`LoginAttempt`);
 - admission control must **charge every attempt**, so `admitIP` consumes as it
   admits. `peekLocked` still never creates a bucket, so a refused caller cannot
   grow the map, and `bucketLocked` still evicts rather than failing closed — the
@@ -68,8 +68,7 @@ flood must not throttle password logins.
 - It does not stop a *distributed* flood from filling the global cap. That is what
   the cap is for; admission only removes the single-caller shortcut.
 - It does not refund a token when the state store is full or the aggregator call
-  fails. The attempt was made and the caller is the one being bounded; the login
-  limiter refunds nothing either.
+  fails. The attempt was made and the caller is the one being bounded.
 - The key is `c.ClientIP()`, which follows the router's trusted-proxy setting
   exactly as login throttling does. A router configured to trust `X-Forwarded-For`
   from anywhere lets a caller pick its own key; that is a proxy-configuration
@@ -81,6 +80,7 @@ flood must not throttle password logins.
 
 - `TestOAuthStartAdmissionRejectsOneIPButNotAnother` — at the endpoint: burst,
   then `429` with a `Retry-After` of 1..30 s, while a second source still starts.
+- `TestOAuthStartAdmissionBursts` — of 60 starts at the same moment, 10 are admitted.
 - `TestOAuthStartAdmissionIsABucketNotALock` — expiry: the refused caller is
   admitted again after one refill interval.
 - `TestOAuthStartAdmissionFairBetweenTwoIPs` — one source's spent budget does not

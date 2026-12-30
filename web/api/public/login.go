@@ -12,6 +12,7 @@ import (
 	"github.com/Aone2233/nekomari/database/auditlog"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/utils"
+	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/api"
 
 	"github.com/gin-gonic/gin"
@@ -71,13 +72,13 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	ip := c.ClientIP()
-	account := loginAccountKey(data.Username)
-	if allowed, retryAfter := defaultLoginLimiter.Allow(ip, account, time.Now()); !allowed {
+	attempt, retryAfter := defaultLoginLimiter.Reserve(c.ClientIP(), loginAccountKey(data.Username))
+	if attempt == nil {
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 		api.RespondError(c, http.StatusTooManyRequests, "Too many login attempts. Try again later.")
 		return
 	}
+	defer attempt.Fail()
 
 	uuid, success, err := accounts.CheckPassword(data.Username, data.Password)
 	if err != nil {
@@ -85,30 +86,38 @@ func Login(c *gin.Context) {
 		// the caller and consumed a login attempt, so a burst of concurrent logins
 		// drove every account — the administrator's included — toward lockout with
 		// a correct password.
+		attempt.Refund()
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(accounts.PasswordRetryAfter())))
 		api.RespondError(c, http.StatusServiceUnavailable, "Password verification is temporarily busy. Try again.")
 		return
 	}
 	if !success {
-		defaultLoginLimiter.RecordFailure(ip, account, time.Now())
 		api.RespondError(c, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 	// 2FA
-	user, _ := accounts.GetUserByUUID(uuid)
+	user, err := accounts.GetUserByUUID(uuid)
+	if err != nil {
+		// An account that could not be read is not an account without 2FA.
+		failLogin(c, attempt, err)
+		return
+	}
 	if user.TwoFactor != "" { // 开启了2FA
 		if data.TwoFa == "" {
-			defaultLoginLimiter.RecordFailure(ip, account, time.Now())
 			api.RespondError(c, http.StatusUnauthorized, "2FA code is required")
 			return
 		}
-		if ok, err := accounts.Verify2Fa(uuid, data.TwoFa); err != nil || !ok {
-			defaultLoginLimiter.RecordFailure(ip, account, time.Now())
+		ok, err := accounts.Verify2Fa(uuid, data.TwoFa)
+		if err != nil {
+			failLogin(c, attempt, err)
+			return
+		}
+		if !ok {
 			api.RespondError(c, http.StatusUnauthorized, "Invalid 2FA code")
 			return
 		}
 	}
-	defaultLoginLimiter.Reset(account)
+	attempt.Succeed()
 	// Create session
 	session, err := accounts.CreateSession(uuid, sessionCookieMaxAge, c.Request.UserAgent(), c.ClientIP(), "password")
 	if err != nil {
@@ -119,6 +128,15 @@ func Login(c *gin.Context) {
 	auditlog.Log(c.ClientIP(), uuid, "logged in (password)", "login")
 	api.RespondSuccess(c, gin.H{"set-cookie": gin.H{"session_token": session}})
 }
+
+// failLogin reports a fault of the panel. Nothing was found wrong with the login, so the
+// attempt does not count.
+func failLogin(c *gin.Context, attempt *LoginAttempt, err error) {
+	attempt.Refund()
+	logger.Errorf("login", "Failed to check the second factor of a login: %v", err)
+	api.RespondError(c, http.StatusInternalServerError, "Failed to check the login. Try again.")
+}
+
 func Logout(c *gin.Context) {
 	session, _ := c.Cookie("session_token")
 	accounts.DeleteSession(session)

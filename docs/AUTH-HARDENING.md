@@ -17,6 +17,7 @@ real defect (H1, below).
 | Bounded KDF admission | **Implemented in v0.1.13**, corrected after v0.1.13 — `database/accounts/password.go` |
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
+| Login limit for requests that arrive together | **Implemented**, unreleased — `web/api/public/login_limiter.go` (`LoginAttempt`) |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -97,8 +98,8 @@ Argon2id prefix.
 
 ## 2. Login throttling
 
-Shipped as `web/api/public/login_limiter.go`, wired into `Login` before
-`CheckPassword` and before `Verify2Fa` (`web/api/public/login.go`).
+Shipped as `web/api/public/login_limiter.go`. `Login` (`web/api/public/login.go`)
+starts an attempt before `CheckPassword`, and the same attempt covers `Verify2Fa`.
 
 ### Shipped policy
 
@@ -107,6 +108,7 @@ Shipped as `web/api/public/login_limiter.go`, wired into `Login` before
 | per IP | token bucket: burst 10, refill 1 per 90 s |
 | per account | token bucket: burst 5, refill 1 per 300 s |
 | response | `429` with `Retry-After` |
+| counted | before anything is checked; see "Attempts that arrive together" |
 | 2FA | the same buckets; a failed 2FA step consumes from both |
 | success | clears the account bucket; the IP bucket is deliberately left alone |
 
@@ -118,10 +120,10 @@ without an operator.
 Two properties make "a bucket, not a lock" true, and both were wrong in the first
 version (H1, fixed in `b703f82`):
 
-1. `Allow` must **not create** buckets. It originally looked both keys up through
-   the creating accessor, so a request it was about to deny still inserted an
-   account bucket. The account map is bounded, so ~4096 requests carrying distinct
-   usernames filled it.
+1. A denied request must **not create** buckets. The limiter originally looked both
+   keys up through the creating accessor, so a request it was about to deny still
+   inserted an account bucket. The account map is bounded, so ~4096 requests carrying
+   distinct usernames filled it.
 2. A full map must **evict**, not fail closed. The full-map branch handed out a
    zero-token bucket that was never stored and so never refilled. Together with
    (1) that produced a hard lockout: every account not already in the map — the
@@ -131,14 +133,47 @@ version (H1, fixed in `b703f82`):
 The map is bounded at 4096 entries per dimension, entries unseen for 30 minutes are
 swept every 10 minutes, and a full map evicts the least recently seen entry.
 
+### Attempts that arrive together
+
+Until 2026-12-30 the limit was read before the password was checked and the failure was
+recorded afterwards. A password check takes tens of milliseconds, so requests that arrived
+together all passed on the same token: of 60 wrong passwords sent at once to a built panel, 60
+were checked. The same went for wrong codes with the right password, and for the password of
+the re-enrollment below.
+
+`Reserve` now takes a token of both buckets before anything is checked and returns a
+`LoginAttempt`, which holds them until its outcome is known:
+
+| Outcome | When | Tokens |
+|---|---|---|
+| `Fail` | wrong password, wrong or missing code; also any way out of the handler that names no outcome, because it is deferred | lost |
+| `Refund` | nothing was judged: the KDF was busy, the database failed, another request finished the same provider sign-in | returned |
+| `Succeed` | the sign-in is complete | returned, and the account bucket is full again |
+
+While the last tokens are held by attempts under way, nobody knows yet whether the limit has
+been reached. `Reserve` then waits for their outcome, 5 seconds at most, and after that answers
+`429` with `Retry-After: 5`. This is what lets right logins in that arrive together, and wrong
+ones are refused as soon as the tokens are gone. Refusing at once was tried and dropped
+([`REJECTED.md`](./REJECTED.md#credentials)). A success does not forgive attempts that are still
+under way, since they may be somebody else's.
+
+What counts attempts, and when:
+
+| Endpoint | Limit | Counted |
+|---|---|---|
+| `POST /api/login` on the panel, the migration guide and the recovery guide | login buckets, for password and code | before the check, since 2026-12-30 |
+| `POST /api/admin/2fa/rebind` | login buckets | before the check, since 2026-12-30 |
+| `POST /api/oauth/2fa` | login buckets, and five codes per challenge | before the check |
+| `POST /api/admin/2fa/enable` | five codes per enrollment | under one lock with the check |
+| `GET /api/oauth` | a bucket of its own per address | in one step; there is nothing to check |
+
 ### 2FA re-enrollment step-up
 
 `POST /api/admin/2fa/rebind` asks the account password so an account that lost its
 authenticator can enroll a new one. It checks that password against the **same
-buckets** as login, through `AllowSensitivePasswordCheck` /
-`RecordSensitivePasswordFailure` in `login_limiter.go`: both endpoints ask the same
-question for the same account, so a stolen session must not turn re-enrollment into
-a password oracle the login limiter cannot see.
+buckets** as login, through `ReserveSensitivePasswordCheck` in `login_limiter.go`:
+both endpoints ask the same question for the same account, so a stolen session must
+not turn re-enrollment into a password oracle the login limiter cannot see.
 
 What this gives up, deliberately: a password is a weaker proof than the factor it
 replaces, so an attacker holding **both** a live session and the account password
@@ -359,6 +394,9 @@ Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsks
 - A provider sign-in without 2FA is refused while the buckets are empty and never charges them.
   With 2FA its codes are charged as described above.
 - A saturated KDF (`503`) does not consume an attempt.
+- Neither does a login that ends with `500` because the account or its factor could not be read.
+  It creates no session either. Until 2026-12-30 an account that could not be read after its
+  password was right passed for one without 2FA.
 
 ### Tests
 
@@ -366,7 +404,15 @@ Pinned by `TestAnswersAboutNodesCarryNoAgentToken`, `TestReadingAnAgentTokenAsks
 bucket across many usernames, the account bucket across many IPs, the reset on
 success, the bounded maps, the TTL sweep, the H1 lockout itself (a full account map
 must not deny an account absent from it), and that the re-enrollment step-up shares
-the login buckets.
+the login buckets. On a fake clock it also pins what overlapping attempts get: how many are
+under way at once, who is let in or refused when one ends, and when waiting ends.
+
+`web/api/public/login_burst_test.go` sends 60 logins at the same moment, six ways, and counts
+the answers as well as the passwords that were really checked: five for an account, ten for an
+address. Right logins that arrive together must all get in and leave the limit untouched, and a
+database fault must not skip the second factor. `web/router/login_burst_test.go` spreads one
+burst over the panel and both guides. The bursts for the other endpoints in the table above are
+in `web/api/admin/2fa_test.go`, `oauth_secondfactor_test.go` and `oauth_test.go`.
 
 `web/api/admin/2fa_test.go` (`TestRebindReplacesFactorOnlyAfterPasswordAndCode`)
 covers the replacement itself: a wrong password changes nothing, a correct one
