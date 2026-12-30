@@ -194,21 +194,24 @@ func TestLoginLimiterFullAccountMapDoesNotLockOutNewAccount(t *testing.T) {
 // seen longest ago, so a flood costs the attacker its own oldest entries rather
 // than locking everyone else out.
 func TestLoginLimiterFullMapEvictsOldest(t *testing.T) {
-	limiter := newLoginLimiter()
-	base := time.Now()
-
-	// One more than the map holds, and all within the TTL: what goes is evicted.
-	for i := range loginLimiterMaxEntries + 1 {
-		wrongLogin(t, limiter, floodIP(i), "flood"+strconv.Itoa(i), base.Add(time.Duration(i)*time.Millisecond))
-	}
-	if _, ok := limiter.accounts["flood0"]; ok {
-		t.Error("the oldest account bucket should have been evicted to make room")
-	}
-	for _, i := range []int{1, loginLimiterMaxEntries} {
-		if _, ok := limiter.accounts["flood"+strconv.Itoa(i)]; !ok {
-			t.Errorf("account bucket %d should still be present", i)
+	// The clock of a bubble gives every entry an age of its own. The real one moves in steps
+	// on Windows, and of entries that are equally old any may go.
+	synctest.Test(t, func(t *testing.T) {
+		limiter := newLoginLimiter()
+		// One more than the map holds, and all within the TTL: what goes is evicted.
+		for i := range loginLimiterMaxEntries + 1 {
+			wrongLogin(t, limiter, floodIP(i), "flood"+strconv.Itoa(i), time.Now())
+			time.Sleep(time.Millisecond)
 		}
-	}
+		if _, ok := limiter.accounts["flood0"]; ok {
+			t.Error("the oldest account bucket should have been evicted to make room")
+		}
+		for _, i := range []int{1, loginLimiterMaxEntries} {
+			if _, ok := limiter.accounts["flood"+strconv.Itoa(i)]; !ok {
+				t.Errorf("account bucket %d should still be present", i)
+			}
+		}
+	})
 }
 
 // TestLoginLimiterExpiresIdleEntries: entries are cleaned up after the TTL, so a
