@@ -641,6 +641,8 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 			// Above all the document of /admin and /terminal. Without a policy a browser uses its
 			// copy unasked for a tenth of the document's age, and so misses an upgrade or the
 			// redirect to a guide that is running. With the ETag above, asking costs a 304.
+			// With no-store, which serveAsset sends for index.html, every Back to the dashboard
+			// would wait for the server.
 			header.Set("Cache-Control", "no-cache")
 		}
 		// 与 serveAsset 共用同一个正文出口（含 gzip）：后台资源同样是静态文件，而它恰好是

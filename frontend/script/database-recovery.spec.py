@@ -194,6 +194,7 @@ def run(binary, screenshots):
                     os.utime(document, (month_ago, month_ago))
                     returning = visitor(locale="en-US")
                     assert returning.request.post(origin + "/api/login", data={"username": username, "password": password}).ok
+                    # Not the home page: it may be reused for 60 seconds on purpose, and this restart is faster.
                     for address in ["/admin", "/admin/servers", "/terminal", "/admin"]:
                         returning.goto(origin + address)
                         content = 'a[href="/admin/servers"]' if address != "/terminal" else f"text={en['terminal']['tabs']['empty_title']}"
