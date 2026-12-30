@@ -3,7 +3,6 @@ package admin
 import (
 	"testing"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/internal/config"
 )
@@ -15,14 +14,15 @@ import (
 // 抓取目标由远端内容决定。同一个文件里的 IsSSRFProtectionEnabled 却把读不到当成
 // 已启用，状态显示与实际行为相反。现在两边都是 fail-closed。
 func TestSSRFProtectionDefaultsToEnabled(t *testing.T) {
-	// 本包没有 TestMain：先到者初始化内存库，后到者沿用（改 flags 对已初始化的库无效）。
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:ssrf-default?mode=memory&cache=shared"
-
-	db := dbcore.GetDBInstance()
-	if err := db.Exec("DELETE FROM configs WHERE key = ?", config.SSRFProtectionEnabledKey).Error; err != nil {
-		t.Fatalf("clear %s: %v", config.SSRFProtectionEnabledKey, err)
+	unset := func() {
+		t.Helper()
+		if err := dbcore.GetDBInstance().Exec("DELETE FROM configs WHERE key = ?", config.SSRFProtectionEnabledKey).Error; err != nil {
+			t.Fatalf("clear %s: %v", config.SSRFProtectionEnabledKey, err)
+		}
 	}
+	unset()
+	// 测试最后把保护关掉了，不能留给后面的测试。
+	t.Cleanup(unset)
 
 	enabled, err := ssrfProtectionEnabled()
 	if err != nil {

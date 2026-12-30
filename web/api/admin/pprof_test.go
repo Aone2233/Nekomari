@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -248,20 +247,11 @@ func TestPprofSummaryReportsProcessReadings(t *testing.T) {
 	}
 }
 
-// The pool block is reported when the main database is ready and omitted when it is not — a
-// field carrying fake zeroes would tell the operator "the pool is empty" when the truth is
-// "there is no pool yet".
+// The pool block is reported when the main database is ready, which TestMain has seen to.
 func TestPprofSummaryReportsTheMainDatabasePool(t *testing.T) {
 	runtimeValues := runtimeBlock(t, pprofSummaryData(t))
 
-	pool, present := runtimeValues["db_pool"]
-	ready := dbcore.ReadyDBInstance() != nil
-	if !ready {
-		if present {
-			t.Errorf("runtime.db_pool is present (%v) although the main database is not initialised", pool)
-		}
-		return
-	}
+	pool := runtimeValues["db_pool"]
 	poolValues, ok := pool.(map[string]any)
 	if !ok {
 		t.Fatalf("runtime.db_pool is missing or not an object while the main database is ready: %v", pool)
@@ -328,14 +318,7 @@ func TestDatabasePoolSnapshotReadsConnectionStats(t *testing.T) {
 	}
 }
 
-// The pool is omitted before the main database exists; once it does, the snapshot is real.
 func TestMainDatabasePool(t *testing.T) {
-	if dbcore.ReadyDBInstance() == nil {
-		if got := mainDatabasePool(); got != nil {
-			t.Errorf("mainDatabasePool() = %+v before the database is ready, want nil", got)
-		}
-		return
-	}
 	if got := mainDatabasePool(); got == nil {
 		t.Fatal("mainDatabasePool() = nil although the main database is ready")
 	}

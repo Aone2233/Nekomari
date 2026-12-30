@@ -15,7 +15,6 @@ import (
 // the previous theme is still in place.
 func TestThemeUploadWritesAnAuditLine(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	readyAuditDB(t)
 	t.Chdir(t.TempDir())
 	const actor = "audit-theme-upload"
 	t.Cleanup(func() { dbcore.GetDBInstance().Where("uuid = ?", actor).Delete(&models.Log{}) })

@@ -57,6 +57,7 @@ python script/compiler-static.browser.spec.py
 python script/admin-clock.browser.spec.py
 python script/file-manager.browser.spec.py
 python script/terminal-dialog.browser.spec.py
+python script/terminal-page.browser.spec.py
 python script/selector-state.browser.spec.py
 python script/number-picker.browser.spec.py
 python script/remote-file-tree.browser.spec.py
@@ -76,6 +77,7 @@ python script/generated-keys.browser.spec.py
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
 | `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response |
 | `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards |
+| `terminal-page.browser.spec.py` | `pages/terminal` | the whole page at an address that Chromium treats as plain HTTP, where `crypto.randomUUID` is missing: a terminal opens and echoes input, three tabs can be switched, renamed and closed one by one, and two uploads cancelled one by one. `127.0.0.1` counts as secure, so a spec that opens only that address cannot see such a fault |
 | `selector-state.browser.spec.py` | `components/SelectorDialog`, `components/NodeSelectorDialog` | cancel/confirm and external value updates, an uncontrolled node dialog's open/cancel/confirm, and a parent-controlled open without a trigger |
 | `number-picker.browser.spec.py` | `components/ui/number-picker`, and the real `pages/admin/log` | one `onChange` per valid keystroke, an out-of-range draft kept then clamped on blur, a `defaultValue` change re-syncing without reporting, an unrelated parent render reporting nothing, and the log page's pagination: page 2 stays page 2, and editing the limit returns to page 1 exactly once |
 | `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, and selection and context-menu targeting |
@@ -462,16 +464,22 @@ message a minute were still there on the second run.
 So a test removes what it adds. `seedClients`, `createStepUpAccount`, `seedRoleUser`,
 `resetMaintenanceWindows` and `seedConfig` do that by themselves.
 
-CI runs the package under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
+`web/api/admin` works the same way since the same day. Three of its tests failed when repeated,
+over accounts and an audit line of the first run, and the first test that needed a database chose
+it for all others. `testAccount` creates an account and removes it with its sessions and audit
+lines. The limits on wrong passwords cannot be reset from there and outlive a test, so its
+accounts have new names, and a test that sends wrong passwords takes an address from `newAddress`.
+
+CI runs both packages under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
 repeats that order, so in the second pass every test has run after every other one, and a leftover
 that breaks a test does so in every order instead of in some. The output names the seed, and
 `-shuffle=<seed>` gives the same order again:
 
 ```bash
-go test -race ./web/rpc/jsonrpc -count=2 -shuffle=on
+go test -race ./web/api/admin ./web/rpc/jsonrpc -count=2 -shuffle=on
 ```
 
-Leftover nodes can still hide there, because the export tests empty that table between the two
+Leftover nodes can still hide in `web/rpc/jsonrpc`, because the export tests empty that table between the two
 passes. Running a new test twice on its own shows them:
 
 ```bash

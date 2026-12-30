@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { uniqueId } from "@/utils/uniqueId";
 import {
   cacheTransferChunkSize,
   getCachedTransferChunkSize,
@@ -146,13 +147,6 @@ const MAX_RESUME_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 500;
 const PROGRESS_INTERVAL_MS = 200;
 
-const createUploadTaskID = () => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-};
-
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const timer = window.setTimeout(resolve, ms);
@@ -207,7 +201,7 @@ export const useRemoteFileUpload = (
     async (file: Blob, destination: string, name: string, uploadOptions: RemoteUploadOptions = options): Promise<boolean> => {
       const targetDirectory = normalizeRemotePath(destination);
       const targetPath = joinRemotePath(targetDirectory, name);
-      const taskID = createUploadTaskID();
+      const taskID = uniqueId("upload");
       const controller = new AbortController();
       abortControllersRef.current.set(taskID, controller);
       activeUploadsRef.current += 1;

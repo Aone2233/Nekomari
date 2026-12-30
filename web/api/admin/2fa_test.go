@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
@@ -22,12 +21,7 @@ import (
 )
 
 func TestFactorEnrollmentIsServerIssuedBoundAndSingleUse(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:factor-enrollment?mode=memory&cache=shared"
-	user, err := accounts.CreateAccount("enrollment", "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testAccount(t)
 	contextFor := func(w *httptest.ResponseRecorder, req *http.Request) *gin.Context {
 		c, _ := gin.CreateTestContext(w)
 		c.Request = req
@@ -82,12 +76,8 @@ func TestFactorEnrollmentIsServerIssuedBoundAndSingleUse(t *testing.T) {
 // authenticator: /disable needs a code the account cannot produce any more, so
 // without this the only way back in was the disable2FA command on the server.
 func TestRebindReplacesFactorOnlyAfterPasswordAndCode(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:factor-rebind?mode=memory&cache=shared"
-	user, err := accounts.CreateAccount("rebind", "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testAccount(t)
+	address := newAddress()
 	old, err := totp.Generate(totp.GenerateOpts{Issuer: "test", AccountName: "old"})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +98,7 @@ func TestRebindReplacesFactorOnlyAfterPasswordAndCode(t *testing.T) {
 		req := httptest.NewRequest("POST", "/rebind", strings.NewReader(`{"password":"`+password+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(&http.Cookie{Name: "session_token", Value: session})
+		req.RemoteAddr = address
 		c, _ := gin.CreateTestContext(w)
 		c.Request = req
 		c.Set("uuid", user.UUID)
@@ -179,10 +170,16 @@ func TestRebindReplacesFactorOnlyAfterPasswordAndCode(t *testing.T) {
 	}
 }
 
+// newAddress is one that no other test has used. A wrong password costs its address a try, and
+// that limit outlives the test.
+func newAddress() string {
+	return net.JoinHostPort(netip.AddrFrom16(uuid.New()).String(), "34567")
+}
+
 // burst sends 60 requests to a handler at the same moment, signed in as one account and
 // from an address that no other test has used.
 func burst(user models.User, handler gin.HandlerFunc, request func(i int) *http.Request) []*httptest.ResponseRecorder {
-	address := net.JoinHostPort(netip.AddrFrom16(uuid.New()).String(), "34567")
+	address := newAddress()
 	answers := make([]*httptest.ResponseRecorder, 60)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -202,22 +199,28 @@ func burst(user models.User, handler gin.HandlerFunc, request func(i int) *http.
 	return answers
 }
 
-func burstAccount(t *testing.T) models.User {
+// testAccount creates an account and removes it after the test, with its sessions and audit
+// lines. The name is always a new one, because the login limit of a name outlives the test.
+func testAccount(t *testing.T) models.User {
 	t.Helper()
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:factor-burst?mode=memory&cache=shared"
-	user, err := accounts.CreateAccount("burst-"+uuid.NewString(), "test-only-password")
+	user, err := accounts.CreateAccount("factor-"+uuid.NewString(), "test-only-password")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(user.Username) })
+	t.Cleanup(func() {
+		for _, rows := range []any{&models.User{}, &models.Session{}, &models.Log{}} {
+			if err := dbcore.GetDBInstance().Where("uuid = ?", user.UUID).Delete(rows).Error; err != nil {
+				t.Errorf("remove what the test account left: %v", err)
+			}
+		}
+	})
 	return user
 }
 
 // Passwords that arrive together get no more tries here than at the login form, and use up
 // the tries there.
 func TestRebindBurstSpendsTheLoginLimit(t *testing.T) {
-	user := burstAccount(t)
+	user := testAccount(t)
 	request := func(password string) *http.Request {
 		req := httptest.NewRequest(http.MethodPost, "/rebind", strings.NewReader(`{"password":"`+password+`"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -226,7 +229,7 @@ func TestRebindBurstSpendsTheLoginLimit(t *testing.T) {
 	// The right password forgives earlier mistakes, so the burst finds the whole limit. It is
 	// answered with 409 because this account has no factor to replace.
 	const mistakes = 4
-	address := net.JoinHostPort(netip.AddrFrom16(uuid.New()).String(), "34567")
+	address := newAddress()
 	for i := range mistakes + 1 {
 		password, want := "wrong", http.StatusUnauthorized
 		if i == mistakes {

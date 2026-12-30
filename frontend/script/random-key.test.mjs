@@ -82,7 +82,6 @@ test('nothing else in the panel draws on Math.random', () => {
   const allowed = {
     'lib/rpc2.ts': 'spreads reconnects over time',
     'pages/terminal/CommandClipboard.tsx': 'suggests a name for a saved command',
-    'pages/terminal/useRemoteFileUpload.ts': 'tells the rows of a list on this page apart',
   };
   const found = readdirSync(SRC, { recursive: true })
     .map((name) => name.replaceAll('\\', '/'))
