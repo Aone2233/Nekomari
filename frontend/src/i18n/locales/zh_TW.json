@@ -200,8 +200,14 @@
     "days_one": "{{count}} 天",
     "days_other": "{{count}} 天",
     "downsampleAlgorithm": "降取樣",
+    "dragCancel": "{{title}}：已取消移動",
+    "dragEnd": "{{title}} 已放到第 {{position}} 位，共 {{total}} 個",
+    "dragInstructions": "按空白鍵拿起圖表，用方向鍵移動，再按空白鍵放下，按 Esc 鍵取消。",
+    "dragOver": "{{title}}：第 {{position}} 位，共 {{total}} 個",
     "endTime": "結束時間",
     "historyExport": "圖表與匯出",
+    "keyboardHint": "用左右方向鍵讀取數值。",
+    "move": "移動",
     "nodeUnavailable": "無法載入此節點。",
     "exportCsv": "匯出 CSV",
     "exportRecordsCsv": "匯出歷史聚合桶 CSV",
@@ -224,6 +230,7 @@
     "cycleFailureRate": "整輪失敗率",
     "attemptFailureRate": "單次探測失敗率",
     "meanCycleLoss": "各輪失敗率平均值",
+    "plotted": "{{title}}，圖中數值",
     "probeAttempts": "成功次數 / 總次數",
     "jitter": "抖動",
     "max": "最大值",
@@ -252,6 +259,7 @@
       "p99": "第 99 百分位",
       "stddev": "標準差"
     },
+    "size": "尺寸",
     "uptimeHistoryNote": "歷史時間區間顯示最後一次取樣；缺失資料不代表零，數值下降也不能確定發生重啟。歷史從啟用此功能後開始。",
     "samplingAlgorithm": "取樣演算法",
     "samplingAlgorithmTips": "<b>降取樣說明</b><br/>查詢歷史時間範圍時，後端會依照請求的時間間隔把資料點歸入對齊後的固定時間桶，再用目前選擇的演算法為每個時間桶計算一個值。<br/><br/>平均值/最小值/最大值/第一個值/最後一個值/標準差和百分位都會在每個時間桶內部計算。空時間桶會保持為空，所以圖表上的斷點仍然表示該時間段沒有資料。",
@@ -446,7 +454,6 @@
     "topTraffic": "流量消耗 Top 5",
     "traffic24h": "最近24小時流量",
     "trafficUnknown": "{{nodes}} 台伺服器在該時間窗內無可用流量資料",
-    "trafficChartAria": "最近24小時流量圖，顯示上傳/下載速率與累計流量",
     "unstableLatency": "延遲最不穩定",
     "uploadRate": "上傳速率",
     "uploadTotal": "累計上傳",
@@ -1859,7 +1866,9 @@
     "windows": "Windows"
   },
   "view": {
-    "mode": "顯示模式"
+    "grid": "卡片",
+    "mode": "顯示模式",
+    "table": "表格"
   },
   "warn_https": "當前連線不是 HTTPS！您的敏感資料存在嚴重風險。請立即採取措施確保連線安全！複製操作可能無法使用！",
   "warn_websocket": "RPC2 請求失敗，請檢查網路連線或伺服器狀態！",

@@ -33,13 +33,15 @@ const NavBar = () => {
       </div>
 
       <div className="km-navbar-controls flex items-center gap-2 flex-shrink-0">
-        <IconButton
-          variant="soft"
-          onClick={() => {
-            window.open("https://github.com/komari-monitor", "_blank");
-          }}
-        >
-          <GitHubLogoIcon />
+        <IconButton asChild variant="soft">
+          <a
+            href="https://github.com/komari-monitor"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub"
+          >
+            <GitHubLogoIcon />
+          </a>
         </IconButton>
 
         <ThemeSwitch />

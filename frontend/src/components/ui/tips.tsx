@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Info } from "lucide-react";
 import { Popover, Dialog, Box } from "@radix-ui/themes";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -10,6 +11,7 @@ interface TipsProps {
   trigger?: React.ReactNode;
   mode?: "popup" | "dialog" | "auto";
   side?: "top" | "right" | "bottom" | "left";
+  /** Names the icon and what it opens. A `trigger` with text keeps that text as its name. */
   ariaLabel?: string;
 }
 
@@ -23,55 +25,83 @@ const Tips: React.FC<TipsProps & React.HTMLAttributes<HTMLDivElement>> = ({
   ariaLabel,
   ...props
 }) => {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const isMobile = useIsMobile();
+  const contentId = useId();
+  const popoverRef = useRef<HTMLDivElement>(null);
+  // Set while the popover is open only because the pointer is over it. It must not take
+  // focus then: the user may be typing or reading somewhere else.
+  const hovering = useRef(false);
 
   // determine whether to render a Dialog instead of a Popover
   const isDialog = mode === "dialog" || (mode === "auto" && isMobile);
 
-  const handleInteraction = () => {
-    // toggle when using Dialog (click) or on mobile (click)
-    if (isDialog || isMobile) {
-      setIsOpen(!isOpen);
-    }
+  const label = ariaLabel ?? t("common.help");
+  const triggerProps = {
+    type: "button" as const,
+    "aria-label": trigger ? undefined : label,
+    className: "flex items-center justify-center rounded-full font-bold cursor-pointer",
+    children: trigger ?? <Info color={color} size={size} />,
   };
+  // Focus lands on the box itself, so its description is what gets read out.
+  const contentProps = { "aria-label": label, "aria-describedby": contentId };
 
   return (
     <div className="relative inline-block km-ui-tips" {...props}>
       {isDialog ? (
         <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
-          <Dialog.Trigger aria-label={ariaLabel}>
-            <div
-              className={`flex items-center justify-center rounded-full font-bold cursor-pointer `}
-              onClick={handleInteraction}
-            >
-              {trigger ?? <Info color={color} size={size} />}
-            </div>
+          <Dialog.Trigger>
+            <button {...triggerProps} />
           </Dialog.Trigger>
-          <Dialog.Content>
-            <div className="flex flex-col gap-2">
-              {/* <label className="text-xl font-bold">Tips</label> */}
-              <div>{children}</div>
-            </div>
+          <Dialog.Content {...contentProps}>
+            <div id={contentId}>{children}</div>
+            {/* Without a key to press, TalkBack users need something to close it with. */}
+            <Dialog.Close>
+              <button type="button" className="sr-only focus-visible:not-sr-only">
+                {t("common.close")}
+              </button>
+            </Dialog.Close>
           </Dialog.Content>
         </Dialog.Root>
       ) : (
         <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
-          <Popover.Trigger aria-label={ariaLabel}>
-            <div
-              className={`flex items-center justify-center rounded-full font-bold cursor-pointer `}
-              onClick={isMobile ? handleInteraction : undefined}
-              onMouseEnter={!isMobile ? () => setIsOpen(true) : undefined}
+          <Popover.Trigger>
+            <button
+              {...triggerProps}
+              onClick={(event) => {
+                if (!hovering.current) return;
+                // Hovering has opened it already, and a tap on a tablet hovers first:
+                // toggling would close it again. The click asks for its content instead.
+                event.preventDefault();
+                hovering.current = false;
+                popoverRef.current?.focus();
+              }}
+              onMouseEnter={
+                !isMobile
+                  ? () => {
+                      if (!isOpen) hovering.current = true;
+                      setIsOpen(true);
+                    }
+                  : undefined
+              }
               onMouseLeave={!isMobile ? () => setIsOpen(false) : undefined}
-            >
-              {trigger ?? <Info color={color} size={size} />}
-            </div>
+            />
           </Popover.Trigger>
           <Popover.Content
+            {...contentProps}
+            ref={popoverRef}
             side={side}
             sideOffset={5}
             onMouseEnter={!isMobile ? () => setIsOpen(true) : undefined}
             onMouseLeave={!isMobile ? () => setIsOpen(false) : undefined}
+            onOpenAutoFocus={(event) => {
+              if (hovering.current) event.preventDefault();
+            }}
+            onCloseAutoFocus={(event) => {
+              if (hovering.current) event.preventDefault();
+              hovering.current = false;
+            }}
             // style={{
             //   padding: "0.5rem",
             //   border: "none",
@@ -85,7 +115,9 @@ const Tips: React.FC<TipsProps & React.HTMLAttributes<HTMLDivElement>> = ({
             //   color: "var(--gray-12)",
             // }}
           >
-            <Box className="relative text-sm min-w-48">{children}</Box>
+            <Box id={contentId} className="relative text-sm min-w-48">
+              {children}
+            </Box>
           </Popover.Content>
         </Popover.Root>
       )}

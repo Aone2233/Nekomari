@@ -60,12 +60,19 @@ const PingMetricStatContent = ({ stat, t }: PingMetricStatContentProps) => {
   if (stat.interval) rows.push([t("chart.interval"), `${stat.interval}s`]);
   if (stat.type) rows.push([t("common.type"), stat.type.toUpperCase()]);
 
+  // Orca reads the whole box as one text, without so much as a space between the cells.
   return (
     <div className="km-ping-metric-stat grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
-          <span className="text-muted-foreground">{label}</span>
-          <span className="text-right font-mono tabular-nums">{value}</span>
+          <span className="text-muted-foreground">
+            {label}
+            <span className="sr-only">:{"\u00a0"}</span>
+          </span>
+          <span className="text-right font-mono tabular-nums">
+            {value}
+            <span className="sr-only">,{"\u00a0"}</span>
+          </span>
         </div>
       ))}
     </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useLiveData } from "../../contexts/LiveDataContext";
 import { useTranslation } from "react-i18next";
 import type { Record } from "../../types/LiveData";
@@ -17,7 +17,6 @@ import { AccountProvider } from "@/contexts/AccountProvider";
 
 export default function InstancePage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { onRefresh, live_data } = useLiveData();
   const { uuid } = useParams<{ uuid: string }>();
   const [recent, setRecent] = useState<Record[]>([]);
@@ -171,7 +170,10 @@ export default function InstancePage() {
   return (
     <div className="km-page-instance flex flex-row justify-center p-4 gap-4">
       {showServerListInDetails && !isMobile && (
-        <div className="km-instance-server-list w-[300px] shrink-0 self-start sticky top-4">
+        <nav
+          aria-label={t("common.serverList")}
+          className="km-instance-server-list w-[300px] shrink-0 self-start sticky top-4"
+        >
           <Card
             className="km-instance-server-list-card w-full overflow-hidden shadow-lg"
             style={{ height: "calc(100vh - 2rem)" }}
@@ -185,43 +187,36 @@ export default function InstancePage() {
               <div className="km-instance-server-list-items flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {groupedNodes.map((group, groupIndex) => (
                   <div key={groupIndex}>
-                    {group.group && (
-                      <div className="km-instance-server-group px-3 py-1 text-xs font-semibold text-accent-8 bg-accent-2 sticky top-0">
-                        {group.group}
-                      </div>
-                    )}
-                    {group.group === null && (
-                      <div className="km-instance-server-group px-3 py-1 text-xs font-semibold text-accent-8 bg-accent-2 sticky top-0">
-                        {t("common.ungrouped")}
-                      </div>
-                    )}
-                    <div>
+                    <div className="km-instance-server-group px-3 py-1 text-xs font-semibold text-accent-8 bg-accent-2 sticky top-0">
+                      {group.group ?? t("common.ungrouped")}
+                    </div>
+                    <div role="list" aria-label={group.group ?? t("common.ungrouped")}>
                       {group.nodes.map((node) => (
-                        <div
-                          key={node.uuid}
-                          role="link"
-                          tabIndex={0}
-                          onClick={() => navigate(`/instance/${node.uuid}`)}
-                          className={`km-instance-server-item mx-1 my-0.5 px-2 py-0 cursor-pointer transition-colors text-sm rounded-md border-l-[4px] flex items-center gap-2 ${
-                            node.uuid === uuid
-                              ? "bg-accent-4 text-accent-10 font-bold"
-                              : "hover:bg-accent-3"
-                          }`}
-                          style={{
-                            borderLeft:
+                        <div role="listitem" key={node.uuid}>
+                          <Link
+                            to={`/instance/${node.uuid}`}
+                            aria-current={node.uuid === uuid ? "page" : undefined}
+                            className={`km-instance-server-item mx-1 my-0.5 px-2 py-0 cursor-pointer transition-colors text-sm rounded-md border-l-[4px] flex items-center gap-2 ${
                               node.uuid === uuid
-                                ? "4px solid var(--accent-8)"
-                                : "4px solid transparent",
-                          }}
-                        >
-                          <Flag flag={node.region} />
-                          <span
-                            className={`truncate ${
-                              node.uuid === uuid ? "text-accent-10" : ""
+                                ? "bg-accent-4 text-accent-10 font-bold"
+                                : "hover:bg-accent-3"
                             }`}
+                            style={{
+                              borderLeft:
+                                node.uuid === uuid
+                                  ? "4px solid var(--accent-8)"
+                                  : "4px solid transparent",
+                            }}
                           >
-                            {node.name}
-                          </span>
+                            <Flag flag={node.region} />
+                            <span
+                              className={`truncate ${
+                                node.uuid === uuid ? "text-accent-10" : ""
+                              }`}
+                            >
+                              {node.name}
+                            </span>
+                          </Link>
                         </div>
                       ))}
                     </div>
@@ -230,15 +225,15 @@ export default function InstancePage() {
               </div>
             </Flex>
           </Card>
-        </div>
+        </nav>
       )}
       <div className="km-instance-main flex flex-col h-full items-center gap-2">
         <AccountProvider>
           <div className="km-instance-header flex flex-col gap-1 md:p-4 p-3 border-0 rounded-md">
-            <h1 className="km-instance-title flex items-center flex-wrap">
+            <div className="km-instance-title flex items-center flex-wrap">
               <Flag flag={node?.region ?? ""} />
-              <Text size="3" weight="bold" wrap="nowrap">
-                {node?.name ?? uuid}
+              <Text asChild size="3" weight="bold" wrap="nowrap">
+                <h1>{node?.name ?? uuid}</h1>
               </Text>
               <Text
                 size="1"
@@ -250,7 +245,7 @@ export default function InstancePage() {
               >
                 {node?.uuid}
               </Text>
-            </h1>
+            </div>
             <DetailsGrid
               box
               align="center"

@@ -8,6 +8,21 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **Charts can be read with a screen reader.** On a node's page and on the dashboard a chart gave only a time
+  when it got the focus, kept talking with every report, and the arrow keys did not reach it. It now says its
+  name, its lines and how to read them. The left and right arrow keys read one point after another, and a gap
+  says "No data". A table after each chart, for screen readers only, has the latest, lowest, highest and
+  average value of every line.
+- **Buttons on the home page, a node's page and the dashboard say what they act on.** There were rows of
+  "Chart", "Details" and "Delete" and icons without any name. They are called "Chart: Tokyo" or "Delete: CPU"
+  now. Pages have headings, lists and landmarks, and a new range, a search, a refresh, a deletion, a moved
+  chart and a page that opens are announced, in all five languages. This was tested with Orca on Linux.
+- **More of these pages works without a mouse.** The columns of the server table can be sorted, the help texts
+  opened and the servers beside a node's charts selected with the keyboard. When a chart, a metric or a renewed
+  server goes away, the focus stays next to it instead of going back to the top of the page. Moving the pointer
+  over a help icon no longer takes the focus out of the field you are typing in.
+- **A "/" could not be typed in the login dialog of the home page.** It jumped to the search box, so a password
+  with a slash in it lost everything before it.
 - **The database recovery page crashed as soon as it opened.** A panel that cannot reach its monitoring
   database at startup shows this page to ask for a new connection string. Since 0.1.24 the browser showed
   only an error message (React error #301), so the connection could not be repaired there. The page works

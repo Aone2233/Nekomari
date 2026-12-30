@@ -20,7 +20,7 @@ const Loading = ({ text, children, size }: LoadingProps) => {
         }}
       >
         <div className="loader">
-          <svg className="circular" viewBox="25 25 50 50">
+          <svg aria-hidden="true" className="circular" viewBox="25 25 50 50">
             <circle
               className="path"
               cx="50"

@@ -200,8 +200,14 @@
     "days_one": "{{count}} 日",
     "days_other": "{{count}} 日",
     "downsampleAlgorithm": "ダウンサンプル",
+    "dragCancel": "{{title}}：移動を取り消しました",
+    "dragEnd": "{{title}}を{{total}}個中{{position}}番目に置きました",
+    "dragInstructions": "スペースキーでグラフを持ち上げ、矢印キーで移動し、もう一度スペースキーで置きます。Esc キーで取り消します。",
+    "dragOver": "{{title}}：{{total}}個中{{position}}番目",
     "endTime": "終了時刻",
     "historyExport": "チャートとエクスポート",
+    "keyboardHint": "左右の矢印キーで値を読み取れます。",
+    "move": "移動",
     "nodeUnavailable": "このノードを読み込めませんでした。",
     "exportCsv": "CSV エクスポート",
     "exportRecordsCsv": "履歴の集計バケットを CSV 出力",
@@ -224,6 +230,7 @@
     "cycleFailureRate": "ラウンド失敗率",
     "attemptFailureRate": "試行失敗率",
     "meanCycleLoss": "ラウンド別失敗率の平均",
+    "plotted": "{{title}}、グラフの値",
     "probeAttempts": "成功回数 / 試行回数",
     "jitter": "ジッター",
     "max": "最大値",
@@ -252,6 +259,7 @@
       "p99": "第 99 パーセンタイル",
       "stddev": "標準偏差"
     },
+    "size": "サイズ",
     "uptimeHistoryNote": "履歴の各区間では最後のサンプルを表示します。欠損はゼロではなく、値の低下も再起動の証拠ではありません。履歴は機能の有効化後から記録されます。",
     "samplingAlgorithm": "サンプリング方式",
     "samplingAlgorithmTips": "<b>ダウンサンプリング</b><br/>履歴範囲では、バックエンドがクエリ間隔に合わせた固定時間バケットへデータ点をまとめ、選択した方式で各バケットから 1 つの値を計算します。<br/><br/>平均/最小/最大/最初/最後/標準偏差とパーセンタイルは、各バケット内の値を対象に計算されます。空のバケットは空のままなので、グラフの途切れはデータ欠損を表します。",
@@ -446,7 +454,6 @@
     "topTraffic": "トラフィック消費トップ5",
     "traffic24h": "直近24時間のトラフィック",
     "trafficUnknown": "この時間帯のトラフィックを計測できないサーバーが {{nodes}} 台あります",
-    "trafficChartAria": "直近24時間のトラフィックチャート。アップロード/ダウンロードレートと累計トラフィックを表示",
     "unstableLatency": "最も不安定なレイテンシ",
     "uploadRate": "アップロードレート",
     "uploadTotal": "累計アップロード",
@@ -1859,7 +1866,9 @@
     "windows": "Windows"
   },
   "view": {
-    "mode": "表示モード"
+    "grid": "カード",
+    "mode": "表示モード",
+    "table": "表"
   },
   "warn_https": "現在の接続は HTTPS ではありません！あなたの敏感なデータには重大なリスクがあります。接続を安全にするために直ちに対策を講じてください！コピー操作は使用できない可能性があります！",
   "warn_websocket": "RPC2 リクエストに失敗しました。ネットワーク接続またはサーバーの状態を確認してください！",

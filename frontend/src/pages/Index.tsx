@@ -199,6 +199,7 @@ const Index = () => {
 
   return (
     <>
+      <h1 className="sr-only">{t("common.serverList")}</h1>
       {/* 有数据但最近一次刷新失败：保留内容，只说明它是旧的（不是把内容换成错误）。 */}
       {error && nodeList && (
         <div
@@ -227,7 +228,7 @@ const Index = () => {
                 <Settings size={16} />
               </IconButton>
             </Popover.Trigger>
-            <Popover.Content width="300px">
+            <Popover.Content width="300px" aria-label={t("status_settings", "Status Settings")}>
               <Flex direction="column" gap="3">
                 <Text size="2" weight="bold">
                   {t("status_settings")}
@@ -261,7 +262,7 @@ const Index = () => {
           ))}
         </div>
       </Card>
-      <Suspense fallback={<div style={{ padding: 16 }}>Loading…</div>}>
+      <Suspense fallback={<div style={{ padding: 16 }}>{t("loading")}</div>}>
         <NodeDisplay nodes={nodeList ?? []} liveData={liveData} />
       </Suspense>
     </>
@@ -271,7 +272,7 @@ const Index = () => {
 //#region Callouts
 const Callouts = () => {
   const [t] = useTranslation();
-  const { showCallout } = useLiveData();
+  const { live_data, showCallout } = useLiveData();
   const ishttps = window.location.protocol === "https:";
   return (
     <Flex direction="column" gap="2" className="km-callouts m-2">
@@ -283,6 +284,7 @@ const Callouts = () => {
       >
         <Callout.Icon>
           <svg
+            aria-hidden="true"
             xmlns="http://www.w3.org/2000/svg"
             width="24"
             viewBox="0 0 24 24"
@@ -302,12 +304,15 @@ const Callouts = () => {
       <Callout.Root
         m="2"
         hidden={showCallout}
+        // Also shown until the first answer arrives; that is not yet a failure to report.
+        role={live_data ? "alert" : undefined}
         id="callout"
         color="tomato"
         className="km-callout km-callout-websocket"
       >
         <Callout.Icon>
           <svg
+            aria-hidden="true"
             xmlns="http://www.w3.org/2000/svg"
             width="24"
             height="24"
@@ -379,9 +384,11 @@ type StatusSettingSwitchProps = {
 const StatusSettingSwitch: React.FC<StatusSettingSwitchProps> = React.memo(
   ({ label, checked, onCheckedChange }) => {
     return (
-      <Flex justify="between" align="center">
-        <Text size="2">{label}</Text>
-        <Switch checked={checked} onCheckedChange={onCheckedChange} />
+      <Flex asChild justify="between" align="center">
+        <label>
+          <Text size="2">{label}</Text>
+          <Switch checked={checked} onCheckedChange={onCheckedChange} />
+        </label>
       </Flex>
     );
   },

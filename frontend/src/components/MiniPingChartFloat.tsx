@@ -7,7 +7,10 @@ const MiniPingChart = React.lazy(() => import("./MiniPingChart"));
 
 interface FloatMiniPingChartProps {
   uuid: string;
-  trigger: React.ReactNode; 
+  /** Names the popover; the trigger brings its own name. */
+  label: string;
+  /** The button that opens the chart. */
+  trigger: React.ReactElement;
   chartWidth?: string | number; 
   chartHeight?: string | number;
   hours?: number;
@@ -15,6 +18,7 @@ interface FloatMiniPingChartProps {
 
 const MiniPingChartFloat: React.FC<FloatMiniPingChartProps> = ({
   uuid,
+  label,
   trigger,
   chartWidth = 400,
   chartHeight = 200,
@@ -22,6 +26,8 @@ const MiniPingChartFloat: React.FC<FloatMiniPingChartProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const hoverTimeoutRef = useRef<number | null>(null);
+  // An open chart that was only hovered over must not take the focus, nor give it back.
+  const hoveringRef = useRef(false);
 
   const clearHoverTimeout = useCallback(() => {
     if (hoverTimeoutRef.current) {
@@ -35,9 +41,10 @@ const MiniPingChartFloat: React.FC<FloatMiniPingChartProps> = ({
   const handleMouseEnter = useCallback(() => {
     clearHoverTimeout();
     hoverTimeoutRef.current = window.setTimeout(() => {
+      if (!open) hoveringRef.current = true;
       setOpen(true);
     }, 3000);
-  }, [clearHoverTimeout]);
+  }, [clearHoverTimeout, open]);
 
   const handleMouseLeave = useCallback(() => {
     clearHoverTimeout();
@@ -46,29 +53,31 @@ const MiniPingChartFloat: React.FC<FloatMiniPingChartProps> = ({
     }, 200);
   }, [clearHoverTimeout]);
 
-  const handleClick = useCallback(() => {
-    clearHoverTimeout();
-    setOpen((prev) => !prev);
-  }, [clearHoverTimeout]);
-
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger>
-        <span
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          onClick={handleClick}
-          style={{ cursor: "pointer" }}
-          className="km-mini-ping-chart-float flex items-center justify-center"
-        >
-          {trigger}
-        </span>
-      </Popover.Trigger>
+      <span
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        style={{ cursor: "pointer" }}
+        className="km-mini-ping-chart-float flex items-center justify-center"
+      >
+        {/* On the button and not on the span: what it opens, and whether it is open, are
+            states of the element that has the focus. */}
+        <Popover.Trigger onClick={clearHoverTimeout}>{trigger}</Popover.Trigger>
+      </span>
       <Popover.Content
+        aria-label={label}
         sideOffset={5}
         collisionPadding={12}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        onOpenAutoFocus={(event) => {
+          if (hoveringRef.current) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (hoveringRef.current) event.preventDefault();
+          hoveringRef.current = false;
+        }}
         style={{
           padding: 0,
           border: "none",

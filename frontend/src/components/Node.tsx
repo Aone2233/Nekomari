@@ -29,13 +29,13 @@ interface NodeProps {
 /**
  * The hover text behind the maintenance badge.
  *
- * The badge itself only carries the state, because that is the one fact worth a place on the
- * card. Which window it is and when it ends are diagnosis details, so they go into the title: the
- * server sends `name`/`reason` as free text the operator wrote, and `until` as an RFC3339
- * instant. `until` is formatted in the browser's own zone, because the person reading it is
- * looking at their own clock while the server answers in UTC. Its label is the existing
- * `chart.endTime` string: the maintenance namespace has no end-time label and this page does not
- * add locale keys for one.
+ * The badge itself only shows the state, because that is the one fact worth a place on the
+ * card. Which window it is and when it ends are diagnosis details, so they go into the title,
+ * and into hidden text for those who cannot hover. The server sends `name`/`reason` as free
+ * text the operator wrote, and `until` as an RFC3339 instant. `until` is formatted in the
+ * browser's own zone, because the person reading it is looking at their own clock while the
+ * server answers in UTC. Its label is the existing `chart.endTime` string: the maintenance
+ * namespace has no end-time label and this page does not add locale keys for one.
  */
 function maintenanceHint(
   maintenance: NonNullable<Record["maintenance"]>,
@@ -76,8 +76,10 @@ const Node = React.memo(
         endTime: t("chart.endTime"),
       })
     : undefined;
+  const chartLabel = `${t("nodeCard.chart", "Chart")}: ${basic.name}`;
   return (
     <Card
+      role="listitem"
       style={{
         width: "100%",
         margin: "0 auto",
@@ -90,57 +92,74 @@ const Node = React.memo(
         <Flex justify="between" align="center" my={isMobile ? "-1" : "0"}>
           <Flex justify="start" align="center" style={{ flex: 1, minWidth: 0 }} className="km-node-region">
             <Flag flag={basic.region} />
-            <Link
-              to={`/instance/${basic.uuid}`}
+            {/* The link holds the name alone, so that is all it is called. Its ::after still
+                covers the tags below it, which open the node as they always did. */}
+            <Flex
+              direction="column"
+              className="relative"
               style={{ flex: 1, minWidth: 0 }}
             >
-              <Flex direction="column" style={{ minWidth: 0 }}>
-                <Text
-                  className="km-node-name"
-                  weight="bold"
-                  size={isMobile ? "2" : "4"}
-                  truncate
-                  style={{ maxWidth: "100%" }}
-                >
-                  {basic.name}
-                </Text>
-                <Text
-                  color="gray"
-                  hidden={!isMobile}
-                  style={{
-                    marginTop: "-3px",
-                    fontSize: "0.728rem",
-                  }}
-                  className="text-sm"
-                >
-                  {formatUptime(liveData.uptime, t)}
-                </Text>
-                <PriceTags
-                  hidden={isMobile}
-                  price={basic.price}
-                  billing_cycle={basic.billing_cycle}
-                  expired_at={basic.expired_at}
-                  currency={basic.currency}
-                  tags={basic.tags}
-                  ip4={showIpTagsInCard ? basic.ipv4 : undefined}
-                  ip6={showIpTagsInCard ? basic.ipv6 : undefined}
-                />
-              </Flex>
-            </Link>
+              <Text
+                asChild
+                className="km-node-name"
+                weight="bold"
+                size={isMobile ? "2" : "4"}
+                truncate
+                style={{ maxWidth: "100%" }}
+              >
+                <h2>
+                  <Link
+                    to={`/instance/${basic.uuid}`}
+                    className="after:absolute after:inset-0"
+                  >
+                    {basic.name}
+                  </Link>
+                </h2>
+              </Text>
+              <Text
+                color="gray"
+                hidden={!isMobile}
+                style={{
+                  marginTop: "-3px",
+                  fontSize: "0.728rem",
+                }}
+                className="text-sm"
+              >
+                {formatUptime(liveData.uptime, t)}
+              </Text>
+              <PriceTags
+                hidden={isMobile}
+                price={basic.price}
+                billing_cycle={basic.billing_cycle}
+                expired_at={basic.expired_at}
+                currency={basic.currency}
+                tags={basic.tags}
+                ip4={showIpTagsInCard ? basic.ipv4 : undefined}
+                ip6={showIpTagsInCard ? basic.ipv6 : undefined}
+              />
+            </Flex>
           </Flex>
           <Flex gap="2" align="center" style={{ flex: "none" }} className="km-node-chart">
-            {live?.message && <Tips color="#CE282E">{live.message}</Tips>}
+            {live?.message && (
+              <Tips
+                color="#CE282E"
+                ariaLabel={`${t("dashboard.health.warning")}: ${live.message}`}
+              >
+                {live.message}
+              </Tips>
+            )}
             {/* fallback={null}：这里只是图表图标，加载期间留空比放一个骨架更不打扰。 */}
             <React.Suspense fallback={null}>
               <MiniPingChartFloat
                 uuid={basic.uuid}
                 hours={24}
+                label={chartLabel}
                 trigger={
                   <IconButton
                     variant="ghost"
                     size="1"
-                    title={t("nodeCard.chart", "Chart")}
-                    aria-label={t("nodeCard.chart", "Chart")}
+                    title={chartLabel}
+                    aria-label={chartLabel}
                   >
                     <TrendingUp size="14" />
                   </IconButton>
@@ -156,11 +175,16 @@ const Node = React.memo(
               className="km-node-status"
               title={maintenanceTitle}
             >
-              {maintenance
-                ? t("maintenance.title")
-                : online
-                  ? t("nodeCard.online")
-                  : t("nodeCard.offline")}
+              {maintenance ? (
+                <>
+                  <span aria-hidden="true">{t("maintenance.title")}</span>
+                  <span className="sr-only">{maintenanceTitle}</span>
+                </>
+              ) : online ? (
+                t("nodeCard.online")
+              ) : (
+                t("nodeCard.offline")
+              )}
             </Badge>
           </Flex>
         </Flex>
@@ -329,6 +353,7 @@ const MiniPingChartFloat = React.lazy(() => import("./MiniPingChartFloat"));
 import { getOSImage, getOSName } from "@/utils";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 export const NodeGrid = ({ nodes, liveData, onlineSet }: NodeGridProps) => {
+  const { t } = useTranslation();
   const { publicInfo } = usePublicInfo();
   const isMobile = useIsMobile();
   const showIpTagsInCard = Boolean(
@@ -354,6 +379,8 @@ export const NodeGrid = ({ nodes, liveData, onlineSet }: NodeGridProps) => {
 
   return (
     <Box
+      role="list"
+      aria-label={t("common.serverList")}
       className="km-node-list gap-2 md:gap-4"
       style={{
         display: "grid",

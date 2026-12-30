@@ -1,6 +1,7 @@
 import { LiveDataProvider } from "@/contexts/LiveDataProvider";
 import Footer from "../components/Footer";
 import NavBar from "../components/NavBar";
+import PageAnnouncer from "../components/PageAnnouncer";
 import { Outlet } from "react-router-dom";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -25,6 +26,7 @@ const IndexInnerLayout = () => {
             backgroundImage: bgUrl ? `url(${bgUrl})` : "none",
           }}
         >
+          <PageAnnouncer />
           <main
             className="km-main main-content m-1 h-full"
             style={{
