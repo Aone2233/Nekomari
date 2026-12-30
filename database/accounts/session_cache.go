@@ -3,6 +3,7 @@ package accounts
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aone2233/nekomari/database/dbcore"
@@ -47,10 +48,24 @@ var sessionActivity = struct {
 	times map[string]time.Time
 }{times: make(map[string]time.Time)}
 
+// sessionRevocations counts what forgetSession and forgetAllSessions took away.
+var sessionRevocations atomic.Uint64
+
+// sessionEpoch identifies the state of sessions and accounts an answer was read
+// from. While it stays the same, no session was revoked and no account written.
+// Code that takes access away moves it once the change is committed; code that
+// relies on an answer reads it before looking the session up.
+type sessionEpoch struct{ revocations, users uint64 }
+
+func currentSessionEpoch() sessionEpoch {
+	return sessionEpoch{revocations: sessionRevocations.Load(), users: dbcache.Revision("users")}
+}
+
 func loadSession(token string) (models.Session, string, error) {
 	db := dbcore.GetDBInstance()
 
 	now := time.Now()
+	epoch := currentSessionEpoch()
 	sessionCache.Lock()
 	// Only the users revision empties the cache, because the cached record is a
 	// JOIN against users: a deleted or rewritten account must stop resolving.
@@ -96,10 +111,12 @@ func loadSession(token string) (models.Session, string, error) {
 
 	sessionCache.Lock()
 	defer sessionCache.Unlock()
-	// 查询期间 users 可能已经变了，所以这里重新对一次 revision，而不是直接写入。
-	if current := dbcache.Revision("users"); sessionCache.userRevision != current {
-		sessionCache.entries = make(map[string]cachedSession)
-		sessionCache.userRevision = current
+	// A revocation or an account write that finished while the query ran has already
+	// cleaned the cache, and the row may be older than it. This caller asked before
+	// the change and may still use the row. Storing it would give it to everyone who
+	// asks afterwards, for as long as the entry lives.
+	if currentSessionEpoch() != epoch {
+		return record, userRole, err
 	}
 	pruneSessionCacheLocked(now)
 	switch {
@@ -115,9 +132,15 @@ func loadSession(token string) (models.Session, string, error) {
 }
 
 // forgetSession drops one cached session so a revocation takes effect immediately.
-func forgetSession(token string) {
+// deleted says whether its row was still there. A logout needs no login and can
+// name any session, so one that takes nothing away must not move the epoch: a flood
+// of them would keep every other lookup from being cached.
+func forgetSession(token string, deleted bool) {
 	sessionCache.Lock()
 	defer sessionCache.Unlock()
+	if deleted || sessionCache.entries[token].valid {
+		sessionRevocations.Add(1)
+	}
 	delete(sessionCache.entries, token)
 }
 
@@ -126,6 +149,7 @@ func forgetSession(token string) {
 func forgetAllSessions() {
 	sessionCache.Lock()
 	defer sessionCache.Unlock()
+	sessionRevocations.Add(1)
 	sessionCache.entries = nil
 }
 

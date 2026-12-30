@@ -311,7 +311,7 @@ func SetUserRole(uuid, role string) (previous string, err error) {
 // reason SetUserRole keeps its own: a separate check is a race.
 func DeleteAccountByUUID(uuid string) error {
 	db := dbcore.GetDBInstance()
-	return db.Transaction(func(tx *gorm.DB) error {
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Where("uuid = ?", uuid).First(&user).Error; err != nil {
 			return err
@@ -331,7 +331,14 @@ func DeleteAccountByUUID(uuid string) error {
 			return err
 		}
 		return tx.Where("uuid = ?", uuid).Delete(&models.Session{}).Error
-	})
+	}); err != nil {
+		return err
+	}
+	// The statements above invalidated the cache before the commit. The database's
+	// single connection keeps a lookup from reading the account in between, but this
+	// must not depend on the pool size.
+	forgetAllSessions()
+	return nil
 }
 
 // CountAdmins counts accounts that can still manage the panel.

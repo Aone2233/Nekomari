@@ -100,6 +100,10 @@ Nekomari's own.
   ping-task selection. After a failed action the plugin list kept showing the old state.
 - **Failed plugin changes left no audit line.** Enabling a plugin runs its code even when it then fails, so a
   failed enable or deletion is recorded, and so is a configuration that was saved before the reload failed.
+- **A revoked session could come back for up to 30 seconds.** A request that was looking its session up while a
+  logout, a password change, a demotion or "delete all sessions" went through put the old answer back into
+  the cache afterwards, and the session worked again, with its old role. Such a request could also fail with
+  a 500. An answer that was overtaken by a revocation is no longer kept.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 

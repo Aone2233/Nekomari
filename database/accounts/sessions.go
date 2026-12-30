@@ -126,7 +126,7 @@ func DeleteSession(session string) (err error) {
 	if result.Error != nil {
 		return result.Error
 	}
-	forgetSession(session)
+	forgetSession(session, result.RowsAffected > 0)
 	return nil
 }
 
