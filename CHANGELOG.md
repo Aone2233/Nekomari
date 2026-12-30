@@ -59,6 +59,10 @@ Nekomari's own.
   panel cannot tell whether the site is private, visitors get an error.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
+- **The buttons that generate keys used a source of randomness that is not meant for secrets.** This concerns
+  the auto-discovery key and the key of a temporary share link. Both now come from the browser's
+  cryptographic generator, with the same length and characters. Existing keys keep working; to replace one,
+  generate and save a new one.
 - **`/metrics` had the upload and download totals the wrong way round.** Since 1.8.26
   `nekomari_network_receive_bytes_total` and `nekomari_traffic_cycle_receive_bytes` contained what a node had
   sent, and the two `transmit` metrics what it had received. `receive` is now the download everywhere and

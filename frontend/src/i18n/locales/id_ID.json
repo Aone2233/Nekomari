@@ -1266,6 +1266,7 @@
   "settings": {
     "api": {
       "description": "Kunci API dapat digunakan untuk mengakses dan mengelola semua sumber daya, termasuk namun tidak terbatas pada kontrol jarak jauh, pengaturan, dan kata sandi akun. Harap simpan dengan aman. Biarkan kosong untuk menonaktifkan fungsi kunci API.",
+      "key_generate_error": "Browser ini tidak dapat membuat kunci yang aman. Coba browser lain.",
       "key_length_error": "Kunci API harus minimal 12 karakter",
       "title": "Kunci API"
     },

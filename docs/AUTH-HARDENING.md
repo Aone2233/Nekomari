@@ -20,6 +20,7 @@ real defect (H1, below).
 | Login limit for requests that arrive together | **Implemented**, unreleased — `internal/attempts` |
 | Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
 | Limits on the auto-discovery key and the share link key | **Implemented**, unreleased — `internal/attempts/secret.go`, `internal/sharelink/sharelink.go` |
+| Shared keys from a source of randomness that is meant for secrets | **Implemented**, unreleased — `frontend/src/utils/randomKey.ts` |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -452,7 +453,9 @@ What this gives up:
   gives up after five quick starts, so there somebody has to start it again.
 - Somebody with many addresses has the tries of each: ten, and then 1,440 a day. Against that only
   the length of the key helps. The panel's pages make 24 characters for auto-discovery and 8 for a
-  share link; an auto-discovery key that is typed in has at least 12.
+  share link; an auto-discovery key that is typed in has at least 12. Length helps only if nobody
+  can work the key out, so the pages take it from `crypto.getRandomValues`
+  (`frontend/src/utils/randomKey.ts`). Until 2026-12-30 it came from `Math.random`.
 - The tries are kept in memory, as those of the login form are, so a restart gives them back.
 
 Five other ways to do it are in [`REJECTED.md`](./REJECTED.md#credentials).
@@ -539,6 +542,9 @@ is answered, and that a private site stays private through a failed read.
 REST routes, JSON-RPC, both WebSockets, MCP) and counts the same ten. It also uses up each limit
 in turn, those of the login form and of sensitive operations included, and checks that the others
 still let the right one in. `internal/config/config_test.go` covers the failed read itself.
+`frontend/script/random-key.test.mjs` pins how the pages make a key: every character equally likely,
+and an error instead of a key where the browser has no Web Crypto.
+`frontend/script/generated-keys.browser.spec.py` presses both buttons in a browser.
 
 `web/api/admin/2fa_test.go` (`TestRebindReplacesFactorOnlyAfterPasswordAndCode`)
 covers the replacement itself: a wrong password changes nothing, a correct one

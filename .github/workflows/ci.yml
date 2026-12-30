@@ -89,6 +89,7 @@ jobs:
           python script/api-keys.browser.spec.py
           python script/users.browser.spec.py
           python script/site-backup.browser.spec.py
+          python script/generated-keys.browser.spec.py
           python script/client-token.browser.spec.py
           python script/node-token.browser.spec.py
           python script/plugin-admin.browser.spec.py

@@ -19,6 +19,7 @@ import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
 import { useAccount } from "@/contexts/AccountContext";
 import { isApiSuccess } from "@/lib/apiResponse";
+import { randomKey } from "@/utils/randomKey";
 
 export default function SiteSettings() {
   const { t } = useTranslation();
@@ -240,11 +241,12 @@ export default function SiteSettings() {
           <div className="flex flex-row w-full gap-2">
             <Button
               onClick={async () => {
-                const chars =
-                  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-                let key = "";
-                for (let i = 0; i < 8; i++) {
-                  key += chars.charAt(Math.floor(Math.random() * chars.length));
+                let key: string;
+                try {
+                  key = randomKey(8);
+                } catch {
+                  toast.error(t("settings.api.key_generate_error"));
+                  return;
                 }
                 await updateSettingsWithToast(
                   {

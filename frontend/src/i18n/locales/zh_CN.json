@@ -1472,6 +1472,7 @@
   "settings": {
     "api": {
       "description": "使用API密钥可以访问并操作所有资源，包括不限于远程控制、修改设置和账号密码等，请谨慎保管。留空表示取消API密钥功能。",
+      "key_generate_error": "此浏览器无法生成安全的密钥，请换一个浏览器",
       "key_length_error": "API 密钥长度至少为12",
       "title": "API密钥"
     },

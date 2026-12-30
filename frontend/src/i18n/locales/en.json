@@ -1266,6 +1266,7 @@
   "settings": {
     "api": {
       "description": "API keys can be used to access and operate all resources, including but not limited to remote control, modification of settings, and account passwords. Please keep them safe. Leaving this field blank will disable the API key function.",
+      "key_generate_error": "This browser cannot generate a secure key. Try another browser.",
       "key_length_error": "The API key must be at least 12 characters long",
       "title": "API key"
     },
