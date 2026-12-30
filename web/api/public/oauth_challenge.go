@@ -42,9 +42,9 @@ import (
 const (
 	oauthChallengePath   = "/api/oauth/2fa"
 	oauthChallengeCookie = "oauth_2fa"
-	// oauthChallengePage is below /admin because an installed theme replaces the public
-	// pages and would not have this one.
-	oauthChallengePage = "/admin/oauth-2fa"
+	// OAuthChallengePage is below /admin because an installed theme replaces the public
+	// pages and would not have this one. A guide that signs people in has to serve it too.
+	OAuthChallengePage = "/admin/oauth-2fa"
 
 	oauthChallengeTTL      = 5 * time.Minute
 	oauthChallengeAttempts = 5
@@ -181,7 +181,7 @@ func startOAuthChallenge(c *gin.Context, user models.User, provider factory.IOid
 		return
 	}
 	setOAuthChallengeCookie(c, token, int(oauthChallengeTTL.Seconds()))
-	c.Redirect(http.StatusFound, oauthChallengePage)
+	c.Redirect(http.StatusFound, OAuthChallengePage)
 }
 
 // GET /api/oauth/2fa tells the page whether this browser has a sign-in to finish, for

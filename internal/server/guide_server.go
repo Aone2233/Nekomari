@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
+	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/lifecycle"
 	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/Aone2233/nekomari/web/api"
+	publicapi "github.com/Aone2233/nekomari/web/api/public"
 	frontendpublic "github.com/Aone2233/nekomari/web/public"
 	"github.com/Aone2233/nekomari/web/security"
 	"github.com/gin-gonic/gin"
@@ -34,9 +36,7 @@ type guideServerConfig struct {
 	restrictedStatic bool
 }
 
-// runGuideServer hosts one temporary, narrowly scoped guide. It deliberately
-// constructs a new Gin engine for each mode so normal routes never leak into
-// installation, upgrade, or recovery flows.
+// runGuideServer hosts one temporary, narrowly scoped guide.
 func (a *App) runGuideServer(controller guideController, cfg guideServerConfig) (bool, error) {
 	controller.Activate()
 	defer controller.Deactivate()
@@ -44,23 +44,7 @@ func (a *App) runGuideServer(controller guideController, cfg guideServerConfig) 
 		a.guideWorker = worker
 	}
 
-	r := gin.New()
-	configureTrustedProxies(r)
-	r.Use(logger.GinLogger(), logger.GinRecovery(), noStoreAPIResponses())
-	if cfg.requireIdentity {
-		cors := security.NewCorsController(a.settings.CorsOriginCheckEnabled, a.settings.CorsAllowedOrigins)
-		r.Use(cors.Middleware(), api.IdentityMiddleware())
-	}
-	controller.Register(r)
-
-	serveStatic := frontendpublic.Static
-	if cfg.restrictedStatic {
-		serveStatic = frontendpublic.StaticRestricted
-	}
-	serveStatic(r.Group("/"), func(handlers ...gin.HandlerFunc) {
-		r.NoRoute(guideNoRoute(cfg.pagePath, cfg.missingAPI, handlers))
-	})
-
+	r := a.guideRouter(controller, cfg)
 	server := newHTTPServer(a.listenAddr, r)
 	a.engine = r
 	a.server = server
@@ -104,6 +88,28 @@ func (a *App) runGuideServer(controller guideController, cfg guideServerConfig) 
 	}
 }
 
+// guideRouter deliberately constructs a new Gin engine for each mode so normal
+// routes never leak into installation, upgrade, or recovery flows.
+func (a *App) guideRouter(controller guideController, cfg guideServerConfig) *gin.Engine {
+	r := gin.New()
+	configureTrustedProxies(r)
+	r.Use(logger.GinLogger(), logger.GinRecovery(), noStoreAPIResponses(), leadToGuide(cfg))
+	if cfg.requireIdentity {
+		cors := security.NewCorsController(a.settings.CorsOriginCheckEnabled, a.settings.CorsAllowedOrigins)
+		r.Use(cors.Middleware(), api.IdentityMiddleware())
+	}
+	controller.Register(r)
+
+	serveStatic := frontendpublic.Static
+	if cfg.restrictedStatic {
+		serveStatic = frontendpublic.StaticRestricted
+	}
+	serveStatic(r.Group("/"), func(handlers ...gin.HandlerFunc) {
+		r.NoRoute(guideNoRoute(cfg.missingAPI, handlers))
+	})
+	return r
+}
+
 func noStoreAPIResponses() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api") {
@@ -113,15 +119,34 @@ func noStoreAPIResponses() gin.HandlerFunc {
 	}
 }
 
-func guideNoRoute(pagePath, missingAPI string, handlers []gin.HandlerFunc) gin.HandlerFunc {
+// leadToGuide redirects every page address to the guide. It is middleware because a
+// NoRoute handler does not see the addresses the front end has routes for: /admin, what
+// is below it and /terminal used to open the dashboard, whose API a guide does not have.
+//
+// A guide serves its own page and, if people sign in to it, the one that asks for the 2FA
+// code of a provider sign-in.
+func leadToGuide(cfg guideServerConfig) gin.HandlerFunc {
+	served := []string{cfg.pagePath}
+	if cfg.requireIdentity {
+		served = append(served, publicapi.OAuthChallengePage)
+	}
 	return func(c *gin.Context) {
 		requestPath := c.Request.URL.Path
-		if strings.HasPrefix(requestPath, "/api") {
-			api.RespondError(c, http.StatusNotFound, missingAPI)
+		isPage := c.Request.Method == http.MethodGet && !strings.HasPrefix(requestPath, "/api") && path.Ext(requestPath) == ""
+		if !isPage || slices.Contains(served, requestPath) {
 			return
 		}
-		if c.Request.Method == http.MethodGet && requestPath != pagePath && filepath.Ext(requestPath) == "" {
-			c.Redirect(http.StatusTemporaryRedirect, pagePath)
+		// The address belongs to the panel again as soon as the guide is done.
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusTemporaryRedirect, cfg.pagePath)
+		c.Abort()
+	}
+}
+
+func guideNoRoute(missingAPI string, handlers []gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api") {
+			api.RespondError(c, http.StatusNotFound, missingAPI)
 			return
 		}
 		for _, handler := range handlers {

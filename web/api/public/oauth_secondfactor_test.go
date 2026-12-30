@@ -95,7 +95,7 @@ func newFactorLogin(t *testing.T, name string) *factorLogin {
 func (f *factorLogin) signIn(t *testing.T) string {
 	t.Helper()
 	w := finishOAuthLogin(t, f.router, factorTestIP, "")
-	if w.Code != http.StatusFound || w.Header().Get("Location") != oauthChallengePage {
+	if w.Code != http.StatusFound || w.Header().Get("Location") != OAuthChallengePage {
 		t.Fatalf("callback answered %d to %q, want a redirect to the code page: %s", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
 	return findCookie(t, w, oauthChallengeCookie).Value
@@ -292,7 +292,7 @@ func TestOAuthCallbackTakesNoCode(t *testing.T) {
 	f := newFactorLogin(t, "factor-query")
 	for _, field := range []string{"2fa_code", "two_factor_code", "otp"} {
 		w := finishOAuthLogin(t, f.router, factorTestIP, field+"="+f.code(t))
-		if w.Code != http.StatusFound || w.Header().Get("Location") != oauthChallengePage || hasCookie(w, "session_token") {
+		if w.Code != http.StatusFound || w.Header().Get("Location") != OAuthChallengePage || hasCookie(w, "session_token") {
 			t.Fatalf("%s: callback answered %d to %q", field, w.Code, w.Header().Get("Location"))
 		}
 	}
