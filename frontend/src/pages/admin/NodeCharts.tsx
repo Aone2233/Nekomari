@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAccount } from "@/contexts/AccountContext";
 import { useNodeList } from "@/contexts/NodeListContext";
+import { NodeEventTimeline } from "@/components/NodeEventTimeline";
 import LoadChart from "../instance/LoadChart";
 
 export default function NodeCharts() {
@@ -18,6 +19,7 @@ export default function NodeCharts() {
     {error || !node ? <p role="alert">{t("chart.nodeUnavailable")}</p> : <>
       <h1 className="break-words text-xl font-semibold">{node.name} · {t("chart.historyExport")}</h1>
       <LoadChart key={node.uuid} historyOnly />
+      <NodeEventTimeline uuid={node.uuid} />
     </>}
   </section>;
 }

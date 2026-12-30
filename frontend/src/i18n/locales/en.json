@@ -877,6 +877,17 @@
     "uptime": "Uptime",
     "virtualization": "Virtualization"
   },
+  "nodeEvents": {
+    "title": "Reboots and IP changes",
+    "reboot": "Reboot",
+    "ipChange": "Public IP change",
+    "bootId": "Boot identity",
+    "empty": "No recorded events",
+    "error": "Unable to load events",
+    "showing": "Showing {{shown}} of {{total}}",
+    "showMore": "Show more",
+    "note": "Kept for {{days}} days. A reboot shows when the node first reported again. Agents that send no boot identity have no reboots recorded."
+  },
   "nodes": {
     "empty": "No server data available"
   },

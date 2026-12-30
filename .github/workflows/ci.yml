@@ -73,6 +73,7 @@ jobs:
           python script/number-picker.browser.spec.py
           python script/remote-file-tree.browser.spec.py
           python script/load-chart.browser.spec.py
+          python script/node-events.browser.spec.py
           python script/metrics-settings.browser.spec.py
           python script/admin-node-table.browser.spec.py
           python script/admin-autodiscovery.browser.spec.py

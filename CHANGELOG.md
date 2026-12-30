@@ -8,6 +8,9 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with
+  public address changes: what changed, from what to what, and when, with the time zone. Only
+  administrators see the list, and a visitor's page does not ask for it.
 - **No release recorded a public address change.** 1.8.28 announced that record, but the code that writes it
   sat in a function the panel no longer called. Changes are recorded from this version on; earlier ones
   cannot be recovered.
