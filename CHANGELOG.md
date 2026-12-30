@@ -38,6 +38,9 @@ Nekomari's own.
   also when several arrive together, and neither does a request without a code. Without a try left the answer
   is `429` with `Retry-After` (`-32029` over JSON-RPC), and the panel tells you to wait. Wrong codes for these
   actions are in the audit log now.
+- **One failed read of a setting could replace it for good.** If the database could not be read for a moment,
+  the setting that was asked for passed for missing, and its default was saved over it. A private site could
+  become public that way, or the auto-discovery key be lost. A setting now keeps its value.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with

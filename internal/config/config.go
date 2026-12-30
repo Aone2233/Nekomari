@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -43,21 +44,22 @@ func GetAs[T any](key string, defaul ...any) (T, error) {
 
 	item, err := cachedItem(key)
 	if err != nil {
-		if len(defaul) > 0 {
-			// 尝试直接类型断言
-			if v, ok := defaul[0].(T); ok {
-				err = Set(key, v)
-				return v, err
-			}
-			// 尝试类型转换
-			val := reflect.ValueOf(&t).Elem()
-			if err := convertAndSet(defaul[0], val); err != nil {
-				return t, fmt.Errorf("default value type mismatch: expected %T, got %T", t, defaul[0])
-			}
-			err = Set(key, t)
+		if len(defaul) == 0 {
 			return t, err
 		}
-		return t, err
+		// 尝试直接类型断言，再尝试类型转换
+		if v, ok := defaul[0].(T); ok {
+			t = v
+		} else if err := convertAndSet(defaul[0], reflect.ValueOf(&t).Elem()); err != nil {
+			return t, fmt.Errorf("default value type mismatch: expected %T, got %T", t, defaul[0])
+		}
+		// Only a setting that does not exist gets its default. One that could not be read still
+		// has its value, and saving the default would replace it for good: a private site would
+		// be public from then on, and the auto-discovery key gone.
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return t, err
+		}
+		return t, Set(key, t)
 	}
 
 	// 先尝试直接反序列化
