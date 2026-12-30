@@ -265,6 +265,24 @@ func TestReplacingAnEnabledPluginNeedsASecondFactorAndIsAudited(t *testing.T) {
 	}
 	want = append(want, `install plugin:replace-probe version "4.0.0" from upload (replaced an enabled plugin) (failed after changes began)`)
 	assertAudit(want...)
+
+	// Who has no tries at a code left has to wait. The upload stays, as after any refusal, so
+	// it can be completed then. (The package that failed has left the plugin disabled.)
+	if got := merge(stage(pluginProbeZip(t, "5.0.0", "")), ""); got.code != http.StatusOK {
+		t.Fatalf("installing over a disabled plugin = %d %s", got.code, got.body)
+	}
+	if err := plugin.SetEnabled("replace-probe", true, true); err != nil {
+		t.Fatal(err)
+	}
+	id = stage(pluginProbeZip(t, "6.0.0", ""))
+	for range 5 {
+		merge(id, wrongCode())
+	}
+	if got := merge(id, totpCode()); got.code != http.StatusTooManyRequests || got.data["second_factor"] != "throttled" {
+		t.Fatalf("merge without a try left = %d %s", got.code, got.body)
+	}
+	assertRefused(merge(id, ""), "required")
+	assertInstalled("5.0.0")
 }
 
 func pluginProbeZip(t *testing.T, version, script string) []byte {

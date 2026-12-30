@@ -610,6 +610,24 @@ test('declining the second factor cancels the staged upload', async () => {
   assert.deepEqual(world.state.cancelRequests, [{ upload_id: SESSION_ID }]);
 });
 
+test('without a try left the merge is not repeated, and its message says how long to wait', async () => {
+  const world = createWorld();
+  const message = 'Too many 2FA attempts. Try again in 300 seconds.';
+  const answers = [secondFactorRefusal('required'), {
+    status: 429,
+    headers: { 'Retry-After': '300' },
+    body: { status: 'error', message, data: { second_factor: 'throttled', retry_after: 300 } },
+  }];
+  world.state.merge = () => answers.shift();
+  const asked = [];
+  const { promise } = startUpload(world, 'plugin', 1024, undefined, {
+    onSecondFactor: async (reason) => { asked.push(reason); return '111111'; },
+  });
+  await assert.rejects(withDeadline(promise), { message });
+  assert.deepEqual(asked, ['required']);
+  assert.equal(world.state.mergeRequests, 2);
+});
+
 test('an ordinary 403 on merge does not ask for a code', async () => {
   const world = createWorld();
   world.state.merge = () => ({ status: 403, body: { status: 'error', message: 'nope' } });

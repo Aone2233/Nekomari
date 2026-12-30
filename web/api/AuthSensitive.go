@@ -4,18 +4,44 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/Aone2233/nekomari/database/accounts"
+	"github.com/Aone2233/nekomari/database/auditlog"
+	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/gin-gonic/gin"
 )
 
+// The code of a sensitive operation has a limit of its own.
+//
+// An account has five tries, and a used one is back after five minutes. They are the same
+// tries for every operation and every way to ask for it: REST, JSON-RPC and MCP. They are
+// not those of the login form, so mistyped codes cannot keep the owner from signing in, and
+// failed logins, which anybody can send, cannot keep the owner from working.
+//
+// The account is the only key. A code is always checked for the account of the session, so
+// an address or a session of its own would only add tries. A right code gives back its own
+// try and no others: somebody else may be guessing with a stolen session, and would get new
+// tries whenever the owner used the panel.
+const (
+	sensitive2FABurst      = 5
+	sensitive2FARefillSecs = 300
+)
+
+var sensitive2FALimiter = newSensitive2FALimiter()
+
+func newSensitive2FALimiter() *attempts.Limiter {
+	return attempts.New(attempts.Rule{Burst: sensitive2FABurst, Refill: sensitive2FARefillSecs * time.Second})
+}
+
 func RequireSensitive2FA() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := VerifySensitive2FA(c); err != nil {
-			RespondError(c, http.StatusUnauthorized, err.Error())
+			RespondSensitive2FAError(c, http.StatusUnauthorized, err)
 			c.Abort()
 			return
 		}
@@ -27,7 +53,9 @@ func RequireSensitive2FA() gin.HandlerFunc {
 
 // VerifySensitive2FACore 传输无关的 2FA 校验核心。
 // Session-only core. A key must instead hold the exact sensitive method's grant.
-func VerifySensitive2FACore(userUUID, code string) error {
+//
+// ip and operation are for the audit log, which gets a line for every wrong code.
+func VerifySensitive2FACore(userUUID, code, ip, operation string) error {
 	if userUUID == "" {
 		return err2FARequired()
 	}
@@ -39,15 +67,29 @@ func VerifySensitive2FACore(userUUID, code string) error {
 		return nil
 	}
 	if code == "" {
+		// This is how a page finds out that it has to ask for a code. It is no try, and it
+		// gets the same answer while there are none left.
 		return err2FARequired()
 	}
+	attempt, retryAfter := sensitive2FALimiter.Reserve(userUUID)
+	if attempt == nil {
+		return err2FAThrottled(retryAfter)
+	}
+	defer attempt.Fail()
 	valid, err := accounts.Verify2Fa(userUUID, code)
 	if err != nil {
+		attempt.Refund()
 		return err
 	}
 	if !valid {
+		reason := "invalid 2FA code"
+		if last := attempt.Fail(); last {
+			reason = "too many invalid 2FA codes"
+		}
+		auditlog.Log(ip, userUUID, operation+" refused: "+reason, "warn")
 		return err2FAInvalid()
 	}
+	attempt.Refund()
 	return nil
 }
 
@@ -61,7 +103,7 @@ func VerifySensitive2FA(c *gin.Context) error {
 	}
 	uuidRaw, _ := c.Get("uuid")
 	uuid, _ := uuidRaw.(string)
-	return VerifySensitive2FACore(uuid, get2FACode(c))
+	return VerifySensitive2FACore(uuid, get2FACode(c), c.ClientIP(), c.Request.Method+" "+c.FullPath())
 }
 
 func get2FACode(c *gin.Context) string {
@@ -105,43 +147,68 @@ func get2FACode(c *gin.Context) string {
 }
 
 func err2FARequired() error {
-	return &sensitive2FAError{"2FA code is required"}
+	return &Sensitive2FAError{Reason: "required", message: "2FA code is required"}
 }
 
 func err2FAInvalid() error {
-	return &sensitive2FAError{"Invalid 2FA code"}
+	return &Sensitive2FAError{Reason: "invalid", message: "Invalid 2FA code"}
 }
 
-type sensitive2FAError struct {
-	message string
-}
-
-// Sensitive2FARefusal says why a sensitive-operation check refused the caller:
-// "required" when no code was given, "invalid" when it was wrong or expired. ok
-// is false for any other error, such as a failed account lookup.
-func Sensitive2FARefusal(err error) (reason string, ok bool) {
-	var refusal *sensitive2FAError
-	if !errors.As(err, &refusal) {
-		return "", false
+func err2FAThrottled(retryAfter time.Duration) error {
+	seconds := retryAfterSeconds(retryAfter)
+	return &Sensitive2FAError{
+		Reason:     "throttled",
+		RetryAfter: seconds,
+		message:    fmt.Sprintf("Too many 2FA attempts. Try again in %d seconds.", seconds),
 	}
-	if *refusal == *err2FARequired().(*sensitive2FAError) {
-		return "required", true
-	}
-	return "invalid", true
 }
 
-// RespondSensitive2FARefusal answers a refusal the page can recover from by
-// asking for a code and repeating the request. The reason travels as data so the
-// page does not have to match the message text. It reports whether it responded.
-func RespondSensitive2FARefusal(c *gin.Context, err error) bool {
-	reason, ok := Sensitive2FARefusal(err)
+// Sensitive2FAError says why a sensitive-operation check refused the caller. It is also the
+// data of the answer, over REST as over JSON-RPC, so a page does not have to match the
+// message text.
+type Sensitive2FAError struct {
+	// Reason is "required" when no code was given, "invalid" when it was wrong or expired,
+	// and "throttled" when it was not checked because the account has no tries left.
+	Reason string `json:"second_factor"`
+	// RetryAfter is how many seconds it takes until there is a try again. Only a throttled
+	// caller has to wait.
+	RetryAfter int `json:"retry_after,omitempty"`
+	message    string
+}
+
+func (e *Sensitive2FAError) Error() string {
+	return e.message
+}
+
+// Sensitive2FARefusal finds the refusal in err. ok is false for any other error, such as a
+// failed account lookup.
+func Sensitive2FARefusal(err error) (refusal *Sensitive2FAError, ok bool) {
+	ok = errors.As(err, &refusal)
+	return refusal, ok
+}
+
+// RespondSensitive2FAError answers for a VerifySensitive2FA that failed. status is what the
+// endpoint says to a caller who can repeat the request with a code; one who has to wait gets
+// 429 from all of them.
+func RespondSensitive2FAError(c *gin.Context, status int, err error) {
+	refusal, ok := Sensitive2FARefusal(err)
 	if !ok {
+		RespondError(c, status, err.Error())
+		return
+	}
+	if refusal.RetryAfter > 0 {
+		SetRetryAfter(c, time.Duration(refusal.RetryAfter)*time.Second)
+		status = http.StatusTooManyRequests
+	}
+	Respond(c, status, "error", err.Error(), refusal)
+}
+
+// RespondSensitive2FARefusal answers a refusal that changed nothing, so the page can
+// repeat the same request with a code. It reports whether err was one and it responded.
+func RespondSensitive2FARefusal(c *gin.Context, err error) bool {
+	if _, ok := Sensitive2FARefusal(err); !ok {
 		return false
 	}
-	Respond(c, http.StatusForbidden, "error", err.Error(), gin.H{"second_factor": reason})
+	RespondSensitive2FAError(c, http.StatusForbidden, err)
 	return true
-}
-
-func (e *sensitive2FAError) Error() string {
-	return e.message
 }

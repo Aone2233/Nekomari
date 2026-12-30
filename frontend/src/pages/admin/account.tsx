@@ -175,9 +175,9 @@ const InnerLayout = () => {
   }
   
   // The failure text this page already shows for the same class of refusal: the server's own
-  // message, and never nothing. A 429 arrives here as `Too many attempts. Try again later.` from
-  // the limiter; the status is appended only when the body carries no message at all, so a
-  // refusal can never look like a button that did nothing.
+  // message, and never nothing. A 429 arrives here as `Too many 2FA attempts. Try again in 300
+  // seconds.` from the limiter; the status is appended only when the body carries no message at
+  // all, so a refusal can never look like a button that did nothing.
   const ssoErrorText = (status: number, message?: string) =>
     message || `${t("account_settings.sso_auth_failed")} (${status})`;
 
@@ -212,8 +212,8 @@ const InnerLayout = () => {
   // refusal. `redirect: "manual"` is how a 401/429 stays visible *here* instead of leaving the
   // operator on a bare JSON page: the probe returns the error response for a refusal and an
   // opaque redirect for an accepted code, and the navigation then does the actual binding.
-  // The code is not spent by the probe (`accounts.Verify2Fa` keeps no replay or attempt budget),
-  // so a valid code is still valid for the navigation that follows.
+  // The code is not spent by the probe (the server does not remember used codes, and only a wrong
+  // one costs a try), so a valid code is still valid for the navigation that follows.
   const bindSso = async (code: string) => {
     const url = oauth2BindUrl(ssoNeedsCode ? code : "");
     if (!ssoNeedsCode) {

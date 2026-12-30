@@ -53,7 +53,7 @@ func (h *Handler) Init(c *gin.Context) {
 	}
 	if h.SensitivePurposes[request.Purpose] {
 		if err := api.VerifySensitive2FA(c); err != nil {
-			api.RespondError(c, http.StatusForbidden, err.Error())
+			api.RespondSensitive2FAError(c, http.StatusForbidden, err)
 			return
 		}
 	}

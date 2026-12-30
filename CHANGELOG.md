@@ -26,6 +26,13 @@ Nekomari's own.
   of the password asked for when a lost authenticator is replaced. A try now counts before anything is
   checked. Right logins that arrive together still get in: when the last tries are in use, a login waits up
   to five seconds for their result.
+- **Codes for sensitive actions had no limit.** With 2FA, the panel asks a signed-in account for a code before
+  actions such as creating a user, running a command, reading a node's token, replacing an enabled plugin or
+  downloading a backup. An account now has five tries at these codes, and a used one comes back after five
+  minutes. They are not those of the login form, so neither can use up the other. Right codes cost nothing,
+  also when several arrive together, and neither does a request without a code. Without a try left the answer
+  is `429` with `Retry-After` (`-32029` over JSON-RPC), and the panel tells you to wait. Wrong codes for these
+  actions are in the audit log now.
 - **A database fault could skip the 2FA step of a login.** If the account could not be read after its password
   had been accepted, it passed for one without 2FA. Such a login now fails, and does not use up a try.
 - **A node's reboots could only be read over the API.** Both node pages now list them below the charts, with

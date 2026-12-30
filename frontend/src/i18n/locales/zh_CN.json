@@ -1982,7 +1982,7 @@
     "export_text": "导出文本",
     "find": "查找",
     "no_active_connection": "没有活动连接",
-    "otp_invalid": "2FA 验证码无效或已过期",
+    "otp_invalid": "2FA 验证码无效或已过期。尝试次数过多时，请等待几分钟后再试。",
     "reconnecting": "连接已断开，正在重新连接...",
     "rename_tab": "重命名选项卡",
     "resource_monitor": {

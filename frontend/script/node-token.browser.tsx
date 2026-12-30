@@ -23,9 +23,18 @@ await i18n.init({
   interpolation: { escapeValue: false },
 });
 
-/** What transport.go answers to admin:getClientToken; `?tfa=1` is an account with 2FA. */
+/**
+ * What transport.go answers to admin:getClientToken; `?tfa=1` is an account with 2FA. The code
+ * 999999 is one that comes after too many wrong ones.
+ */
 const answerTo = (code?: string) => {
   if (query.get("tfa") !== "1" || code === "123456") return { result: { token: "fixture-agent-token" } };
+  if (code === "999999") {
+    return { error: {
+      code: -32029, message: "Too many 2FA attempts. Try again in 300 seconds.",
+      data: { second_factor: "throttled", retry_after: 300 },
+    } };
+  }
   return { error: code
     ? { code: -32041, message: "Invalid 2FA code", data: { second_factor: "invalid" } }
     : { code: -32041, message: "2FA code is required", data: { second_factor: "required" } } };

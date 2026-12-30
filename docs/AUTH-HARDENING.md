@@ -18,6 +18,7 @@ real defect (H1, below).
 | Login throttling (per IP and per account) | **Implemented in v0.1.12** — `web/api/public/login_limiter.go` |
 | Login lockout fix (H1) | **Implemented after v0.1.13** — commit `b703f82`, unreleased |
 | Login limit for requests that arrive together | **Implemented**, unreleased — `internal/attempts` |
+| Limit on the codes of sensitive operations | **Implemented**, unreleased — `web/api/AuthSensitive.go` (`VerifySensitive2FACore`) |
 | 2FA re-enrollment from the panel | **Implemented** — `web/api/admin/2fa.go` (`Rebind2FA`) |
 | 2FA code for sign-ins through a provider (OAuth/OIDC) | **Implemented**, unreleased — `web/api/public/oauth_challenge.go` |
 | Session list without session tokens | **Implemented**, unreleased — `database/accounts/sessions.go` (`SessionID`) |
@@ -166,7 +167,15 @@ What counts attempts, and when:
 | `POST /api/admin/2fa/rebind` | login buckets | before the check, since 2026-12-30 |
 | `POST /api/oauth/2fa` | login buckets, and five codes per challenge | before the check |
 | `POST /api/admin/2fa/enable` | five codes per enrollment | under one lock with the check |
+| every sensitive operation | five codes per account in [a bucket of its own](#the-limit-on-the-codes-of-sensitive-operations) | before the check, since 2026-12-30 |
 | `GET /api/oauth` | a bucket of its own per address | in one step; there is nothing to check |
+
+Two secrets are checked without a limit: the auto-discovery key (`POST /api/clients/register`)
+and the key of a temporary share link. The ones that the panel's pages generate are too long to
+guess over the network, but an administrator can type an auto-discovery key of 12 characters.
+[`OPEN-WORK.md`](./OPEN-WORK.md#data-safety) has the entry. Session tokens, API keys, agent
+tokens and the one-time tokens of sign-ins and file transfers are long random strings that the
+server makes, so there is nothing to guess. There are no recovery codes.
 
 ### 2FA re-enrollment step-up
 
@@ -328,8 +337,9 @@ Measured end to end on a scratch instance with a real TOTP (secret written into
 | `admin:setPluginEnabled` over RPC2, no code | **-32041** `2FA code is required` |
 | same, `2fa_code` in params | reaches the handler (`-32603` no such plugin; `-32044` since 2026-12-29) |
 
-The last row is the one that matters for reading a refusal: `-32041` is the gate, any
-other code is a permitted call arriving at a handler that then fails.
+The last row is the one that matters for reading a refusal: `-32041` is the gate, and so is
+`-32029` since 2026-12-30, when there are no tries left. Any other code is a permitted call
+arriving at a handler that then fails.
 
 **Enabling a plugin approves its pages too (since 2026-12-29).** A plugin's page,
 a public one included, and HTML in the text of its settings form run script with the session
@@ -353,6 +363,37 @@ the same `requires_approval` answer.
 
 Pinned by `internal/plugin/pages_test.go`, with one test for new plugins and one for plugins
 from before the upgrade.
+
+### The limit on the codes of sensitive operations
+
+Until 2026-12-30 a signed-in session could send any number of codes. `VerifySensitive2FACore`
+is where all of them end up: the methods of the registry, the `RequireSensitive2FA` routes, the
+password change, a new terminal, the start of a restore and the replacement of an enabled
+plugin. It now takes a try before it checks a code, as the login form does.
+
+| Property | Rule |
+|---|---|
+| Key | the account of the session, whichever operation or transport. A code is always checked for that account, so a limit per address or session would only give more tries |
+| Tries | token bucket: burst 5, refill 1 per 300 s |
+| Login form | shares nothing with it. Anyone can send wrong logins, and they must not stop the owner's work; codes mistyped at work must not keep the owner from signing in |
+| No code | costs nothing, and is answered `required` also while there are no tries left. It is how a page finds out that it has to ask |
+| Right code | gets its try back, so any number may arrive together. It does not forgive wrong ones: somebody may be guessing with a stolen session, and would get new tries whenever the owner works |
+| Database fault | gets its try back |
+| No tries left | `429` with `Retry-After` over REST, `-32029` over JSON-RPC. The data is `{"second_factor": "throttled", "retry_after": <seconds>}`, the message names the seconds as well, and MCP passes the message on. Nothing has been changed, and a staged upload stays |
+| Audit log | a `warn` line for every wrong code, with the account, the address and the operation; the one that takes the last try says `too many invalid 2FA codes`. The `429`s after it are not logged, because there can be any number |
+
+What this gives up:
+
+- Whoever has a stolen session can use up the tries of its owner. Ending that session asks for
+  no code, and a try is back within five minutes after that.
+- The tries are kept in memory, as those of the login form are, so a restart gives them back.
+  Restoring a backup restarts the panel and asks for a code. A change of the metric store that
+  needs a structure upgrade also restarts it, into the upgrade guide.
+- A page cannot see why a terminal's WebSocket was refused. The text there says to wait after
+  too many attempts, but not for how long.
+
+Forgiving on a right code and one budget with the login form are in
+[`REJECTED.md`](./REJECTED.md#credentials).
 
 ### What the session list shows
 
@@ -415,6 +456,14 @@ address. Right logins that arrive together must all get in and leave the limit u
 database fault must not skip the second factor. `web/router/login_burst_test.go` spreads one
 burst over the panel and both guides. The bursts for the other endpoints in the table above are
 in `web/api/admin/2fa_test.go`, `oauth_secondfactor_test.go` and `oauth_test.go`.
+
+`web/api/sensitive_2fa_limit_test.go` pins the limit on the codes of sensitive operations: 60
+wrong codes at once of which five are checked, right codes at once that all pass and cost
+nothing, requests without a code, a database fault, one account next to another, the refill on
+a fake clock, and what the caller and the audit log are told.
+`web/router/sensitive_2fa_limit_test.go` spreads 60 wrong codes over 14 ways in (REST, JSON-RPC
+as a single call, a batch and over WebSocket, MCP, a terminal) and counts the same five. It also
+checks that neither this limit nor that of the login form uses up the other.
 
 `web/api/admin/2fa_test.go` (`TestRebindReplacesFactorOnlyAfterPasswordAndCode`)
 covers the replacement itself: a wrong password changes nothing, a correct one

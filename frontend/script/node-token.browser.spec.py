@@ -22,6 +22,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "fixture-agent-token"
 CODE = "123456"
+ONE_TOO_MANY = "999999"
 CODE_LABEL = "Please enter the one-time password from your authenticator app"
 READ = {"method": "admin:getClientToken", "params": {"uuid": "node-a"}}
 
@@ -177,6 +178,22 @@ class NodeTokenBrowserTest(unittest.TestCase):
         self.open_install()
         expect(self.code).to_be_visible()
         expect(self.command).to_have_count(0)
+
+    def test_after_too_many_codes_the_reader_is_told_to_wait(self):
+        self.open("tfa=1")
+        self.open_install()
+        self.code.fill(ONE_TOO_MANY)
+        self.code.press("Enter")
+        expect(self.dialog.get_by_role("alert")).to_have_text(
+            "RPC Error -32029: Too many 2FA attempts. Try again in 300 seconds.")
+        expect(self.code).to_have_count(0)
+        expect(self.command).to_have_count(0)
+        # Asking again without a code costs no try, and brings the form back.
+        self.dialog.get_by_role("button", name="Retry", exact=True).click()
+        self.code.fill(CODE)
+        self.code.press("Enter")
+        self.assertIn(TOKEN, self.command.input_value())
+        self.assertEqual(self.calls(), [READ, read_with(ONE_TOO_MANY), READ, read_with(CODE)])
 
     def test_a_code_is_sent_once(self):
         self.open("tfa=1")

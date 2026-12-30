@@ -204,7 +204,8 @@ const TerminalSession = ({
       awaitingOtp = true;
       otpBuffer = "";
       if (isRetry) {
-        term.write("\r\n\x1b[31m" + t("terminal.otp_invalid", "Invalid or expired 2FA code.") + "\x1b[0m");
+        // A page cannot see why a WebSocket was refused, so the text covers the limit as well.
+        term.write("\r\n\x1b[31m" + t("terminal.otp_invalid", "Invalid or expired 2FA code. After too many attempts, wait a few minutes.") + "\x1b[0m");
       } else {
         term.clear();
       }

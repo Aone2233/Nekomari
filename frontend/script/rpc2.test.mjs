@@ -79,6 +79,7 @@ test('a refused second factor is read from the error either transport throws', a
   for (const [data, expected] of [
     [{ second_factor: 'required' }, 'required'],
     [{ second_factor: 'invalid' }, 'invalid'],
+    [{ second_factor: 'throttled', retry_after: 300 }, null],
     [{ second_factor: 'locked' }, null],
     [{}, null],
     ['required', null],

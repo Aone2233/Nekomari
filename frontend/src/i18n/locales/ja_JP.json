@@ -1730,7 +1730,7 @@
     "export_text": "テキストをエクスポート",
     "find": "検索",
     "no_active_connection": "アクティブな接続はありません",
-    "otp_invalid": "2FAコードが無効または期限切れです",
+    "otp_invalid": "2FAコードが無効または期限切れです。試行回数が多すぎる場合は、数分待ってからもう一度お試しください。",
     "reconnecting": "接続が切断されました。再接続しています...",
     "rename_tab": "タブ名を変更",
     "resource_monitor": {
