@@ -433,6 +433,34 @@ limit of 1000, and the rerun of one failed job failed as well. The test now give
 fixed socket count and allows 450 on Linux and Windows. No test limits what counting the sockets
 costs on Windows.
 
+## Tests that share state
+
+All tests of `web/rpc/jsonrpc` run in one process and use one in-memory database, which
+`TestMain` opens. Whatever a test leaves behind, in a table or in a variable of the package, is
+found by the tests that run after it. Until 2026-12-30 four of them failed in some orders or when
+repeated: a leftover administrator meant that the last one was not the last, a leftover API key
+counted towards the limit in another test, and an undelivered event and the limit of one test
+message a minute were still there on the second run.
+
+So a test removes what it adds. `seedClients`, `createStepUpAccount`, `seedRoleUser`,
+`resetMaintenanceWindows` and `seedConfig` do that by themselves.
+
+CI runs the package under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
+repeats that order, so in the second pass every test has run after every other one, and a leftover
+that breaks a test does so in every order instead of in some. The output names the seed, and
+`-shuffle=<seed>` gives the same order again:
+
+```bash
+go test -race ./web/rpc/jsonrpc -count=2 -shuffle=on
+```
+
+Leftover nodes can still hide there, because the export tests empty that table between the two
+passes. Running a new test twice on its own shows them:
+
+```bash
+go test ./web/rpc/jsonrpc -run '^TestName$' -count=2
+```
+
 ## Checking a deployed page in a real browser
 
 Two features so far were "implemented, released, and wrong" in ways no suite caught, so opening

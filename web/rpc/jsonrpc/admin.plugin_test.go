@@ -11,6 +11,7 @@ import (
 	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/internal/plugin"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
@@ -25,6 +26,32 @@ func TestMain(m *testing.M) {
 		sqlDB.SetMaxOpenConns(1)
 	}
 	os.Exit(m.Run())
+}
+
+// seedClients adds nodes for the duration of one test.
+func seedClients(t *testing.T, nodes ...models.Client) {
+	t.Helper()
+	for _, node := range nodes {
+		if err := dbcore.GetDBInstance().Create(&node).Error; err != nil {
+			t.Fatalf("create client %s: %v", node.UUID, err)
+		}
+		removeClientAfterTest(t, node.UUID)
+	}
+	// 可见性缓存按 dbcache 的 revision 失效，测试里没有注册 revision watcher。
+	dbcache.InvalidateAll()
+}
+
+// removeClientAfterTest deletes a node when the test ends. The whole package
+// shares TestMain's database: what a test leaves in it is found by every test
+// that happens to run later, and by the same test when it is repeated.
+func removeClientAfterTest(t *testing.T, uuid string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := dbcore.GetDBInstance().Where("uuid = ?", uuid).Delete(&models.Client{}).Error; err != nil {
+			t.Errorf("remove client %s: %v", uuid, err)
+		}
+		dbcache.InvalidateAll()
+	})
 }
 
 func TestAdminSetPluginEnabledPermissionGate(t *testing.T) {

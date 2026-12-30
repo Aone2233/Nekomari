@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
@@ -45,11 +44,7 @@ func TestGetMeReturnsClientUUIDInsteadOfAgentToken(t *testing.T) {
 		token      = "agent-token-getme-ok"
 		clientUUID = "client-uuid-getme-ok"
 	)
-	if err := dbcore.GetDBInstance().Create(&models.Client{
-		UUID: clientUUID, Name: "getme-ok", Token: token,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
+	seedClients(t, models.Client{UUID: clientUUID, Name: "getme-ok", Token: token})
 
 	// meta.ClientToken 正是 Authorization: Bearer <token> 路径填进来的值。
 	resp, raw := callGetMe(t, &rpc.ContextMeta{

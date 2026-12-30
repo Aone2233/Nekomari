@@ -11,6 +11,7 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/configxport"
+	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 )
@@ -79,16 +80,21 @@ func importDocument(t *testing.T, document map[string]any, dryRun bool) configxp
 }
 
 // seedConfig creates one of each exportable thing, with a credential on the client it must not
-// leak.
+// leak. An export covers whole tables, so they are emptied before the test and again after it.
 func seedConfig(t *testing.T) {
 	t.Helper()
 	db := dbcore.GetDBInstance()
-	for _, table := range []any{&models.Client{}, &models.PingTask{}, &models.MaintenanceWindow{},
-		&models.OfflineNotification{}} {
-		if err := db.Where("1 = 1").Delete(table).Error; err != nil {
-			t.Fatalf("clear: %v", err)
+	empty := func() {
+		for _, table := range []any{&models.Client{}, &models.PingTask{}, &models.MaintenanceWindow{},
+			&models.OfflineNotification{}} {
+			if err := db.Where("1 = 1").Delete(table).Error; err != nil {
+				t.Fatalf("clear: %v", err)
+			}
 		}
+		dbcache.InvalidateAll()
 	}
+	empty()
+	t.Cleanup(empty)
 
 	uuid, token, err := clients.CreateClientWithName("export-check-node")
 	if err != nil {

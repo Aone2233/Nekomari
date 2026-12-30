@@ -67,6 +67,12 @@ func TestAdminTestLoadNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Delete(&rule) })
+	// The gate allows one test send a minute in the whole process, so give it back.
+	t.Cleanup(func() {
+		testSendGate.Lock()
+		defer testSendGate.Unlock()
+		testSendGate.lastCalled = false
+	})
 
 	invoke := func(principal *rpc.Principal, params any) *rpc.JsonRpcResponse {
 		return Dispatch(context.Background(), &rpc.ContextMeta{Principal: principal}, rpc.NewRequest(1, "admin:testLoadNotification", params))

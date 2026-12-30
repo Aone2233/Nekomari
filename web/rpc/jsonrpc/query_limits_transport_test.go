@@ -22,10 +22,7 @@ import (
 
 func TestQueryLimitsThroughHTTPAndWebSocket(t *testing.T) {
 	fixture := seedCommonRecordsFixture(t)
-	user, err := accounts.CreateAccount("query-transport-"+strconv.FormatInt(time.Now().UnixNano(), 10), "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := createStepUpAccount(t, "query-transport-"+strconv.FormatInt(time.Now().UnixNano(), 10), "test-only-password")
 	session, err := accounts.CreateSession(user.UUID, 3600, "test", "127.0.0.1", "password")
 	if err != nil {
 		t.Fatal(err)

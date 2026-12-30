@@ -9,7 +9,6 @@ import (
 
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
-	"github.com/Aone2233/nekomari/internal/dbcache"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
@@ -33,17 +32,10 @@ func adminContext() context.Context {
 // 因为测试二进制共用一个内存库，重复的 uuid 会互相干扰。
 func seedVisibilityClients(t *testing.T, visibleUUID, hiddenUUID string) {
 	t.Helper()
-	db := dbcore.GetDBInstance()
-	for _, client := range []models.Client{
-		{UUID: visibleUUID, Name: visibleUUID, Token: "test-only-token-" + visibleUUID},
-		{UUID: hiddenUUID, Name: hiddenUUID, Token: "test-only-token-" + hiddenUUID, Hidden: true},
-	} {
-		if err := db.Create(&client).Error; err != nil {
-			t.Fatalf("create client %s: %v", client.UUID, err)
-		}
-	}
-	// 可见性缓存按 dbcache 的 revision 失效，测试里没有注册 revision watcher。
-	dbcache.InvalidateAll()
+	seedClients(t,
+		models.Client{UUID: visibleUUID, Name: visibleUUID, Token: "test-only-token-" + visibleUUID},
+		models.Client{UUID: hiddenUUID, Name: hiddenUUID, Token: "test-only-token-" + hiddenUUID, Hidden: true},
+	)
 }
 
 func mustMarshalJSON(t *testing.T, value any) string {
@@ -137,10 +129,6 @@ func TestHiddenNodeRecordsAreIndistinguishableFromUnknown(t *testing.T) {
 	const visibleUUID = "vis-records-node"
 	const hiddenUUID = "hid-records-node"
 	seedVisibilityClients(t, visibleUUID, hiddenUUID)
-	t.Cleanup(func() {
-		_ = dbcore.GetDBInstance().Where("uuid IN ?", []string{visibleUUID, hiddenUUID}).Delete(&models.Client{}).Error
-		dbcache.InvalidateAll()
-	})
 	end := time.Now().UTC()
 
 	request := func(uuid string) *rpc.JsonRpcRequest {
@@ -187,6 +175,7 @@ func TestPublicPingTasksHideHiddenClients(t *testing.T) {
 	if err := db.Create(&task).Error; err != nil {
 		t.Fatalf("create ping task: %v", err)
 	}
+	t.Cleanup(func() { db.Delete(&task) })
 
 	find := func(value any) []string {
 		t.Helper()

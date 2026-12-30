@@ -27,13 +27,14 @@ func bulkEdit(t *testing.T, params map[string]any) (any, *rpc.JsonRpcError) {
 	})
 }
 
-// newTestClient creates a client and returns its uuid.
+// newTestClient creates a client for the duration of the test and returns its uuid.
 func newTestClient(t *testing.T, name string) string {
 	t.Helper()
 	uuid, _, err := clients.CreateClientWithName(name)
 	if err != nil {
 		t.Fatalf("create client %s: %v", name, err)
 	}
+	removeClientAfterTest(t, uuid)
 	return uuid
 }
 

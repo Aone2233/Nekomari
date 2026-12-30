@@ -46,7 +46,7 @@ func clearWindows(t *testing.T) {
 }
 
 func TestSaveAndListAMaintenanceWindow(t *testing.T) {
-	clearWindows(t)
+	resetMaintenanceWindows(t)
 
 	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	end := start.Add(2 * time.Hour)
@@ -98,7 +98,7 @@ func TestSaveAndListAMaintenanceWindow(t *testing.T) {
 // A window that ends before it starts would never be open, and saving it would leave an operator
 // believing suppression is in place.
 func TestAWindowThatCannotBeOpenIsRefused(t *testing.T) {
-	clearWindows(t)
+	resetMaintenanceWindows(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
 	cases := []map[string]any{
@@ -125,7 +125,7 @@ func TestAWindowThatCannotBeOpenIsRefused(t *testing.T) {
 // values, so an implementation that used one would leave the old node list in place and the
 // window would keep covering nodes the operator had removed.
 func TestAnUpdateCanWidenScopeToEveryNode(t *testing.T) {
-	clearWindows(t)
+	resetMaintenanceWindows(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	db := dbcore.GetDBInstance()
 
@@ -160,7 +160,7 @@ func TestAnUpdateCanWidenScopeToEveryNode(t *testing.T) {
 // invalidate it. Otherwise an operator creates a window, reboots a node, and gets an alert —
 // which is the feature not working, with no error anywhere to explain it.
 func TestAWriteInvalidatesTheNotifierCache(t *testing.T) {
-	clearWindows(t)
+	resetMaintenanceWindows(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
 	// Prime the cache while there are no windows.
@@ -202,7 +202,7 @@ func TestAWriteInvalidatesTheNotifierCache(t *testing.T) {
 // A scoped window suppresses its nodes and only its nodes, which is the property a fleet-wide
 // window cannot demonstrate.
 func TestAScopedWindowSuppressesOnlyItsNodes(t *testing.T) {
-	clearWindows(t)
+	resetMaintenanceWindows(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
 	if _, rpcErr := saveWindow(t, map[string]any{

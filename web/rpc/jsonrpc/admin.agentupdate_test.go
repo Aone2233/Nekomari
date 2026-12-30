@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/clients"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
@@ -177,16 +176,10 @@ func rolloutOutcomesOf(t *testing.T, result any, uuid string) agentUpdateOutcome
 	return agentUpdateOutcome{}
 }
 
-// createRolloutClient inserts one client row into the shared test database.
+// createRolloutClient adds one node for the duration of the test.
 func createRolloutClient(t *testing.T, uuid, version string) {
 	t.Helper()
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:jsonrpc-agent-update?mode=memory&cache=shared"
-	if err := dbcore.GetDBInstance().Create(&models.Client{
-		UUID: uuid, Name: uuid, Token: "token-" + uuid, Version: version,
-	}).Error; err != nil {
-		t.Fatalf("create client %s: %v", uuid, err)
-	}
+	seedClients(t, models.Client{UUID: uuid, Name: uuid, Token: "token-" + uuid, Version: version})
 }
 
 // An offline node cannot be handed the target now, but the panel must keep it:
@@ -388,10 +381,8 @@ func TestRollAgentUpdateClearsThePendingMarkerForAnOnlineNode(t *testing.T) {
 		t.Fatalf("seed pin: %v", err)
 	}
 	agentrt.MarkV2Client(uuid)
-	t.Cleanup(func() {
-		agentrt.DeleteConnectedClients(uuid)
-		agentrt.TakeV2Events(uuid, nil, 0)
-	})
+	// Not TakeV2Events: it leaves what it returns queued until the node acknowledges it.
+	t.Cleanup(func() { agentrt.ResetClient(uuid) })
 
 	result, jerr := adminRollAgentUpdate(context.Background(), rpc.NewRequest(1, "admin:rollAgentUpdate", map[string]any{
 		"uuids":  []string{uuid},
@@ -529,10 +520,8 @@ func TestRollAgentUpdateAuditsAClear(t *testing.T) {
 		t.Fatalf("seed pin: %v", err)
 	}
 	agentrt.MarkV2Client(uuid)
-	t.Cleanup(func() {
-		agentrt.DeleteConnectedClients(uuid)
-		agentrt.TakeV2Events(uuid, nil, 0)
-	})
+	// Not TakeV2Events: it leaves what it returns queued until the node acknowledges it.
+	t.Cleanup(func() { agentrt.ResetClient(uuid) })
 	before := len(rollAuditMessages(t))
 
 	if _, jerr := adminRollAgentUpdate(context.Background(), rpc.NewRequest(1, "admin:rollAgentUpdate", map[string]any{

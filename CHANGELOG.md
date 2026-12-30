@@ -189,6 +189,10 @@ Nekomari's own.
   signed-in requests share each time. It now keeps the answer until a session is revoked, an account changes,
   the session expires or 30 seconds have passed, so access that is taken away still ends with the next
   message. API keys and agent tokens are checked for every message, as before.
+- **CI failed on Windows for changes that had nothing to do with it.** One test limits the memory allocations of
+  an agent report, and on Windows the connections open on the test machine counted too. It now uses a fixed
+  number of connections, and the limit is 450 instead of 1000. The tests of the JSON-RPC methods no longer
+  depend on the order they run in, and CI runs them in a random one. Nothing changes in the panel or the agent.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 
