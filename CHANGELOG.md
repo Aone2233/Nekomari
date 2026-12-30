@@ -36,6 +36,9 @@ Nekomari's own.
   each session by an identifier that does not sign in, and `admin:deleteSession` takes that identifier.
   Any other value, a token included, gets a not-found error, where an unknown token used to be reported as
   deleted. The sessions page works as before, and nobody is signed out by the upgrade.
+- **Downloading a backup needed no second factor.** The archive holds the password hashes, sessions and tokens
+  of the whole panel. Accounts with 2FA are now asked for a code, as they are for restoring one. A script
+  that downloads backups with such a session has to send `2fa_code` in the query or an `X-2FA-Code` header.
 - **Installing a plugin left no audit line.** Uploads and market installs now record the plugin, its
   version and where it came from, including an install that failed after it began changing files.
 - **Uploading a theme left no audit line.** The older import and the market install already wrote one;

@@ -121,7 +121,8 @@ func registerAdminRoutes(r *gin.Engine) {
 	keys.POST("/:id/revoke", jsonRpc.Bind("admin:revokeAPIKey", jsonRpc.WithPath("id")))
 
 	// --- 二进制/流/重定向类，保留 REST handler ---
-	g.GET("/download/backup", admin.DownloadBackup)
+	// The archive holds every credential the panel stores.
+	g.GET("/download/backup", api.RequireSensitive2FA(), admin.DownloadBackup)
 	uploadHandler := admin.NewArchiveUploadHandler()
 	uploadGroup := g.Group("/upload")
 	{

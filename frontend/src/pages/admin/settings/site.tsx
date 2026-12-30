@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 import Loading from "@/components/loading";
 import { DownloadIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import UploadDialog from "@/components/UploadDialog";
 import { createChunkUploadTask, type ChunkUploadTask } from "@/lib/chunkUpload";
 import { useAccount } from "@/contexts/AccountContext";
@@ -24,15 +24,17 @@ export default function SiteSettings() {
   const { t } = useTranslation();
   const { settings, loading, error, refetch } = useSettings();
   const { account } = useAccount();
-  // Restoring a backup replaces the database and restarts into it, so the server
-  // asks for the sensitive-operation second factor before the upload starts.
-  const needsRestoreCode = Boolean(account?.["2fa_enabled"]);
+  // A backup holds every credential of the panel, and restoring one replaces them,
+  // so the server asks accounts with 2FA for a code before it does either.
+  const needsBackupCode = Boolean(account?.["2fa_enabled"]);
   const [shareHours, setShareHours] = useState(1);
 
   // favicon 预览的缓存版本号：上传/恢复默认后自增，让 <img> 重新取图。
   // 服务端已对 /favicon.ico 关闭缓存，但浏览器对同 URL 的图标仍可能沿用旧图，
   // 预览是用户判断「有没有生效」的唯一依据，所以这里显式换 URL。
   const [faviconVersion, setFaviconVersion] = useState(0);
+
+  const [downloadCodeGate, setDownloadCodeGate] = useState(false);
 
   // 恢复备份对话框与上传状态
   const [restoreOpen, setRestoreOpen] = useState(false);
@@ -54,8 +56,8 @@ export default function SiteSettings() {
     setRestoreProgress(0);
     const task = createChunkUploadTask(
       "/api/admin/upload",
-      needsRestoreCode && restoreCode.trim()
-        ? { headers: { "X-2FA-Code": restoreCode.trim() } }
+      needsBackupCode && restoreCode
+        ? { headers: { "X-2FA-Code": restoreCode } }
         : undefined,
     );
     restoreTaskRef.current = task;
@@ -422,9 +424,9 @@ export default function SiteSettings() {
       <SettingCardIconButton
         title={t("settings.site.backup_download")}
         description={t("settings.site.backup_download_description")}
-        onClick={() => {
-          window.open("/api/admin/download/backup", "_blank");
-        }}
+        onClick={() =>
+          needsBackupCode ? setDownloadCodeGate(true) : downloadBackup()
+        }
         className="km-setting-card"
       >
         <DownloadIcon size={16} />
@@ -433,66 +435,39 @@ export default function SiteSettings() {
         title={t("settings.site.backup_restore")}
         description={t("settings.site.backup_restore_description")}
         onClick={() =>
-          needsRestoreCode ? setRestoreCodeGate(true) : setRestoreOpen(true)
+          needsBackupCode ? setRestoreCodeGate(true) : setRestoreOpen(true)
         }
         className="km-setting-card"
       >
         {t("common.select")}
       </SettingCardButton>
 
+      <BackupCodeDialog
+        open={downloadCodeGate}
+        onOpenChange={setDownloadCodeGate}
+        title={t("settings.site.backup_download")}
+        hint={t(
+          "settings.site.backup_download_code_hint",
+          "A backup contains the password hashes, sessions and tokens of the whole panel.",
+        )}
+        onCode={downloadBackup}
+      />
+
       {/* 恢复备份需要二次验证：服务端在 /api/admin/upload/init 上就拒绝没有口令的
           backup 用途，所以先在门口要口令，再打开选文件对话框。 */}
-      <Dialog.Root
+      <BackupCodeDialog
         open={restoreCodeGate}
-        onOpenChange={(open) => {
-          setRestoreCodeGate(open);
-          if (!open) setRestoreCode("");
+        onOpenChange={setRestoreCodeGate}
+        title={t("settings.site.backup_restore", "Restore backup")}
+        hint={t(
+          "settings.site.backup_restore_code_hint",
+          "Restoring a backup replaces the database. Enter the one-time password from your authenticator app to continue.",
+        )}
+        onCode={(code) => {
+          setRestoreCode(code);
+          setRestoreOpen(true);
         }}
-      >
-        <Dialog.Content maxWidth="420px">
-          <Dialog.Title>
-            {t("settings.site.backup_restore", "Restore backup")}
-          </Dialog.Title>
-          <Text as="p" size="2" color="gray" className="mb-3">
-            {t(
-              "settings.site.backup_restore_code_hint",
-              "Restoring a backup replaces the database. Enter the one-time password from your authenticator app to continue.",
-            )}
-          </Text>
-          <Flex direction="column" gap="2">
-            <Text as="label" size="2" htmlFor="restore-otp">
-              {t("account.2fa_otp_input_prompt", "One-time password")}
-            </Text>
-            <TextField.Root
-              id="restore-otp"
-              value={restoreCode}
-              onChange={(event) => setRestoreCode(event.target.value)}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || !restoreCode.trim()) return;
-                setRestoreCodeGate(false);
-                setRestoreOpen(true);
-              }}
-            />
-          </Flex>
-          <Flex gap="2" justify="end" mt="4">
-            <Button variant="soft" onClick={() => setRestoreCodeGate(false)}>
-              {t("common.cancel", "Cancel")}
-            </Button>
-            <Button
-              disabled={!restoreCode.trim()}
-              onClick={() => {
-                setRestoreCodeGate(false);
-                setRestoreOpen(true);
-              }}
-            >
-              {t("common.confirm", "Confirm")}
-            </Button>
-          </Flex>
-        </Dialog.Content>
-      </Dialog.Root>
+      />
 
       {/* 上传备份对话框 */}
       <UploadDialog
@@ -518,5 +493,81 @@ export default function SiteSettings() {
         closeLabel={t("common.cancel")}
       />
     </>
+  );
+}
+
+/** Left to the browser's own download: an archive can be too large to hold in the page. */
+function downloadBackup(code?: string) {
+  const query = code ? `?2fa_code=${encodeURIComponent(code)}` : "";
+  window.open(`/api/admin/download/backup${query}`, "_blank");
+}
+
+/** Asks for the one-time code before a backup is downloaded or restored. */
+function BackupCodeDialog({
+  open,
+  onOpenChange,
+  title,
+  hint,
+  onCode,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  hint: string;
+  onCode: (code: string) => void;
+}) {
+  const { t } = useTranslation();
+  const inputId = useId();
+  const [code, setCode] = useState("");
+  const close = () => {
+    setCode(""); // good for one attempt
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
+    >
+      <Dialog.Content maxWidth="420px">
+        <Dialog.Title>{title}</Dialog.Title>
+        <Dialog.Description size="2" color="gray" mb="3">
+          {hint}
+        </Dialog.Description>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = code.trim();
+            if (!value) return;
+            close();
+            onCode(value);
+          }}
+        >
+          <Flex direction="column" gap="2">
+            <Text as="label" size="2" htmlFor={inputId}>
+              {t("account.2fa_otp_input_prompt", "One-time password")}
+            </Text>
+            <TextField.Root
+              id={inputId}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={8}
+            />
+          </Flex>
+          <Flex gap="2" justify="end" mt="4">
+            <Button type="button" variant="soft" onClick={close}>
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button type="submit" disabled={!code.trim()}>
+              {t("common.confirm", "Confirm")}
+            </Button>
+          </Flex>
+        </form>
+      </Dialog.Content>
+    </Dialog.Root>
   );
 }
