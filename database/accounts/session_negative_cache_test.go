@@ -20,7 +20,7 @@ func TestLoadSessionCachesAMissAndStillReportsNotFound(t *testing.T) {
 	restoreSessionCaches(t)
 
 	const token = "no-such-session-token"
-	if _, _, err := loadSession(token); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if _, err := loadSession(token); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("first lookup error = %v, want ErrRecordNotFound", err)
 	}
 
@@ -34,7 +34,7 @@ func TestLoadSessionCachesAMissAndStillReportsNotFound(t *testing.T) {
 		t.Fatal("a negative entry must not claim to be a valid session")
 	}
 
-	if _, _, err := loadSession(token); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if _, err := loadSession(token); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("second lookup error = %v, want ErrRecordNotFound: a cached miss must not read as success", err)
 	}
 }
@@ -48,12 +48,12 @@ func TestLoadSessionCachesAHit(t *testing.T) {
 		t.Fatalf("create session: %v", err)
 	}
 
-	record, _, err := loadSession(token)
+	answer, err := loadSession(token)
 	if err != nil {
 		t.Fatalf("load session: %v", err)
 	}
-	if record.Session != token || record.UUID != uuid {
-		t.Fatalf("record = %+v, want session %q for %q", record, token, uuid)
+	if answer.record.Session != token || answer.record.UUID != uuid {
+		t.Fatalf("record = %+v, want session %q for %q", answer.record, token, uuid)
 	}
 
 	sessionCache.Lock()
@@ -67,8 +67,8 @@ func TestLoadSessionCachesAHit(t *testing.T) {
 	}
 
 	// 命中缓存时也必须给出同一个会话，而不是零值。
-	again, _, err := loadSession(token)
-	if err != nil || again.Session != token {
-		t.Fatalf("cached lookup = (%+v, %v), want the same session", again, err)
+	again, err := loadSession(token)
+	if err != nil || again.record.Session != token {
+		t.Fatalf("cached lookup = (%+v, %v), want the same session", again.record, err)
 	}
 }

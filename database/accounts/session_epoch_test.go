@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -221,5 +222,137 @@ func TestRevocationHoldsAgainstConcurrentLookups(t *testing.T) {
 		if t.Failed() {
 			return
 		}
+	}
+}
+
+// A connection keeps a principal for as long as it is Current, so everything that
+// takes access away has to end that.
+func TestPrincipalIsCurrentUntilAccessIsTakenAway(t *testing.T) {
+	password := "another-test-password"
+	for name, change := range map[string]func(account, token string) error{
+		"logout":                   func(_, token string) error { return DeleteSession(token) },
+		"all sessions revoked":     func(_, _ string) error { return DeleteAllSessions() },
+		"other sessions revoked":   func(account, _ string) error { return DeleteOtherSessions(account, "kept") },
+		"expired sessions removed": func(_, _ string) error { return RemoveExpiredSessions() },
+		"password reset":           func(account, _ string) error { return ForceResetPassword(account, password) },
+		"password changed":         func(account, _ string) error { return UpdateUser(account, nil, &password, nil) },
+		"account deleted":          func(account, _ string) error { return DeleteAccountByUUID(account) },
+		"account deleted by name":  func(account, _ string) error { return DeleteAccountByUsername(account) },
+		"demoted": func(account, _ string) error {
+			_, err := SetUserRole(account, models.UserRoleViewer)
+			return err
+		},
+		"raw SQL": func(_, token string) error {
+			return dbcore.GetDBInstance().Exec("DELETE FROM sessions WHERE session = ?", token).Error
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			restoreSessionCaches(t)
+			seedSession(t, models.UserRoleAdmin)
+			account, token := seedSession(t, models.UserRoleAdmin)
+			principal, err := GetSessionPrincipal(token)
+			if err != nil || !principal.Current() {
+				t.Fatalf("not current right after the lookup (err %v)", err)
+			}
+			if err := change(account, token); err != nil {
+				t.Fatal(err)
+			}
+			if principal.Current() {
+				t.Fatal("still current")
+			}
+		})
+	}
+}
+
+func TestPrincipalStaysCurrentThroughOrdinaryUse(t *testing.T) {
+	restoreSessionCaches(t)
+	account, token := seedSession(t, models.UserRoleViewer)
+	principal, err := GetSessionPrincipal(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateLatest(token, "test", "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateSession(account, 3600, "another device", "127.0.0.1", "password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteSession("no-such-session"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The point of keeping it: no query, and no waiting for the lock that every
+	// signed-in request takes.
+	queries := countQueriesFrom(t, "sessions", "users")
+	sessionCache.Lock()
+	defer sessionCache.Unlock()
+	answer := make(chan bool, 1)
+	go func() { answer <- principal.Current() }()
+	select {
+	case current := <-answer:
+		if !current {
+			t.Fatal("no longer current although nothing was taken away")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("waits for the session cache's lock")
+	}
+	if got := queries(); got != 0 {
+		t.Fatalf("ran %d queries", got)
+	}
+}
+
+// Another process can change the database without this one noticing. The cache
+// bounds that to 30 seconds, and keeping its answer must not start a new 30.
+func TestPrincipalEndsWithTheCachedRowAndTheSession(t *testing.T) {
+	restoreSessionCaches(t)
+	account, token := seedSession(t, models.UserRoleViewer)
+	soon, expires := uuid.NewString(), time.Now().Add(5*time.Second).UTC().Truncate(time.Millisecond)
+	if err := dbcore.GetDBInstance().Create(&models.Session{UUID: account, Session: soon, Expires: expires}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for name, token := range map[string]string{"session": token, "no session": "no-such-session", "ends soon": soon} {
+		if _, err := GetSessionPrincipal(token); (err != nil) != (name == "no session") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		sessionCache.Lock()
+		want := sessionCache.entries[token].until
+		sessionCache.Unlock()
+		if name == "ends soon" {
+			want = expires
+		}
+		time.Sleep(time.Millisecond)
+		principal, _ := GetSessionPrincipal(token)
+		if !principal.until.Equal(want) {
+			t.Errorf("%s: holds until %v, want %v", name, principal.until, want)
+		}
+		principal.until = time.Now()
+		if principal.Current() {
+			t.Errorf("%s: still current when its time is up", name)
+		}
+	}
+	if (SessionPrincipal{}).Current() {
+		t.Error("the zero value is current")
+	}
+}
+
+// A query that failed says nothing about the session.
+func TestFailedLookupIsNotAnAnswer(t *testing.T) {
+	restoreSessionCaches(t)
+	_, token := seedSession(t, models.UserRoleViewer)
+	db := dbcore.GetDBInstance()
+	const name = "accounts:failing-query"
+	if err := db.Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("disk I/O error"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	principal, err := GetSessionPrincipal(token)
+	_ = db.Callback().Query().Remove(name)
+	if err == nil || principal.Current() {
+		t.Fatalf("a failed query counts as an answer (err %v)", err)
+	}
+	if _, err := GetSessionPrincipal(token); err != nil {
+		t.Fatalf("the failure was remembered: %v", err)
 	}
 }

@@ -66,18 +66,18 @@ func CreateSession(uuid string, expires int, userAgent, ip, login_method string)
 
 // GetSession 根据会话 ID 获取 UUID
 func GetSession(session string) (uuid string, err error) {
-	sessionRecord, _, err := loadSession(session)
+	answer, err := loadSession(session)
 	if err != nil {
 		return "", err
 	}
 
-	if time.Now().UTC().After(sessionRecord.Expires) {
+	if time.Now().UTC().After(answer.record.Expires) {
 		// 会话已过期，删除它
 		_ = DeleteSession(session)
 		return "", errors.New("session expired")
 	}
 
-	return sessionRecord.UUID, nil
+	return answer.record.UUID, nil
 }
 
 // SessionPrincipal is one authenticated request's identity: the account and the
@@ -91,24 +91,46 @@ func GetSession(session string) (uuid string, err error) {
 type SessionPrincipal struct {
 	UUID string
 	Role string
+
+	// What the answer rests on; see Current.
+	epoch sessionEpoch
+	until time.Time
+}
+
+// Current reports whether GetSessionPrincipal would still give this answer. A
+// connection that stays open can check that before every message instead of looking
+// its session up again: it takes no lock and runs no query.
+//
+// The answer ends with the first revocation or account write, whoever it concerns,
+// and with the session itself. It also ends with the cached row it came from, so
+// keeping it does not add to the 30 seconds for which a change made by another
+// process can go unnoticed. The zero value is never current.
+func (p SessionPrincipal) Current() bool {
+	return time.Now().Before(p.until) && p.epoch == currentSessionEpoch()
 }
 
 // GetSessionPrincipal resolves a token to its account and effective role.
+//
+// "There is no such session" is an answer too. The principal that comes with that
+// error names nobody, but it can be Current.
 func GetSessionPrincipal(session string) (SessionPrincipal, error) {
-	record, role, err := loadSession(session)
+	answer, err := loadSession(session)
+	principal := SessionPrincipal{epoch: answer.epoch, until: answer.until}
 	if err != nil {
-		return SessionPrincipal{}, err
+		return principal, err
 	}
-	if time.Now().UTC().After(record.Expires) {
+	if time.Now().UTC().After(answer.record.Expires) {
 		_ = DeleteSession(session)
 		return SessionPrincipal{}, errors.New("session expired")
 	}
-	return SessionPrincipal{
-		UUID: record.UUID,
-		// An empty role means the row predates roles and could do everything;
-		// EffectiveRole is the single place that decides so.
-		Role: models.User{Role: role}.EffectiveRole(),
-	}, nil
+	if answer.record.Expires.Before(principal.until) {
+		principal.until = answer.record.Expires
+	}
+	principal.UUID = answer.record.UUID
+	// An empty role means the row predates roles and could do everything;
+	// EffectiveRole is the single place that decides so.
+	principal.Role = models.User{Role: answer.userRole}.EffectiveRole()
+	return principal, nil
 }
 
 func GetUserBySession(session string) (models.User, error) {

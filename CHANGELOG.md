@@ -104,6 +104,10 @@ Nekomari's own.
   logout, a password change, a demotion or "delete all sessions" went through put the old answer back into
   the cache afterwards, and the session worked again, with its old role. Such a request could also fail with
   a 500. An answer that was overtaken by a revocation is no longer kept.
+- **The live-data socket looked its session up for every message.** `/api/clients` took the lock that all
+  signed-in requests share each time. It now keeps the answer until a session is revoked, an account changes,
+  the session expires or 30 seconds have passed, so access that is taken away still ends with the next
+  message. API keys and agent tokens are checked for every message, as before.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 

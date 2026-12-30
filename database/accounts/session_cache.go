@@ -61,7 +61,13 @@ func currentSessionEpoch() sessionEpoch {
 	return sessionEpoch{revocations: sessionRevocations.Load(), users: dbcache.Revision("users")}
 }
 
-func loadSession(token string) (models.Session, string, error) {
+// sessionAnswer is what a lookup found and the epoch it was read in.
+type sessionAnswer struct {
+	cachedSession
+	epoch sessionEpoch
+}
+
+func loadSession(token string) (sessionAnswer, error) {
 	db := dbcore.GetDBInstance()
 
 	now := time.Now()
@@ -82,12 +88,11 @@ func loadSession(token string) (models.Session, string, error) {
 		sessionCache.userRevision = userRevision
 	}
 	if entry, ok := sessionCache.entries[token]; ok && now.Before(entry.until) {
-		record, role, valid := entry.record, entry.userRole, entry.valid
 		sessionCache.Unlock()
-		if valid {
-			return record, role, nil
+		if entry.valid {
+			return sessionAnswer{entry, epoch}, nil
 		}
-		return models.Session{}, "", gorm.ErrRecordNotFound
+		return sessionAnswer{entry, epoch}, gorm.ErrRecordNotFound
 	}
 	sessionCache.Unlock()
 
@@ -107,7 +112,19 @@ func loadSession(token string) (models.Session, string, error) {
 		Joins("JOIN users ON users.uuid = sessions.uuid").
 		Where("sessions.session = ?", token).
 		First(&joined).Error
-	record, userRole := joined.Session, joined.UserRole
+	var entry cachedSession
+	switch {
+	case err == nil:
+		entry = cachedSession{record: joined.Session, userRole: joined.UserRole, until: now.Add(30 * time.Second), valid: true}
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		// 负缓存。「没有这个会话」和「有这个会话」一样值得记住：没有它，洪泛伪造
+		// cookie 的每一条请求都会落到数据库上。TTL 比正缓存短，这样一条刚刚建好的
+		// 会话不会被一个陈旧的否定答案挡住。
+		entry = cachedSession{until: now.Add(sessionNegativeCacheTTL)}
+	default:
+		// The query failed, so there is no answer to keep.
+		return sessionAnswer{}, err
+	}
 
 	sessionCache.Lock()
 	defer sessionCache.Unlock()
@@ -115,20 +132,11 @@ func loadSession(token string) (models.Session, string, error) {
 	// cleaned the cache, and the row may be older than it. This caller asked before
 	// the change and may still use the row. Storing it would give it to everyone who
 	// asks afterwards, for as long as the entry lives.
-	if currentSessionEpoch() != epoch {
-		return record, userRole, err
+	if currentSessionEpoch() == epoch {
+		pruneSessionCacheLocked(now)
+		sessionCache.entries[token] = entry
 	}
-	pruneSessionCacheLocked(now)
-	switch {
-	case err == nil:
-		sessionCache.entries[token] = cachedSession{record: record, userRole: userRole, until: now.Add(30 * time.Second), valid: true}
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		// 负缓存。「没有这个会话」和「有这个会话」一样值得记住：没有它，洪泛伪造
-		// cookie 的每一条请求都会落到数据库上。TTL 比正缓存短，这样一条刚刚建好的
-		// 会话不会被一个陈旧的否定答案挡住。
-		sessionCache.entries[token] = cachedSession{until: now.Add(sessionNegativeCacheTTL)}
-	}
-	return record, userRole, err
+	return sessionAnswer{entry, epoch}, err
 }
 
 // forgetSession drops one cached session so a revocation takes effect immediately.
