@@ -208,6 +208,10 @@ Nekomari's own.
   signed-in requests share each time. It now keeps the answer until a session is revoked, an account changes,
   the session expires or 30 seconds have passed, so access that is taken away still ends with the next
   message. API keys and agent tokens are checked for every message, as before.
+- **The terminal page opened no terminal on a panel reached over plain HTTP.** It said that the servers could
+  not be loaded. The page named its tabs with a browser function that exists only over HTTPS and on
+  localhost. It now counts them, so terminals open under any address. HTTPS is still the better choice:
+  over plain HTTP, what you type can be read on the way.
 - **CI failed on Windows for changes that had nothing to do with it.** One test limits the memory allocations of
   an agent report, and on Windows the connections open on the test machine counted too. It now uses a fixed
   number of connections, and the limit is 450 instead of 1000. The tests of the JSON-RPC methods no longer
