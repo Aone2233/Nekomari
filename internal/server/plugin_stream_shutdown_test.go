@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -30,6 +31,13 @@ func TestShutdownEndsPluginStreams(t *testing.T) {
 	}
 
 	plugin.DataDir, plugin.StorageDir = t.TempDir(), t.TempDir()
+	// The panel does this too once its server has stopped. A loaded plugin keeps its folder
+	// open, and Windows does not delete an open one.
+	t.Cleanup(func() {
+		if err := plugin.CloseAllContext(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 	dir := filepath.Join(plugin.DataDir, "stream")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
