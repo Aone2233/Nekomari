@@ -5274,11 +5274,10 @@ what turns "cacheable" into "cached".
    http.request.uri.path eq "/"
    ```
 
-   Once that reports `HIT`, widen it to the SPA entry paths:
-
-   ```
-   (http.request.uri.path eq "/") or (http.request.uri.path starts_with "/admin")
-   ```
+   Leave it at that. This step used to widen the rule to `/admin`, but since 2026-12-30 that page sends
+   `no-cache`, so the edge would ask the panel for every opening anyway. Older versions sent no policy
+   with it, and Cloudflare keeps such a page for two hours once a rule makes it cacheable. If yours
+   does, purge the cache after the upgrade.
 
 3. **Then → Cache eligibility: Eligible for cache.**
 4. **Edge TTL: Respect origin** — the origin sends `max-age=60`, which is the 60

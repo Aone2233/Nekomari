@@ -58,6 +58,10 @@ func TestGuidesLeadEveryOtherPageToThemselves(t *testing.T) {
 		if w.Code != http.StatusOK || script == nil {
 			t.Fatalf("GET %s = %d to %q, want a page", page, w.Code, w.Header().Get("Location"))
 		}
+		// Without a policy a browser may open its copy unasked, and no redirect reaches it.
+		if w.Header().Get("Cache-Control") == "" {
+			t.Errorf("GET %s does not say how long a browser may keep the page", page)
+		}
 		if w := request(router, http.MethodGet, script[1]); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") {
 			t.Errorf("GET %s = %d %s", script[1], w.Code, w.Header().Get("Content-Type"))
 		}

@@ -637,6 +637,13 @@ func static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc), force
 		header.Set("ETag", fmt.Sprintf("\"%x-%x\"", source.size, source.modTime.UnixNano()))
 		if isHashedAsset(adminAssetKey(relative), adminHashedAssets()) {
 			header.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			// Above all the document of /admin and /terminal. Without a policy a browser uses its
+			// copy unasked for a tenth of the document's age, and so misses an upgrade or the
+			// redirect to a guide that is running. With the ETag above, asking costs a 304.
+			// With no-store, which serveAsset sends for index.html, every Back to the dashboard
+			// would wait for the server.
+			header.Set("Cache-Control", "no-cache")
 		}
 		// 与 serveAsset 共用同一个正文出口（含 gzip）：后台资源同样是静态文件，而它恰好是
 		// 面板里最大的那批（入口包与按需加载的 Monaco 块）。name 仍传 path.Base(relative)，

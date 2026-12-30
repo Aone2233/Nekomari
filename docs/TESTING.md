@@ -253,15 +253,21 @@ python -W error::ResourceWarning frontend/script/database-recovery.spec.py --pan
 ```
 
 The spec installs a panel, points its stored DSN at a closed port and starts it again. `/`, `/admin`,
-`/admin/servers` and `/terminal` all have to lead to the guide. It signs in with a password and through a
-provider on loopback, both with 2FA, switches the language during a save that fails, saves without a
-session, and enters a DSN that works. It lands on the normal panel, where the same browser has to get
-`/admin/servers` itself again. Both views of the page are opened in five languages at two widths;
-`--screenshots DIR` keeps pictures of them.
+`/admin/servers` and `/terminal` all have to lead to the guide, also in a browser that opened the dashboard
+before the restart and has kept a copy. The spec makes that document 30 days old first: without a caching
+policy a browser uses its copy unasked for a tenth of the document's age, and a tenth of a few seconds would
+not show the fault. It signs in with a password and through a provider on loopback, both with 2FA, switches
+the language during a save that fails, saves without a session, and enters a DSN that works. It lands on the
+normal panel, where the same browser has to get `/admin/servers` itself again. Both views of the page are
+opened in five languages at two widths; `--screenshots DIR` keeps pictures of them.
 
 A last start with a table of old monitoring data opens the migration guide, which gets the same addresses
 and a sign-in through the provider. `TestGuidesLeadEveryOtherPageToThemselves` in `internal/server` checks
-the addresses for every guide and the normal panel without a browser.
+the addresses for every guide and the normal panel without a browser. The caching policy of each admin file
+is checked in `web/public/cache_headers_test.go`.
+
+Playwright's `page.route` switches the browser's HTTP cache off, and going to the address that is already
+open counts as a reload. A test of what a browser keeps can use neither.
 
 React reports a crashed page as a console error and not as a page error, so a spec that listens only to
 `pageerror` does not notice one. This one collects both, and every response from 400 up, and each step

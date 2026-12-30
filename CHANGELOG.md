@@ -16,8 +16,13 @@ Nekomari's own.
 - **`/admin` did not lead to a guide that was running.** While the panel is being installed, migrates its
   database or cannot reach its monitoring database, it has only the page for that, and every address is
   meant to lead there. Since 0.1.39 `/admin` and the pages below it, and later `/terminal`, showed the
-  normal login instead, and then a dashboard on which nothing worked. They now lead to the guide too. If
-  the dashboard still appears, reload the page: your browser may have kept a copy.
+  normal login instead, and then a dashboard on which nothing worked. They now lead to the guide too.
+- **The browser could open the dashboard from its own copy without asking the panel.** The page of `/admin`
+  and `/terminal` came without a rule for how long to keep it, so browsers guessed: the older the page, the
+  longer, and a page 30 days old was used for up to three days. That hid a running guide, and after an
+  upgrade the previous version's dashboard could still appear. The browser now asks each time, and an
+  unchanged page is not downloaded again. A copy kept from an earlier version can still be used until it runs
+  out; reloading the page replaces it.
 - **With 2FA, nobody could sign in through a provider.** Since 1.6.9 the panel has refused such a sign-in,
   so that it cannot skip the second factor, but the browser had nowhere to enter the code. It now opens a
   page that asks for it, and only a right code signs in. The page waits five minutes and takes five codes.
@@ -25,6 +30,8 @@ Nekomari's own.
   binding an account work as before.
 - **A provider sign-in on the migration or recovery guide ended on the dashboard**, which the guides do not
   have. It now returns to the guide.
+- **The documentation told you to save recovery codes for 2FA, and there are none.** Keep the QR code of the
+  setup instead: it is shown only once. The quick start now says that, and how to get back in without it.
 - **The login limit did not hold for requests sent at the same moment.** An account has five tries and an
   address ten, and used ones come back one at a time within minutes. The password or 2FA code was checked
   first and the try counted afterwards, so logins that arrived together were all checked. The same was true
