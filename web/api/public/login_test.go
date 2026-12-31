@@ -23,12 +23,14 @@ func TestLogin(t *testing.T) {
 	isolateLoginLimiter(t)
 	// 设置测试模式
 	gin.SetMode(gin.TestMode)
-	if _, err := accounts.CreateAccount("testuser", "correctpassword"); err != nil {
+	user, err := accounts.CreateAccount("testuser", "correctpassword")
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		assert.NoError(t, accounts.DeleteAllSessions())
 		assert.NoError(t, accounts.DeleteAccountByUsername("testuser"))
+		assert.NoError(t, dbcore.GetDBInstance().Where("uuid = ?", user.UUID).Delete(&models.Log{}).Error)
 	})
 	tests := []struct {
 		name           string

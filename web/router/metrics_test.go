@@ -12,6 +12,7 @@ import (
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/internal/metricstore"
 	"github.com/Aone2233/nekomari/pkg/rpc"
+	agentruntime "github.com/Aone2233/nekomari/web/agent"
 	"github.com/Aone2233/nekomari/web/api/client"
 )
 
@@ -25,6 +26,7 @@ func TestScrapeKeepsTheDirectionOfTraffic(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		client.ResetClientState(p.node.UUID)
+		agentruntime.DeleteLatestReport(p.node.UUID)
 		_ = metricstore.CloseStoreContext(context.Background())
 		_ = config.Set(metricstore.MetricDBDSNKey, previousDSN)
 	})

@@ -9,13 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
+	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 // /api/admin/logs 的 HTTP 绑定必须把 msg_type 转发给 admin:getLogs。
@@ -29,17 +28,8 @@ import (
 // 同名 body 字段会被查询参数覆盖；未列出的查询参数被忽略；值经 gin 的 c.Query 做 URL 解码。
 // 下面几条子用例分别钉住「过滤生效」「limit/page 没被破坏」「未知/空值/URL 编码不改变语义」。
 func TestAdminLogsBindingForwardsMessageType(t *testing.T) {
-	// 内存库 + 临时工作目录：即使单独跑这一个用例（dbcore 尚未初始化），也不会在仓库里
-	// 写下 data/komari.db。已经跑过的用例可能把 dbcore 初始化成内存库，GetDBInstance 复用它。
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:router-logs-binding?mode=memory&cache=shared"
-	t.Chdir(t.TempDir())
-
 	db := dbcore.GetDBInstance()
-	user, err := accounts.CreateAccount("logsbinding"+strings.ReplaceAll(uuid.NewString(), "-", ""), "test-only-password")
-	if err != nil {
-		t.Fatalf("create account: %v", err)
-	}
+	user := testAccount(t, rpc.RoleAdmin)
 	session, err := accounts.CreateSession(user.UUID, 3600, "test", "127.0.0.1", "password")
 	if err != nil {
 		t.Fatalf("create session: %v", err)

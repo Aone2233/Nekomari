@@ -9,13 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/clients"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/apikeys"
-	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
@@ -36,19 +34,8 @@ type sessionPanel struct {
 
 func newSessionPanel(t *testing.T) *sessionPanel {
 	t.Helper()
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:hardening?mode=memory&cache=shared"
 	t.Chdir(t.TempDir())
-	p := &sessionPanel{t: t, db: dbcore.GetDBInstance()}
-	config.SetDb(p.db)
-	account := func(name string) models.User {
-		user, err := accounts.CreateAccount(name+"-"+uuid.NewString(), "test-only-password")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(user.Username) })
-		return user
-	}
+	p := &sessionPanel{t: t, db: dbcore.GetDBInstance(), admin: testAccount(t, rpc.RoleAdmin), other: testAccount(t, rpc.RoleAdmin)}
 	signIn := func(user models.User) string {
 		token, err := accounts.CreateSession(user.UUID, 3600, "test", "127.0.0.1", "password")
 		if err != nil {
@@ -56,7 +43,6 @@ func newSessionPanel(t *testing.T) *sessionPanel {
 		}
 		return token
 	}
-	p.admin, p.other = account("sessions-admin"), account("sessions-other")
 	p.token, p.second, p.others = signIn(p.admin), signIn(p.admin), signIn(p.other)
 
 	gin.SetMode(gin.TestMode)

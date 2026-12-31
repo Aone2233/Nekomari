@@ -13,7 +13,6 @@ import (
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/internal/apikeys"
 	"github.com/Aone2233/nekomari/pkg/rpc"
-	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/pquerna/otp/totp"
 )
@@ -40,11 +39,7 @@ func newNodeTokenPanel(t *testing.T) *nodeTokenPanel {
 	t.Cleanup(func() { _ = clients.DeleteClient(p.node.UUID) })
 
 	staff := func(role string) nodeCaller {
-		user, err := accounts.CreateAccountWithRole(role+"-"+uuid.NewString(), "test-only-password", role)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(user.Username) })
+		user := testAccount(t, role)
 		session, err := accounts.CreateSession(user.UUID, 3600, "test", "127.0.0.1", "password")
 		if err != nil {
 			t.Fatal(err)

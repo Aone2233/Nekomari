@@ -1,11 +1,13 @@
 package public
 
 import (
+	"log"
 	"os"
 	"testing"
 
 	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
+	"github.com/Aone2233/nekomari/internal/config"
 )
 
 func TestMain(m *testing.M) {
@@ -15,6 +17,15 @@ func TestMain(m *testing.M) {
 	db := dbcore.GetDBInstance()
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
+	}
+	// A panel saves its settings when it starts. Otherwise the first test that signs in would save
+	// one, and what a login writes would depend on the order of the tests.
+	if _, err := config.GetManyAs[config.Settings](); err != nil {
+		log.Fatal(err)
+	}
+	// The message about a login is sent in the background and would outlive its test.
+	if err := config.Set(config.LoginNotificationKey, false); err != nil {
+		log.Fatal(err)
 	}
 
 	code := m.Run()

@@ -7,12 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
-	"github.com/Aone2233/nekomari/database/dbcore"
+	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/web/api"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -20,22 +18,7 @@ import (
 // to sit behind the same sensitive-operation gate as /2fa/disable and /task/exec.
 // Before the fix both routes were reachable with a session cookie alone.
 func TestOAuth2BindingRoutesRequireSensitive2FA(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:hardening?mode=memory&cache=shared"
-	db := dbcore.GetDBInstance()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-
-	username := "oauth2bind" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	user, err := accounts.CreateAccount(username, "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = accounts.DeleteAccountByUsername(username) })
-
+	user := testAccount(t, rpc.RoleAdmin)
 	factor, err := totp.Generate(totp.GenerateOpts{Issuer: "test", AccountName: "oauth2-bind"})
 	if err != nil {
 		t.Fatal(err)

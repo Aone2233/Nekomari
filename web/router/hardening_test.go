@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
@@ -36,18 +35,8 @@ import (
 )
 
 func TestSecurityAndResourceRegressions(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:hardening?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	user, err := accounts.CreateAccount("hardening"+strings.ReplaceAll(uuid.NewString(), "-", ""), "test-only-password")
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testAccount(t, rpc.RoleAdmin)
 	// Insert a legacy hash exactly as an existing installation would store it.
 	sum := sha256.Sum256([]byte("test-only-password" + "06Wm4Jv1Hkxx"))
 	if err := db.Model(&models.User{}).Where("uuid = ?", user.UUID).Update("passwd", base64.StdEncoding.EncodeToString(sum[:])).Error; err != nil {
@@ -81,6 +70,7 @@ func TestSecurityAndResourceRegressions(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			db.Delete(&models.APIKey{}, "id = ?", key.ID)
+			db.Delete(&models.Client{}, "uuid = ?", agentID)
 		})
 		if err := db.Create(&models.Client{UUID: agentID, Name: "test agent", Token: agentToken}).Error; err != nil {
 			t.Fatal(err)
@@ -312,6 +302,7 @@ func TestSecurityAndResourceRegressions(t *testing.T) {
 		if err := db.Create(&models.Client{UUID: id, Name: "test", Token: "test-only-token-" + id}).Error; err != nil {
 			t.Fatal(err)
 		}
+		defer db.Delete(&models.Client{}, "uuid = ?", id)
 		agentruntime.RecordReport(v2.Report{UUID: id})
 		defer agentruntime.DeleteLatestReport(id)
 		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/clients", http.Header{"Origin": {srv.URL}})
