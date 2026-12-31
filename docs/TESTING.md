@@ -80,7 +80,7 @@ python script/generated-keys.browser.spec.py
 | `terminal-page.browser.spec.py` | `pages/terminal` | the whole page at an address that Chromium treats as plain HTTP, where `crypto.randomUUID` is missing: a terminal opens and echoes input, three tabs can be switched, renamed and closed one by one, and two uploads cancelled one by one. `127.0.0.1` counts as secure, so a spec that opens only that address cannot see such a fault |
 | `selector-state.browser.spec.py` | `components/SelectorDialog`, `components/NodeSelectorDialog` | cancel/confirm and external value updates, an uncontrolled node dialog's open/cancel/confirm, and a parent-controlled open without a trigger |
 | `number-picker.browser.spec.py` | `components/ui/number-picker`, and the real `pages/admin/log` | one `onChange` per valid keystroke, an out-of-range draft kept then clamped on blur, a `defaultValue` change re-syncing without reporting, an unrelated parent render reporting nothing, and the log page's pagination: page 2 stays page 2, and editing the limit returns to page 1 exactly once |
-| `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, and selection and context-menu targeting |
+| `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, selection and context-menu targeting, and the menus of a row and of the folder from the keyboard |
 | `account-sso-2fa.browser.spec.py` | `pages/admin/account` | the SSO bind/unbind buttons against the `RequireSensitive2FA` gate: an account without a factor keeps the bare URL and is shown no prompt, an account with one gets the OTP dialog, an empty code sends no request at all, the code reaches the query percent-encoded, and a `401` renders the server's message instead of navigating away to a raw JSON page |
 | `client-token.browser.spec.py` | `pages/admin/nodeTable/RotateTokenButton` | independent recovery consent, optional TOTP, duplicate-submit exclusion, no automatic replay after refusal/lost response, secret disposal and mobile-dark in-page behavior |
 | `node-token.browser.spec.py` | `pages/admin/nodeTable/NodeActions` with the real RPC client | the install dialog reading the token once per opening, whatever options are changed; no command and no copy button without a token; the prompt after a refusal, a wrong code corrected, a code sent once, a failed read retried; the edit dialog reading nothing until asked; the token gone on closing; no install or edit button for a viewer; a 360 px dark Chinese prompt |
@@ -100,7 +100,7 @@ Two limits are worth knowing before trusting a green run. The fixtures mount
 components directly rather than routing to a page, so a page-level wiring bug is
 invisible to them — a page can loop on mount and every fixture stays green, which
 is exactly what happened to `pages/admin/settings/sign-on`. And `file-manager`
-never opens the file tree, so `remote-file-tree` is what covers the tree now;
+only opens a menu in the file tree, so `remote-file-tree` is what covers the tree now;
 every admin page other than `dashboard` and `log` still has **no** browser
 coverage, and changes there rest on the type checker, lint, the unit tests and
 the build.
@@ -110,6 +110,13 @@ leaves a field out. That was half of why the warning icon of a node never appear
 and the other half was in the page. `uptime-history.spec.py` therefore sends a
 warning to a real panel, as an agent does, and looks for the icon as an administrator
 and as a visitor.
+
+`file-manager` works every menu with the keyboard alone, on Linux. Browsers differ in
+when they send a `contextmenu` event of their own for the menu key: Chromium does so
+when the key goes down on Linux, when it comes up on Windows, and never on macOS.
+`test_the_keys_of_a_menu` plays the Windows order with synthetic events. On 2026-12-30
+the real key was pressed in Chrome 159 on Windows as well: on a row, the list, a row of
+the tree, a tab and the text of the editor, each menu opened once and stayed open.
 
 `npm run lint` enforces the React Compiler rules, in `src/` and in the fixtures under
 `script/`. `npm run audit:compiler` checks `src/` once more with the list the plugin

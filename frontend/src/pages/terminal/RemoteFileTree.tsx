@@ -26,7 +26,9 @@ import {
   FileContextMenu,
   type ContextMenuItemConfig,
 } from "./FileContextMenu";
+import { fileMenuLabel, isMenuKey, selectWithSpace } from "./fileMenu";
 import { useContextMenu } from "./useContextMenu";
+import { useKeepFocus } from "./useKeepFocus";
 import {
   fileDownloadUrl,
   copyTextToClipboard,
@@ -165,7 +167,8 @@ export const RemoteFileTree = ({
   const uploadTargetRef = useRef(rootPath);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
   const marqueeStartRef = useRef<number | null>(null);
-  const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } = useContextMenu();
+  const { contextMenuPosition, contextMenuOpen, openContextMenu, openContextMenuAt, closeContextMenu } = useContextMenu();
+  const keepFocus = useKeepFocus();
 
   const loadDirectory = useCallback(
     async (path: string, force = false) => {
@@ -178,6 +181,7 @@ export const RemoteFileTree = ({
         const items = await fileService.list(path);
         const resolvedItems = sortRemoteFiles(items);
         markDirectoryListed(fileService, path);
+        keepFocus();
         setChildren((current) => ({ ...current, [path]: resolvedItems }));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Failed to load directory");
@@ -189,7 +193,7 @@ export const RemoteFileTree = ({
         });
       }
     },
-    [fileService],
+    [fileService, keepFocus],
   );
 
   const { uploadProgress, uploadFiles, uploadBlob, cancelUpload } = useRemoteFileUpload(
@@ -460,6 +464,7 @@ export const RemoteFileTree = ({
   const submitCreate = useCallback(async () => {
     const entry = creatingEntry;
     const name = entry?.name.trim();
+    keepFocus();
     setCreatingEntry(null);
     if (!uuid || !entry || !name) return;
     const path = joinRemotePath(entry.parentPath, name);
@@ -481,11 +486,12 @@ export const RemoteFileTree = ({
     } finally {
       setSubmitting(false);
     }
-  }, [creatingEntry, fileService, loadDirectory, onChanged, t, uploadBlob, uuid]);
+  }, [creatingEntry, fileService, keepFocus, loadDirectory, onChanged, t, uploadBlob, uuid]);
 
   const cancelCreate = useCallback(() => {
+    keepFocus();
     setCreatingEntry(null);
-  }, []);
+  }, [keepFocus]);
 
   const copySelectedPaths = useCallback(async (files: RemoteFileInfo[]) => {
     const copied = await copyTextToClipboard(files.map((file) => formatClipboardPath(file.path)).join("\n"));
@@ -675,6 +681,11 @@ export const RemoteFileTree = ({
     [buildTreeContextMenuItems],
   );
 
+  const targetRow = (file: RemoteFileInfo) => {
+    if (!selectedPaths.has(normalizeRemotePath(file.path))) setSelectedOnly(file);
+    setContextTarget(file);
+  };
+
   const handleDragOver = (event: ReactDragEvent<HTMLElement>, target: DragTarget) => {
     const isBrowserUpload = event.dataTransfer.types.includes("Files");
     const isInternalMove = internalDragPathsRef.current !== null
@@ -739,6 +750,7 @@ export const RemoteFileTree = ({
   const submitInlineRename = useCallback(async () => {
     const file = findTreeFile(rootPath, renamingPath ?? "", children);
     const name = renameValue.trim();
+    keepFocus();
     setRenamingPath(null);
     if (!uuid || !file || !name || name === file.name) return;
     setSubmitting(true);
@@ -754,12 +766,13 @@ export const RemoteFileTree = ({
     } finally {
       setSubmitting(false);
     }
-  }, [children, fileService, loadDirectory, onChanged, onFileRenamed, renameValue, renamingPath, rootPath, t, uuid]);
+  }, [children, fileService, keepFocus, loadDirectory, onChanged, onFileRenamed, renameValue, renamingPath, rootPath, t, uuid]);
 
   const cancelInlineRename = useCallback(() => {
+    keepFocus();
     setRenamingPath(null);
     setRenameValue("");
-  }, []);
+  }, [keepFocus]);
 
   const renderNode = (file: RemoteFileInfo, depth: number, ancestors = new Set<string>()) => {
     const normalizedPath = normalizeRemotePath(file.path);
@@ -812,9 +825,15 @@ export const RemoteFileTree = ({
           }}
           onContextMenu={(event) => {
             event.stopPropagation();
-            if (!selectedPaths.has(normalizedPath)) setSelectedOnly(file);
-            setContextTarget(file);
+            targetRow(file);
             openContextMenu(event, () => buildMenuItemsFor(file));
+          }}
+          onKeyDown={(event) => {
+            if (selectWithSpace(event) || !isMenuKey(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            targetRow(file);
+            openContextMenuAt(event.currentTarget, true, () => buildMenuItemsFor(file));
           }}
           onDragOver={(event) => {
             event.stopPropagation();
@@ -936,9 +955,17 @@ export const RemoteFileTree = ({
       onClick={closeContextMenu}
       tabIndex={0}
       onKeyDown={(event) => {
+        // React also brings the keys of the menu and the dialog here.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         if (event.key === "F2") {
           event.preventDefault();
           renameSelected();
+        }
+        if (isMenuKey(event)) {
+          event.preventDefault();
+          setContextTarget(null);
+          const rootRow = event.currentTarget.querySelector("[data-tree-path]");
+          openContextMenuAt(rootRow ?? event.currentTarget, true, () => buildMenuItemsFor(null));
         }
       }}
     >
@@ -996,6 +1023,7 @@ export const RemoteFileTree = ({
         // gate on the stored target as well: a stale list can never be shown for
         // a different row.
         items={treeMenuTargetPath === (contextTarget?.path ?? null) ? treeMenuItems : []}
+        label={fileMenuLabel(t, contextTarget && contextTarget.path !== rootPath ? resolveActiveSelection(contextTarget) : [])}
         onOpenChange={(open) => {
           if (!open) {
             closeContextMenu();

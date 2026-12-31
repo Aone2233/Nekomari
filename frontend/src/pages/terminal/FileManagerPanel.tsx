@@ -1,5 +1,5 @@
-import { Checkbox, DropdownMenu } from "@radix-ui/themes";
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
+import { Checkbox } from "@radix-ui/themes";
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, Ref } from "react";
 import {
   ArrowUp,
   Copy,
@@ -40,7 +40,9 @@ import { toast } from "sonner";
 import { useRemoteFileService } from "./useRemoteFileService";
 import ConfirmDialog from "./ConfirmDialog";
 import { FileContextMenu, type ContextMenuItemConfig } from "./FileContextMenu";
+import { fileMenuLabel, isMenuKey, selectWithSpace } from "./fileMenu";
 import { useContextMenu } from "./useContextMenu";
+import { useKeepFocus } from "./useKeepFocus";
 import TerminalDialog from "./TerminalDialog";
 import TerminalUploadProgress from "./TerminalUploadProgress";
 import {
@@ -113,8 +115,49 @@ type ClipboardState = {
   cut: boolean;
 } | null;
 
+const focusRing =
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#55a7e0]";
 const toolbarButton =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border-0 bg-transparent text-[#b8b8b8] transition-colors hover:bg-[#343434] hover:text-white disabled:cursor-default disabled:opacity-35";
+  `inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border-0 bg-transparent text-[#b8b8b8] transition-colors hover:bg-[#343434] hover:text-white disabled:cursor-default disabled:opacity-35 ${focusRing}`;
+
+interface MenuButtonProps {
+  label: string;
+  expanded: boolean;
+  className?: string;
+  ref?: Ref<HTMLButtonElement>;
+  onOpen: (button: HTMLButtonElement, byKeyboard: boolean) => void;
+  onClose: () => void;
+}
+
+/** Opens what a right click opens, for whoever has no right click. */
+const MenuButton = ({ label, expanded, className = "", ref, onOpen, onClose }: MenuButtonProps) => (
+  <button
+    ref={ref}
+    type="button"
+    className={`${toolbarButton} ${className}`}
+    aria-haspopup="menu"
+    aria-expanded={expanded}
+    aria-label={label}
+    title={label}
+    // The menu closes when the mouse goes down outside of it. The click would open it again.
+    onPointerDown={(event) => { if (expanded) event.stopPropagation(); }}
+    onClick={(event) => {
+      // With Ctrl or Shift a click selects, on the button as on the rest of the row.
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.stopPropagation();
+      if (expanded) onClose();
+      else onOpen(event.currentTarget, event.detail === 0);
+    }}
+    onDoubleClick={(event) => event.stopPropagation()}
+    onKeyDown={(event) => {
+      if (selectWithSpace(event) || event.key !== "ArrowDown") return;
+      event.preventDefault();
+      onOpen(event.currentTarget, true);
+    }}
+  >
+    <Ellipsis size={15} />
+  </button>
+);
 
 type RemoteFileService = ReturnType<typeof useRemoteFileService>;
 
@@ -203,12 +246,14 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
   const [internalDrag, setInternalDrag] = useState<string[] | null>(null);
   const internalDragPathsRef = useRef<string[] | null>(null);
 
-  const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } = useContextMenu();
+  const { contextMenuPosition, contextMenuOpen, openContextMenu, openContextMenuAt, closeContextMenu } = useContextMenu();
+  const keepFocus = useKeepFocus();
   const [clipboardSource, setClipboardSource] = useState<ClipboardState>(null);
 
   const requestVersionRef = useRef(0);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const folderMenuRef = useRef<HTMLButtonElement>(null);
   const marqueeStartRef = useRef<number | null>(null);
 
   const selectedFiles = files.filter((file) => selectedPaths.has(file.path));
@@ -310,6 +355,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
         items = await fileService.list(path);
         if (requestVersionRef.current !== version) return;
         const normalized = normalizeRemotePath(path);
+        keepFocus();
         setFiles(sortRemoteFiles(items));
         setCurrentPath(normalized);
         setPathDraft(normalized);
@@ -325,7 +371,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
         if (requestVersionRef.current === version) setLoading(false);
       }
     },
-    [fileService, t, uuid],
+    [fileService, keepFocus, t, uuid],
   );
   useEffect(() => {
     requestVersionRef.current += 1;
@@ -441,6 +487,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
   const submitInlineRename = useCallback(async () => {
     const file = files.find((item) => item.path === renamingPath);
     const name = renameValue.trim();
+    keepFocus();
     setRenamingPath(null);
     if (!uuid || !file || !name || name === file.name) return;
     setSubmitting(true);
@@ -454,12 +501,13 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
     } finally {
       setSubmitting(false);
     }
-  }, [fileService, files, refresh, renameValue, renamingPath, t, uuid]);
+  }, [fileService, files, keepFocus, refresh, renameValue, renamingPath, t, uuid]);
 
   const cancelInlineRename = useCallback(() => {
+    keepFocus();
     setRenamingPath(null);
     setRenameValue("");
-  }, []);
+  }, [keepFocus]);
 
   const pasteClipboard = useCallback(async () => {
     if (!uuid || !clipboardSource) return;
@@ -494,6 +542,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
   const submitCreate = useCallback(async () => {
     const entry = creatingEntry;
     const name = entry?.name.trim();
+    keepFocus();
     setCreatingEntry(null);
     if (!uuid || !entry || !name || !currentPath) return;
     const path = joinRemotePath(currentPath, name);
@@ -516,11 +565,12 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
     } finally {
       setSubmitting(false);
     }
-  }, [creatingEntry, currentPath, fileService, refresh, t, uploadBlob, uuid]);
+  }, [creatingEntry, currentPath, fileService, keepFocus, refresh, t, uploadBlob, uuid]);
 
   const cancelCreate = useCallback(() => {
+    keepFocus();
     setCreatingEntry(null);
-  }, []);
+  }, [keepFocus]);
 
   const copySelectedPaths = useCallback(async (files: RemoteFileInfo[]) => {
     const copied = await copyTextToClipboard(files.map((file) => formatClipboardPath(file.path)).join("\n"));
@@ -575,6 +625,25 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
       ];
     },
     [beginAction, beginClipboard, clipboardSource, copySelectedPaths, downloadFiles, loadDirectory, openFile, pasteClipboard, refresh, selectedFiles, selectedPaths, startCreate, t]);
+
+  // What the menu acts on: the whole selection when the file is part of it.
+  const menuFiles = !contextTarget ? [] : selectedPaths.has(contextTarget.path) ? selectedFiles : [contextTarget];
+
+  const openMenuAt = (anchor: Element, file: RemoteFileInfo | null, byKeyboard: boolean) => {
+    if (file && !selectedPaths.has(file.path)) setSelectedOnly(file.path);
+    setContextTarget(file);
+    openContextMenuAt(anchor, byKeyboard);
+  };
+
+  // Away from the rows the menu key is for what is selected, or else for the folder.
+  const openMenuOnKey = () => {
+    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-file-path]") ?? [])
+      .find((element) => element.dataset.filePath === selectedFiles[0]?.path);
+    const anchor = row ?? folderMenuRef.current;
+    if (!anchor) return;
+    row?.scrollIntoView({ block: "nearest" });
+    openMenuAt(anchor, row ? selectedFiles[0] : null, true);
+  };
 
   const runAction = useCallback(async () => {
     if (!uuid || !action) return;
@@ -727,9 +796,16 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
       onClick={closeContextMenu}
       tabIndex={0}
       onKeyDown={(event) => {
+        // React also brings the keys of the menus, the dialogs and the editor here.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         if (event.key === "F2" && selectedFile) {
           event.preventDefault();
           renameSelected();
+        }
+        // A text field has a menu from the browser, with cut and paste.
+        if (isMenuKey(event) && !(event.target instanceof HTMLInputElement)) {
+          event.preventDefault();
+          openMenuOnKey();
         }
       }}
     >
@@ -757,6 +833,13 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
         <button type="button" className={toolbarButton} onClick={() => void refresh()} title={t("common.refresh", "Refresh")}>
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
         </button>
+        <MenuButton
+          ref={folderMenuRef}
+          label={fileMenuLabel(t, [])}
+          expanded={contextMenuOpen && contextTarget === null}
+          onOpen={(button, byKeyboard) => openMenuAt(button, null, byKeyboard)}
+          onClose={closeContextMenu}
+        />
       </div>
 
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-[#2b2b2b] px-1.5">
@@ -840,10 +923,14 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
 
       <div
         ref={listRef}
+        // Takes the focus when the row that has it goes, for example with the folder.
+        tabIndex={-1}
+        role="group"
+        aria-label={currentPath}
         onDragOver={(event) => handleDragOver(event, { kind: "blank" })}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragTarget(null); }}
         onDrop={(event) => { void handleDrop(event, { kind: "blank" }); }}
-        className={dragTarget?.kind === "blank" ? "relative min-h-0 flex-1 overflow-auto ring-1 ring-inset ring-[#55a7e0]" : "relative min-h-0 flex-1 overflow-auto"}
+        className={`relative min-h-0 flex-1 overflow-auto ${focusRing} ${dragTarget?.kind === "blank" ? "ring-1 ring-inset ring-[#55a7e0]" : ""}`}
         onMouseDown={startMarqueeSelection}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -940,6 +1027,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
             )}
             {files.map((file) => {
               const selected = selectedPaths.has(file.path);
+              const menuOpen = contextMenuOpen && contextTarget?.path === file.path;
               return (
                 <div
                   key={file.path}
@@ -982,6 +1070,12 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
                     if (!selectedPaths.has(file.path)) setSelectedOnly(file.path);
                     setContextTarget(file);
                     openContextMenu(event);
+                  }}
+                  onKeyDown={(event) => {
+                    if (!isMenuKey(event)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openMenuAt(event.target as Element, file, true);
                   }}
                   title={file.path}
                 >
@@ -1026,51 +1120,13 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
                   {file.is_symlink && (
                     <Link2 size={12} className="shrink-0 text-[#6a9955]" />
                   )}
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger>
-                      <button
-                        type="button"
-                        className={`${toolbarButton} opacity-0 group-hover:opacity-100 ${selected ? "opacity-100" : ""}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedOnly(file.path);
-                        }}
-                        title={t("common.more", "More")}
-                      >
-                        <Ellipsis size={15} />
-                      </button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content size="1" color="gray" highContrast>
-                      {!file.is_dir && (
-                        <DropdownMenu.Item onSelect={() => openFile(file)}>
-                          <FileCode2 size={14} /> {t("file_manager.open", "Open")}
-                        </DropdownMenu.Item>
-                      )}
-                      {file.is_dir && (
-                        <DropdownMenu.Item onSelect={() => void loadDirectory(file.path)}>
-                          <Folder size={14} /> {t("file_manager.open", "Open")}
-                        </DropdownMenu.Item>
-                      )}
-                      {!file.is_dir && (
-                        <DropdownMenu.Item onSelect={() => downloadFile(file)}>
-                          <Download size={14} /> {t("file_manager.download", "Download")}
-                        </DropdownMenu.Item>
-                      )}
-                      <DropdownMenu.Separator />
-                      <DropdownMenu.Item onSelect={() => {
-                        setRenamingPath(file.path);
-                        setRenameValue(file.name);
-                      }}>
-                        <Pencil size={14} /> {t("file_manager.rename", "Rename")}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item onSelect={() => beginAction("permissions", file)}>
-                        <KeyRound size={14} /> {t("file_manager.permissions", "Permissions")}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item color="red" onSelect={() => setPendingDeleteFiles([file])}>
-                        <Trash2 size={14} /> {t("file_manager.delete", "Delete")}
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
+                  <MenuButton
+                    label={fileMenuLabel(t, [file])}
+                    expanded={menuOpen}
+                    className={selected || menuOpen ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}
+                    onOpen={(button, byKeyboard) => openMenuAt(button, file, byKeyboard)}
+                    onClose={closeContextMenu}
+                  />
                 </div>
               );
             })}
@@ -1154,6 +1210,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
         open={contextMenuOpen}
         position={contextMenuPosition}
         items={buildContextMenuItems(contextTarget)}
+        label={fileMenuLabel(t, menuFiles)}
         onOpenChange={(open) => {
           if (!open) closeContextMenu();
         }}

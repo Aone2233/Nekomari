@@ -22,6 +22,15 @@ export function useContextMenu() {
         setContextMenuOpen(true);
       });
     },
+    // For a key or a button, which have an element instead of a mouse position. This one does
+    // not wait for a frame: on Windows the browser sends its own `contextmenu` once the menu
+    // key is released, and by then the menu has to have the focus to catch it.
+    openContextMenuAt: (anchor: Element, byKeyboard: boolean, buildItems?: () => void) => {
+      const { left, top, bottom } = anchor.getBoundingClientRect();
+      setContextMenuPosition({ x: left, y: bottom + 2, above: top - 2, byKeyboard });
+      buildItems?.();
+      setContextMenuOpen(true);
+    },
     closeContextMenu: () => setContextMenuOpen(false),
     setContextMenuOpen,
   };

@@ -43,9 +43,10 @@ const tree: Record<string, RemoteFileInfo[]> = {
   "/other": [file("/other/elsewhere.txt")],
 };
 
-type Params = { uuid: string; path?: string };
+type Params = { uuid: string; path?: string; source?: string; destination?: string };
 const calls: Array<{ method: string; params: Params }> = [];
 const opened: string[] = [];
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 
 const client = {
   call: async (method: string, params: Params) => {
@@ -54,6 +55,15 @@ const client = {
       // A fresh array of fresh objects every time, so a test cannot pass by
       // observing an identity the component happened to keep.
       return (tree[params.path ?? "/"] ?? []).map((item) => ({ ...item }));
+    }
+    if (method === "admin:fileMove") {
+      const parent = parentOf(params.source!);
+      tree[parent] = tree[parent].map((item) => (item.path === params.source ? file(params.destination!, item.is_dir) : item));
+      return null;
+    }
+    if (method === "admin:fileMkdir") {
+      tree[parentOf(params.path!)].push(file(params.path!, true));
+      return null;
     }
     throw new Error(`Unexpected RPC: ${method}`);
   },

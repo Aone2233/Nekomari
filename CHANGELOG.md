@@ -96,6 +96,12 @@ Nekomari's own.
   and goes with it. Only administrators see it, because the text can name files on the server. An API key with
   `nodes:read` finds it as `message` in `common:getNodesLatestStatus`. Help texts of this kind no longer run
   off the screen of a phone.
+- **The menus of the file manager and its editor needed a right click.** Copying, cutting and pasting had no
+  other way. Shift+F10 and the menu key now open the menu of a file, a folder, an editor tab or the text. The
+  button at the end of a row opens the same menu, and the open folder has a button next to "Refresh". The
+  arrow keys move through a menu, Enter chooses and Escape closes it. The focus then goes back to where it
+  was, and it stays in the list when you open a folder or rename a file. A screen reader says what a menu is
+  for, in all five languages.
 - **Replacing an enabled plugin needed no second factor.** Enabling a plugin has asked for one since
   2026-12-09, on the reasoning that an installed package does nothing until it is enabled. A reinstall
   breaks that: the installer restarts an enabled plugin, and the approval covers its declared

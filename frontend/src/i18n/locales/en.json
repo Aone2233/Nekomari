@@ -419,6 +419,7 @@
       "word_wrap": "Word Wrap"
     },
     "empty": "This directory is empty",
+    "folder_actions": "Folder actions",
     "group": "Group",
     "load_failed": "Failed to load file manager",
     "loading": "Loading...",
@@ -427,6 +428,7 @@
     "open_in_editor": "Open in editor",
     "paste": "Paste",
     "root_unavailable": "Filesystem roots unavailable",
+    "row_actions": "Actions for {{name}}",
     "new_file": "New File",
     "new_folder": "New Folder",
     "no_results": "No results",
@@ -443,6 +445,7 @@
     "search_failed": "Search failed",
     "search_placeholder": "Search files",
     "search_results": "{{count}} results",
+    "selection_actions": "Actions for {{count}} selected items",
     "title": "File Manager",
     "upload": "Upload",
     "upload_canceled": "Upload canceled",
