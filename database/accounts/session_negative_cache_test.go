@@ -47,6 +47,7 @@ func TestLoadSessionCachesAHit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create session: %v", err)
 	}
+	t.Cleanup(func() { _ = DeleteSession(token) })
 
 	answer, err := loadSession(token)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -123,31 +124,64 @@ func TestRouteResponses(t *testing.T) {
 	}
 }
 
-// A viewer who stops reading must not hold up everything else the plugin does.
+// pipeListener hands out connections that hold no data: a write waits until the other end reads.
+type pipeListener chan net.Conn
+
+func (l pipeListener) Accept() (net.Conn, error) {
+	if connection, open := <-l; open {
+		return connection, nil
+	}
+	return nil, net.ErrClosed
+}
+func (l pipeListener) Close() error   { close(l); return nil }
+func (l pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A viewer who stops reading must not hold up everything else the plugin does. The clock of a
+// synctest bubble only moves while everything in it waits, so a busy machine, on which the script
+// itself takes long, makes no difference to what is measured here. The files stay outside: on
+// Windows it can take some tries in real time to remove them.
 func TestStalledStreamDoesNotHoldUpThePlugin(t *testing.T) {
 	engine := newEngine(t)
-	startPlugin(t, "demo", allowRoutes, `function load() {
-		server.route("GET", "/stream", (req, res) => { console.log("streaming"); res.streaming = true; for (let i = 0; i < 400; i++) res.write("x".repeat(65536)); res.end(); });
+	if _, err := InstallZip(pluginPackage(t, "demo", "1.0.0", allowRoutes, `function load() {
+		server.route("GET", "/stream", (req, res) => { res.streaming = true; for (let i = 0; i < 64; i++) res.write("x".repeat(65536)); res.end(); });
 		server.route("GET", "/other", (req, res) => res.end("ok"));
-	}`)
-	server := httptest.NewServer(WrapHandler(engine))
-	defer server.Close()
-	viewer, err := net.Dial("tcp", server.Listener.Addr().String())
-	if err != nil {
+	}`)); err != nil {
 		t.Fatal(err)
 	}
-	defer viewer.Close()
-	if _, err := io.WriteString(viewer, "GET /stream HTTP/1.1\r\nHost: panel\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	waitForLog(t, "demo", "streaming")
-	if got := fetch(WrapHandler(engine), "/other"); got.Code != http.StatusOK || got.Body.String() != "ok" {
-		t.Errorf("another request: %d %q", got.Code, got.Body.String())
-	}
-	start := time.Now()
-	if err := SetEnabled("demo", false, false); err != nil || time.Since(start) > 2*time.Second {
-		t.Errorf("disabling: %v after %v", err, time.Since(start))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if err := SetEnabled("demo", true, true); err != nil {
+			t.Fatal(err)
+		}
+		listener := make(pipeListener)
+		server := &http.Server{Handler: WrapHandler(engine)}
+		go server.Serve(listener)
+		defer server.Close()
+		stall := func() {
+			viewer, connection := net.Pipe()
+			t.Cleanup(func() { viewer.Close() })
+			listener <- connection
+			if _, err := io.WriteString(viewer, "GET /stream HTTP/1.1\r\nHost: panel\r\n\r\n"); err != nil {
+				t.Error(err)
+			}
+			synctest.Wait() // until the script waits for the viewer
+		}
+
+		stall()
+		start := time.Now()
+		if got := fetch(WrapHandler(engine), "/other"); got.Code != http.StatusOK || got.Body.String() != "ok" {
+			t.Errorf("another request: %d %q", got.Code, got.Body.String())
+		}
+		// Not held up at all would mean that the viewer did not stall the script.
+		if held := time.Since(start); held <= 0 || held >= 2*time.Second {
+			t.Errorf("another request was held up for %v", held)
+		}
+
+		stall()
+		start = time.Now()
+		if err := SetEnabled("demo", false, false); err != nil || time.Since(start) > 0 {
+			t.Errorf("disabling: %v after waiting %v for the viewer", err, time.Since(start))
+		}
+	})
 }
 
 func TestRequestsEndWithThePlugin(t *testing.T) {

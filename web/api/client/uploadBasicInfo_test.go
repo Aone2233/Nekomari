@@ -54,15 +54,13 @@ func TestV2BasicInfoFillsRegionFromGeoIP(t *testing.T) {
 
 	clientUUID := "client-v2-geoip"
 	now := time.Now().UTC()
-	if err := db.Create(&models.Client{
+	createNode(t, models.Client{
 		UUID:      clientUUID,
 		Token:     "token-v2-geoip",
 		Name:      "client_v2_geoip",
 		CreatedAt: now,
 		UpdatedAt: now,
-	}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	})
 
 	resp := handleV2RPC(clientUUID, v2.RawRequest{
 		JSONRPC: v2.Version,
@@ -92,9 +90,7 @@ func TestV2BasicInfoRecordsAddressChange(t *testing.T) {
 
 	db := dbcore.GetDBInstance()
 	const clientUUID = "client-v2-address"
-	if err := db.Create(&models.Client{UUID: clientUUID, Token: "token-v2-address"}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	createNode(t, models.Client{UUID: clientUUID, Token: "token-v2-address"})
 	upload := func(info string) *v2.RPCError {
 		return handleV2RPC(clientUUID, v2.RawRequest{
 			JSONRPC: v2.Version,

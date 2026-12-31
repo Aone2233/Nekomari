@@ -30,7 +30,8 @@ func TestMain(m *testing.M) {
 }
 
 // withTempDataDir redirects DataDir and StorageDir and resets the global
-// manager for the duration of a test.
+// manager for the duration of a test. It also removes the settings that plugins
+// saved: they are in the database, which all tests share.
 func withTempDataDir(t *testing.T) {
 	t.Helper()
 	oldDir := DataDir
@@ -43,6 +44,11 @@ func withTempDataDir(t *testing.T) {
 		logs:      make(map[string]*LogBuffer),
 	}
 	global = mgr
+	t.Cleanup(func() {
+		if err := dbcore.GetDBInstance().Delete(&models.PluginConfiguration{}, "1 = 1").Error; err != nil {
+			t.Errorf("remove plugin settings: %v", err)
+		}
+	})
 	t.Cleanup(mgr.closeAll) // release runtimes before TempDir removal
 	t.Cleanup(func() {
 		DataDir = oldDir

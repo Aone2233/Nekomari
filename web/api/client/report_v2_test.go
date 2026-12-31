@@ -356,11 +356,7 @@ func TestResendPersistedAgentUpdateTargetUsesThePersistedRecord(t *testing.T) {
 	flags.DatabaseType = flags.DatabaseTypeSQLite
 	flags.DatabaseFile = "file:v2-connect-target?mode=memory&cache=shared"
 	const uuid = "client-v2-connect-target"
-	if err := dbcore.GetDBInstance().Create(&models.Client{
-		UUID: uuid, Name: uuid, Token: "token-" + uuid,
-	}).Error; err != nil {
-		t.Fatalf("create client: %v", err)
-	}
+	createNode(t, models.Client{UUID: uuid, Name: uuid, Token: "token-" + uuid})
 
 	if err := clients.SetTargetVersion(uuid, "v0.1.40"); err != nil {
 		t.Fatalf("pin target: %v", err)

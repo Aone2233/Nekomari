@@ -39,6 +39,7 @@ const heldReads = new Set<string>();
 const pendingReads = new Map<string, (text: string) => void>();
 const keyFor = (uuid: string, path: string) => `${uuid}:${path}`;
 const copyFiles = (items: RemoteFileInfo[]) => items.map((item) => ({ ...item }));
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 const client = {
   call: async (method: string, params: Params) => {
@@ -57,18 +58,28 @@ const client = {
     if (method === "admin:fileMove") {
       const source = params.source!;
       const destination = params.destination!;
-      const parent = source.slice(0, source.lastIndexOf("/")) || "/";
+      const parent = parentOf(source);
       const entries = directories[params.uuid][parent];
       const entry = entries.find((item) => item.path === source);
       if (!entry) throw new Error(`Missing file: ${source}`);
-      directories[params.uuid][parent] = entries.map((item) =>
-        item === entry ? { ...item, path: destination, name: destination.split("/").at(-1)! } : item,
-      );
+      const moved = { ...entry, path: destination, name: destination.split("/").at(-1)! };
+      if (parentOf(destination) === parent) {
+        directories[params.uuid][parent] = entries.map((item) => (item === entry ? moved : item));
+      } else {
+        directories[params.uuid][parent] = entries.filter((item) => item !== entry);
+        (directories[params.uuid][parentOf(destination)] ??= []).push(moved);
+      }
       return null;
     }
+    if (method === "admin:fileCopy" || method === "admin:fileMkdir") {
+      const created = params.destination ?? params.path!;
+      (directories[params.uuid][parentOf(created)] ??= []).push(file(created, method === "admin:fileMkdir"));
+      return null;
+    }
+    if (method === "admin:fileChmod" || method === "admin:fileChown") return null;
     if (method === "admin:fileDelete") {
       const source = params.path!;
-      const parent = source.slice(0, source.lastIndexOf("/")) || "/";
+      const parent = parentOf(source);
       directories[params.uuid][parent] = directories[params.uuid][parent].filter((item) => item.path !== source);
       return null;
     }

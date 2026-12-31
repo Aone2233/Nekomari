@@ -75,12 +75,12 @@ python script/generated-keys.browser.spec.py
 | `chart-a11y.spec.py` | `components/ui/chart` | the plot in Chromium's accessibility tree: a slider named after the chart and its series, with a hint and a range; the text of a point after each arrow key, also for a gap; no text without the focus, and the point that was left on return; nothing said for the pointer or for refreshed data; focus outline and tooltip, theme-resolved series and legend colors, a decorative legend icon, and an animated series update reaching new data |
 | `compiler-static.browser.spec.py` | `components/PriceTags` | free-to-paid mount reads the clock; missing/invalid expiry stays neutral, renewal and minute ticks update urgency on desktop-light/mobile-dark |
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
-| `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response |
-| `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards |
+| `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response; where the focus goes after a dialog that came from a menu, or whose opener is gone by then, why a dialog of the editor stays open, and a list that is announced only once it is there |
+| `terminal-dialog.browser.spec.py` | `pages/terminal/TerminalDialog` | focus containment and return, safe destructive default, nested and first-focus Escape, quick-open option identity, scrolling and activation, composition-key guards; names, texts and the status line in all five languages, a refused value explained at its field, a button that keeps the focus while its action runs and gets it back from a screen reader without disturbing who reads, no deletion by Enter on the text, everything within reach in a window of 320 × 256, contrast, and forced colours |
 | `terminal-page.browser.spec.py` | `pages/terminal` | the whole page at an address that Chromium treats as plain HTTP, where `crypto.randomUUID` is missing: a terminal opens and echoes input, three tabs can be switched, renamed and closed one by one, and two uploads cancelled one by one. `127.0.0.1` counts as secure, so a spec that opens only that address cannot see such a fault |
 | `selector-state.browser.spec.py` | `components/SelectorDialog`, `components/NodeSelectorDialog` | cancel/confirm and external value updates, an uncontrolled node dialog's open/cancel/confirm, and a parent-controlled open without a trigger |
 | `number-picker.browser.spec.py` | `components/ui/number-picker`, and the real `pages/admin/log` | one `onChange` per valid keystroke, an out-of-range draft kept then clamped on blur, a `defaultValue` change re-syncing without reporting, an unrelated parent render reporting nothing, and the log page's pagination: page 2 stays page 2, and editing the limit returns to page 1 exactly once |
-| `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, and selection and context-menu targeting |
+| `remote-file-tree.browser.spec.py` | `pages/terminal/RemoteFileTree` | the root listing exactly once on mount, the directory memo (expanding lists once and re-expanding does not re-list), refresh forcing a re-list, reveal expanding and listing its ancestor chain, a root-path change dropping the memo, selection and context-menu targeting, and the menus of a row and of the folder from the keyboard |
 | `account-sso-2fa.browser.spec.py` | `pages/admin/account` | the SSO bind/unbind buttons against the `RequireSensitive2FA` gate: an account without a factor keeps the bare URL and is shown no prompt, an account with one gets the OTP dialog, an empty code sends no request at all, the code reaches the query percent-encoded, and a `401` renders the server's message instead of navigating away to a raw JSON page |
 | `client-token.browser.spec.py` | `pages/admin/nodeTable/RotateTokenButton` | independent recovery consent, optional TOTP, duplicate-submit exclusion, no automatic replay after refusal/lost response, secret disposal and mobile-dark in-page behavior |
 | `node-token.browser.spec.py` | `pages/admin/nodeTable/NodeActions` with the real RPC client | the install dialog reading the token once per opening, whatever options are changed; no command and no copy button without a token; the prompt after a refusal, a wrong code corrected, a code sent once, a failed read retried; the edit dialog reading nothing until asked; the token gone on closing; no install or edit button for a viewer; a 360 px dark Chinese prompt |
@@ -100,10 +100,23 @@ Two limits are worth knowing before trusting a green run. The fixtures mount
 components directly rather than routing to a page, so a page-level wiring bug is
 invisible to them — a page can loop on mount and every fixture stays green, which
 is exactly what happened to `pages/admin/settings/sign-on`. And `file-manager`
-never opens the file tree, so `remote-file-tree` is what covers the tree now;
+only opens a menu in the file tree, so `remote-file-tree` is what covers the tree now;
 every admin page other than `dashboard` and `log` still has **no** browser
 coverage, and changes there rest on the type checker, lint, the unit tests and
 the build.
+
+A fixture also answers in the server's place, so it cannot show that the server
+leaves a field out. That was half of why the warning icon of a node never appeared,
+and the other half was in the page. `uptime-history.spec.py` therefore sends a
+warning to a real panel, as an agent does, and looks for the icon as an administrator
+and as a visitor.
+
+`file-manager` works every menu with the keyboard alone, on Linux. Browsers differ in
+when they send a `contextmenu` event of their own for the menu key: Chromium does so
+when the key goes down on Linux, when it comes up on Windows, and never on macOS.
+`test_the_keys_of_a_menu` plays the Windows order with synthetic events. On 2026-12-30
+the real key was pressed in Chrome 159 on Windows as well: on a row, the list, a row of
+the tree, a tab and the text of the editor, each menu opened once and stayed open.
 
 `npm run lint` enforces the React Compiler rules, in `src/` and in the fixtures under
 `script/`. `npm run audit:compiler` checks `src/` once more with the list the plugin
@@ -216,6 +229,10 @@ open the triggers (rather than focusing a DOM element and clicking it at once).
 |---|---|
 | Open delete, then Escape | Orca presents the alert title, warning and Cancel. After Escape it presents the original Open delete button. |
 | Open quick, then Down in the field | The initial option is `alpha.txt`; Orca presents `beta.txt` on Down while focus stays in the empty field. Tab goes to Cancel, not through the list; Enter on Cancel does not select a file. |
+| Open quick again; wait, type `none`, wait | Orca says `2 results`, then `0 results`, half a second after the list has settled, and nothing about it while you type. |
+| Open permissions; type `x`, Enter; Tab to the last field | Orca says `Enter a number.`, and the focus stays in the field. The last field has neither a label nor a placeholder and goes by the title of the dialog, `Permissions`. |
+| Open save, Enter | Save All has the focus already and keeps it. Orca says `Working...` after half a second. |
+| Open delete, Enter; ten times in a row | Enter reaches Cancel each time, and each time Orca presents Open delete again. |
 | Reopen quick; type `nihao`, Space, then `nihao`, Escape | With libpinyin on a fresh profile the first candidate commits `你好`; only the second preedit is cancelled. Text stays `你好`, the dialog stays open and submit/selected/cancel counts do not change. A further Escape closes once. |
 
 On 2026-11-26 the native check used Debian 13, Chromium 156, Orca 48.1 via
@@ -227,6 +244,42 @@ desktop use Speech Dispatcher's `sd_dummy` module: with a stalled speech backend
 even the known-good controls can go silent. Inspect timestamps in the completed
 log, not the size of the buffered log while Orca is running. This checks Orca's
 generated speech text, not human listening, other screen readers or other IMEs.
+
+On 2026-12-30 the rows on the list, the refused value, the running action and the
+repeated confirmation were added and checked with the same versions, in a container
+with Xvfb and `sd_dummy` and with keys from `xdotool` only. The dialog from before
+that day gave Orca nothing to say in the first three, and only `entry` for the field
+without a name. The last row needed a record of the focus and the keys inside the page
+beside Orca's log, which shows only what Orca believes:
+
+- After Orca has read a confirmation in browse mode, it puts its cursor on the title,
+  and Chromium takes the focus off the button. Orca has just named the button, but
+  Enter goes nowhere. In the dialog from before, the button still had the focus at the
+  next key in 2 of 24 openings. The dialog now gives it back, and the button had it in
+  48 of 48. Reading on with the arrow keys sounds as before, in Firefox too, except that
+  Orca reads the empty status line at the end as `status bar` and `blank`.
+- After that, Orca often did not say where the focus went when the dialog closed: it
+  named the button that had opened it 12 times out of 24. With a wait of 100 ms before
+  the focus returns it was 48 out of 48. The wait is only for a dialog in which this
+  has happened; otherwise the focus is back after 2 to 23 ms.
+
+In Firefox ESR 153.9 the button keeps the focus when a confirmation opens, and Orca
+named the opener 12 times out of 12 with either dialog.
+
+Two traps of such a run: give each container an X display of its own, because on the
+host's network two servers with the same number are one, and the keys of both runs
+arrive in the same window. And press a few more keys after the last step. Orca's log
+is buffered, so its end is lost when Orca is stopped.
+
+The spec was run in Firefox 146.0.1 and WebKit 26.0 as well, both from Playwright 1.58
+on Linux. Everything passes in Firefox. In WebKit the last step of the pointer test
+cannot: Playwright moves the mouse there without reporting any movement.
+
+Run it in Firefox after a change to where the focus goes. CI has only Chromium, and
+Firefox takes the text cursor along when a button is focused. The first version of the
+dialog that gave a button its focus back passed in Chromium, and in Firefox nobody
+could read it with caret browsing (F7) any more, because every arrow key ended at the
+button. One test now makes `focus()` do in Chromium what it does in Firefox.
 
 ## Charts and dashboards with a screen reader
 
@@ -507,6 +560,24 @@ costs on Windows.
 
 ## Tests that share state
 
+The tests of a package run in one process, and each one finds what the others have left. It has to pass
+alone, twice in a row and in any order, so it removes what it adds:
+
+| Shared by the tests of a package | What a test does about it |
+|---|---|
+| The panel's database. A process opens it once, and not again after it was closed | Leave it to `TestMain`. A test that sets `flags.DatabaseFile` chooses the database only if it is the first to need one |
+| Rows in it | Remove them in `t.Cleanup`, as `createNode` in `web/api/client` and `createPingTasks` in `database/tasks` do |
+| An in-memory database with a name. It lasts as long as a connection to it | Close it in `t.Cleanup` |
+| What the code keeps in memory, such as the last report of each node, the fan-out plans or the RPC methods | Use `useReportTestStore` in `internal/metricstore`, `useOwnLedger` in `utils` and `Unregister` in `pkg/rpc` |
+| What a process settles once, such as where its theme cache is, and work that goes on after the test | Run in a child process, as in `internal/server` and `web/rpc/jsonrpc` |
+| The directory of the package | `t.Chdir(t.TempDir())` before anything writes to `./data` |
+
+On 2026-12-30, 49 tests did not pass like that, and now do. They were in `database/clients`,
+`database/models`, `database/tasks`, `database/unlock`, `internal/metricstore`, `internal/migrations`,
+`internal/plugin`, `internal/server`, `pkg/rpc`, `utils`, `utils/messageSender`, `web/api/client` and
+`web/mcp`. CI runs these packages once and in the order of their files, so it would not notice a new
+one there. The commands below do.
+
 All tests of `web/rpc/jsonrpc` run in one process and use one in-memory database, which
 `TestMain` opens. Whatever a test leaves behind, in a table or in a variable of the package, is
 found by the tests that run after it. Until 2026-12-30 four of them failed in some orders or when
@@ -523,21 +594,41 @@ it for all others. `testAccount` creates an account and removes it with its sess
 lines. The limits on wrong passwords cannot be reset from there and outlive a test, so its
 accounts have new names, and a test that sends wrong passwords takes an address from `newAddress`.
 
-CI runs both packages under the race detector with `-count=2 -shuffle=on`. Go shuffles once and
-repeats that order, so in the second pass every test has run after every other one, and a leftover
-that breaks a test does so in every order instead of in some. The output names the seed, and
-`-shuffle=<seed>` gives the same order again:
+`web/router` works this way too. Nothing failed there, but most of its tests left sessions and audit
+lines behind, and some wrote files into the source tree. Its `testAccount` removes all audit lines
+since the test began, because some are about an API key or a visitor, and its `TestMain` moves to a
+temporary directory.
+
+A test can also need what an earlier one left. `config.GetAs` saves the default of a setting that is
+not in the database yet, so the first login of a process wrote one row more than any later one.
+`TestLogoutWithoutASessionWritesNothing` counts what a login and a logout write, and failed when none
+of the 22 other tests of `web/api/public` that sign in had run before it. That is one shuffled run in
+23, and on 2026-12-30 it failed the checks of a pull request that had touched none of this. A panel
+saves all its settings when it starts. `TestMain` in `web/api/public` and `web/router` now does that
+as well, and in `database/accounts` it saves the one setting that a login reads.
+
+CI has a check for each kind. The first is the race detector with `-shuffle=on` and `-count=2` or
+more. Go shuffles once and repeats that order, so in the second pass every test has run after every
+other one, and a leftover that breaks a test does so in every order instead of in some. The output
+names the seed, and `-shuffle=<seed>` gives the same order again:
 
 ```bash
-go test -race ./web/api/admin ./web/rpc/jsonrpc -count=2 -shuffle=on
+go test -race ./web/api/admin ./web/router ./web/rpc/jsonrpc -count=2 -shuffle=on
 ```
 
-Leftover nodes can still hide in `web/rpc/jsonrpc`, because the export tests empty that table between the two
-passes. Running a new test twice on its own shows them:
+A test that needs a leftover is found that way only by chance, however often it is repeated: it has
+to come first, and only the first pass starts with nothing. The second check runs each test in a
+process of its own, twice. The second pass there also finds leftovers that another test would have
+removed, as the export tests of `web/rpc/jsonrpc` do when they empty the table of nodes. The 435 tests
+take about half a minute:
 
 ```bash
-go test ./web/rpc/jsonrpc -run '^TestName$' -count=2
+bash script/go-test-alone.sh ./database/accounts ./web/api/admin ./web/api/public ./web/router ./web/rpc/jsonrpc
 ```
+
+For one test, `go test ./web/router -run '^TestName$' -count=2` does the same. Thirteen other packages
+have tests that do not pass this yet; they are in
+[`OPEN-WORK.md`](./OPEN-WORK.md#repository-and-documentation-hygiene).
 
 ## Checking a deployed page in a real browser
 

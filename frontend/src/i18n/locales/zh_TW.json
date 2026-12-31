@@ -600,6 +600,8 @@
       "empty": "從檔案總管開啟檔案",
       "encoding_failed": "無法使用此編碼解碼檔案",
       "encoding_hint": "文字編碼（開啟時自動偵測）",
+      "enter_file": "請輸入檔案的路徑，而不是資料夾。",
+      "enter_number": "請輸入整數。",
       "explorer": "檔案總管",
       "fullscreen": "切換全螢幕",
       "go_to": "前往檔案",
@@ -641,6 +643,7 @@
       "word_wrap": "自動換行"
     },
     "empty": "此目錄為空",
+    "folder_actions": "資料夾操作",
     "group": "群組",
     "load_failed": "檔案管理員載入失敗",
     "loading": "正在載入...",
@@ -659,12 +662,14 @@
     "permissions": "權限與擁有者",
     "rename": "重新命名",
     "root_unavailable": "無法取得根目錄",
+    "row_actions": "{{name}} 的操作",
     "save_failed": "儲存檔案失敗",
     "search": "搜尋",
     "search_content": "搜尋檔案內容",
     "search_failed": "搜尋失敗",
     "search_placeholder": "搜尋檔案",
     "search_results": "{{count}} 個結果",
+    "selection_actions": "所選 {{count}} 個項目的操作",
     "title": "檔案管理",
     "upload": "上傳",
     "upload_canceled": "上傳已取消",
@@ -678,7 +683,8 @@
     "upload_complete": "上傳完成",
     "upload_destination": "目標",
     "upload_failed": "上傳失敗",
-    "uploading": "上傳中"
+    "uploading": "上傳中",
+    "working": "正在處理..."
   },
   "go_to_home": "回到首頁",
   "install": {

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/pkg/metric"
 	"github.com/Aone2233/nekomari/protocol/v2"
 )
 
@@ -28,27 +27,8 @@ func TestGetRecordsByTimeKeepsEntitiesSeparate(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	s, err := metric.Open(ctx, metric.SQLite(":memory:",
-		metric.WithMaxOpenConns(1),
-		metric.WithRollupPolicy(defaultRollupPolicy()),
-	))
-	if err != nil {
-		t.Fatalf("open metric store: %v", err)
-	}
-	if err := createMetricDefinitions(ctx, s); err != nil {
-		t.Fatalf("create metric definitions: %v", err)
-	}
-
-	storeMu.Lock()
-	oldStore := store
-	store = s
-	storeMu.Unlock()
-	defer func() {
-		storeMu.Lock()
-		store = oldStore
-		storeMu.Unlock()
-		_ = s.Close()
-	}()
+	policy := defaultRollupPolicy()
+	s := useReportTestStore(t, &policy)
 
 	now := time.Now().UTC().Truncate(time.Minute)
 	ts := now.Add(-time.Hour)
@@ -107,27 +87,8 @@ func TestGetRecordsByTimeKeepsEntitiesSeparate(t *testing.T) {
 // return that node's record when the batch is asked for exactly one entity.
 func TestGetRecordsByClientAndTimeStillReturnsOneEntity(t *testing.T) {
 	ctx := context.Background()
-	s, err := metric.Open(ctx, metric.SQLite(":memory:",
-		metric.WithMaxOpenConns(1),
-		metric.WithRollupPolicy(defaultRollupPolicy()),
-	))
-	if err != nil {
-		t.Fatalf("open metric store: %v", err)
-	}
-	if err := createMetricDefinitions(ctx, s); err != nil {
-		t.Fatalf("create metric definitions: %v", err)
-	}
-
-	storeMu.Lock()
-	oldStore := store
-	store = s
-	storeMu.Unlock()
-	defer func() {
-		storeMu.Lock()
-		store = oldStore
-		storeMu.Unlock()
-		_ = s.Close()
-	}()
+	policy := defaultRollupPolicy()
+	s := useReportTestStore(t, &policy)
 
 	now := time.Now().UTC().Truncate(time.Minute)
 	ts := now.Add(-time.Hour)

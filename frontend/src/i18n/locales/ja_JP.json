@@ -600,6 +600,8 @@
       "empty": "エクスプローラーからファイルを開いてください",
       "encoding_failed": "このエンコーディングではファイルをデコードできません",
       "encoding_hint": "テキストエンコーディング（開くときに自動検出）",
+      "enter_file": "フォルダーではなくファイルのパスを入力してください。",
+      "enter_number": "整数を入力してください。",
       "explorer": "エクスプローラー",
       "fullscreen": "全画面表示を切り替え",
       "go_to": "ファイルへ移動",
@@ -641,6 +643,7 @@
       "word_wrap": "折り返し"
     },
     "empty": "このディレクトリは空です",
+    "folder_actions": "フォルダーの操作",
     "group": "グループ",
     "load_failed": "ファイルマネージャーの読み込みに失敗しました",
     "loading": "読み込み中...",
@@ -659,12 +662,14 @@
     "permissions": "権限と所有者",
     "rename": "名前を変更",
     "root_unavailable": "ファイルシステムのルートを取得できません",
+    "row_actions": "{{name}} の操作",
     "save_failed": "ファイルの保存に失敗しました",
     "search": "検索",
     "search_content": "ファイルの内容を検索",
     "search_failed": "検索に失敗しました",
     "search_placeholder": "ファイルを検索",
     "search_results": "{{count}} 件の結果",
+    "selection_actions": "選択した {{count}} 個の項目の操作",
     "title": "ファイルマネージャー",
     "upload": "アップロード",
     "upload_canceled": "アップロードをキャンセルしました",
@@ -678,7 +683,8 @@
     "upload_complete": "アップロードが完了しました",
     "upload_destination": "宛先",
     "upload_failed": "アップロードに失敗しました",
-    "uploading": "アップロード中"
+    "uploading": "アップロード中",
+    "working": "処理中..."
   },
   "go_to_home": "ホームに戻る",
   "install": {

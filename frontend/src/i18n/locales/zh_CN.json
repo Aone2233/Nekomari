@@ -745,6 +745,8 @@
       "empty": "从资源管理器中打开文件",
       "encoding_failed": "无法使用此编码解码文件",
       "encoding_hint": "文本编码（打开时自动检测）",
+      "enter_file": "请输入文件的路径，而不是文件夹。",
+      "enter_number": "请输入整数。",
       "explorer": "资源管理器",
       "fullscreen": "切换全屏",
       "go_to": "转到文件",
@@ -786,6 +788,7 @@
       "word_wrap": "自动换行"
     },
     "empty": "当前目录为空",
+    "folder_actions": "文件夹操作",
     "group": "用户组",
     "load_failed": "文件管理器加载失败",
     "loading": "正在加载...",
@@ -804,12 +807,14 @@
     "permissions": "权限与属主",
     "rename": "重命名",
     "root_unavailable": "无法获取根目录",
+    "row_actions": "{{name}} 的操作",
     "save_failed": "文件保存失败",
     "search": "搜索",
     "search_content": "搜索文件内容",
     "search_failed": "搜索失败",
     "search_placeholder": "搜索文件",
     "search_results": "{{count}} 个结果",
+    "selection_actions": "所选 {{count}} 个项目的操作",
     "title": "文件管理",
     "upload": "上传",
     "upload_canceled": "上传已取消",
@@ -823,7 +828,8 @@
     "upload_complete": "上传完成",
     "upload_destination": "目标",
     "upload_failed": "上传失败",
-    "uploading": "上传中"
+    "uploading": "上传中",
+    "working": "正在处理..."
   },
   "forecast": {
     "basis": "依据",

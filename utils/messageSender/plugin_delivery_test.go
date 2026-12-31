@@ -25,16 +25,15 @@ func (c *scriptedChannel) Send(_ context.Context, notification Notification, _ m
 	return c.answers[len(c.got)-1]
 }
 
-// testPluginDelivery needs the open database of its caller.
 func testPluginDelivery(t *testing.T) {
 	db := dbcore.GetDBInstance()
-	config.SetDb(db)
 	if err := config.SetMany(map[string]any{config.NotificationEnabledKey: true, config.NotificationMethodKey: "plugin:test:scripted"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&models.Client{UUID: "delivery-node", Name: "Node", Token: "agent-credential"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { db.Delete(&models.Client{}, "uuid = ?", "delivery-node") })
 	failure, late := errors.New("401 for key=secret"), fmt.Errorf("plugin %w", ErrChannelTimeout)
 	for name, tt := range map[string]struct {
 		answers  []error

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
@@ -33,16 +32,9 @@ import (
 )
 
 func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:scoped-key-router?mode=memory&cache=shared"
 	t.Chdir(t.TempDir())
 	db := dbcore.GetDBInstance()
-	// Other test fixtures can rebind config; the real server always uses this DB.
-	config.SetDb(db)
-	user, err := accounts.CreateAccount("key-test-"+uuid.NewString(), "Test-Only-Key-Password1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := testAccount(t, rpc.RoleAdmin)
 	session, err := accounts.CreateSession(user.UUID, 3600, "test", "127.0.0.1", "password")
 	if err != nil {
 		t.Fatal(err)
@@ -56,8 +48,6 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 		agentruntime.DeleteLatestReport(node.UUID)
 		db.Delete(&models.APIKey{}, "issued_by = ?", user.UUID)
 		db.Delete(&models.Client{}, "uuid = ?", node.UUID)
-		_ = accounts.DeleteSession(session)
-		db.Delete(&models.User{}, "uuid = ?", user.UUID)
 	})
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -301,13 +291,17 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 		names := []string{metricstore.MetricPanelHeap, metricstore.MetricPanelMainWaitCount,
 			metricstore.MetricPanelMainWaitMS, metricstore.MetricPanelWriteWaitCount,
 			metricstore.MetricPanelWriteWaitMS, metricstore.MetricPanelReadWaitCount, metricstore.MetricPanelReadWaitMS}
+		previousDSN, _ := config.GetAs[string](metricstore.MetricDBDSNKey)
+		defer func() {
+			_ = metricstore.CloseStoreContext(context.Background())
+			_ = config.Set(metricstore.MetricDBDSNKey, previousDSN)
+		}()
 		if err := config.Set(metricstore.MetricDBDSNKey, filepath.Join(t.TempDir(), "metrics.db")); err != nil {
 			t.Fatal(err)
 		}
 		if err := metricstore.InitializeStore(); err != nil {
 			t.Fatal(err)
 		}
-		defer metricstore.CloseStoreContext(context.Background())
 		if err := metricstore.WritePanelSample(context.Background(), metricstore.PanelSample{At: time.Now(), RSSBytes: 400, HeapBytes: 300, Goroutines: 5}); err != nil {
 			t.Fatal(err)
 		}
@@ -503,8 +497,7 @@ func TestScopedAPIKeysAcrossHTTPAndWebSocket(t *testing.T) {
 		_, rolloutToken := newKey(rpc.ScopeAgentUpdate)
 		agentruntime.KeepAlivePresence(node.UUID, 1, time.Minute)
 		agentruntime.MarkV2Client(node.UUID)
-		defer agentruntime.DeleteConnectedClients(node.UUID)
-		defer agentruntime.SetPresence(node.UUID, 1, false)
+		defer agentruntime.ResetClient(node.UUID)
 		params := map[string]any{"command": "printf scoped-key-test", "clients": []string{node.UUID}}
 		denied(rpcCall("admin:exec", rolloutToken, params, false))
 		data := rpcCall("admin:exec", execToken, params, false)

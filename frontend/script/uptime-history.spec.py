@@ -1,9 +1,10 @@
-"""Exercise uptime, node event and billing cycle ingestion, visibility, restart and the node pages in a disposable Panel."""
+"""Exercise uptime, node event, node warning and billing cycle ingestion, visibility, restart and the node pages in a disposable Panel."""
 
 import argparse
 import datetime as dt
 import hashlib
 from http.cookiejar import CookieJar
+import itertools
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 
 METRIC = "system.uptime_seconds"
 MIB, GIB = 1024 ** 2, 1024 ** 3
+WARNING = "failed to get uptime: synthetic\nbackup status: cannot read backup status file /srv/backup/status.json"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -105,7 +107,7 @@ def run(binary, output, previous_binary=None):
                         "params": params}, guest, node["token"])
                     assert "error" not in answer, f"synthetic {method} failed"
 
-                def report(node, offset, uptime=None, quality=None, boot=None, network=None):
+                def report(node, offset, uptime=None, quality=None, boot=None, network=None, message=None):
                     payload = {"sampled_at": (base + dt.timedelta(seconds=offset)).isoformat(),
                                "cpu": {}, "ram": {}, "swap": {}, "load": {}, "disk": {},
                                "network": {}, "connections": {}}
@@ -117,6 +119,8 @@ def run(binary, output, previous_binary=None):
                         payload.update(boot_id_hash=boot, sample_interval_seconds=1)
                     if network is not None:  # An agent without --month-rotate keeps no cycle total and says so.
                         payload.update(network=network, quality={"traffic_cycle": "ok" if "cycleUp" in network else "disabled"})
+                    if message is not None:
+                        payload["message"] = message
                     send(node, "agent.report", {"report": payload})
 
                 report(visible, 0, 100, "ok")
@@ -178,6 +182,7 @@ def run(binary, output, previous_binary=None):
                     report(visible, offset, network={"totalUp": 50 * GIB + up, "totalDown": 200 * GIB + down,
                                                      "cycleUp": 1 * GIB, "cycleDown": 4 * GIB})
                 report(empty, 24, network={})
+                later = itertools.count(27, 3)
 
                 with sync_playwright() as pw:
                     browser = pw.chromium.launch(headless=True)
@@ -228,6 +233,26 @@ def run(binary, output, previous_binary=None):
                                 page.goto(f"{origin}/instance/{empty['uuid']}")
                                 expect(events).to_contain_text(strings["nodeEvents"]["empty"])
                                 expect(cycle).to_contain_text(strings["trafficCycle"]["disabled"])
+                                # What a node says is wrong with itself opens from an icon, until it reports without it.
+                                entries = page.locator(".km-node-card, .km-node-table-row")
+                                warning = entries.filter(has_text="Uptime empty fixture").locator(".km-ui-tips")
+                                for view in ("table", "grid"):
+                                    report(empty, next(later), network={}, message=WARNING)
+                                    page.evaluate("view => localStorage.setItem('nodeViewMode', view)", view)
+                                    page.goto(origin + "/")
+                                    expect(warning).to_be_visible()
+                                    expect(entries.filter(has_text="Uptime visible fixture").locator(".km-ui-tips")).to_have_count(0)
+                                    if width < 768:
+                                        warning.click()
+                                    else:
+                                        warning.hover()
+                                    text = page.get_by_role("dialog")
+                                    expect(text).to_contain_text("status.json")
+                                    assert WARNING in text.inner_text(), "the problems of a node run into one line"
+                                    box = text.bounding_box()
+                                    assert box["x"] >= 0 and box["x"] + box["width"] <= width, f"the warning leaves the screen: {box}"
+                                    report(empty, next(later), network={})
+                                    expect(warning).to_have_count(0, timeout=15_000)
                                 assert not errors, errors
                             finally:
                                 context.close()
@@ -244,10 +269,19 @@ def run(binary, output, previous_binary=None):
                         refused = [body for body in sent if "admin:" in body]
                         assert not refused, f"a visitor's page sent an administrator's request: {refused}"
                         expect(page.locator(".km-node-events, .km-node-traffic-cycle")).to_have_count(0)
+                        # The warning can name a path on the server. The totals show that the card has the report it came with.
+                        report(empty, next(later), network={"totalUp": 7 * GIB, "totalDown": 9 * GIB}, message=WARNING)
+                        assert rpc("common:getNodesLatestStatus", {})[empty["uuid"]]["message"] == WARNING
+                        assert "message" not in rpc("common:getNodesLatestStatus", {}, guest)[empty["uuid"]]
+                        page.goto(origin + "/")
+                        card = page.locator(".km-node-card", has_text="Uptime empty fixture")
+                        expect(card).to_contain_text("↑ 7.00 GB ↓ 9.00 GB")
+                        expect(card.locator(".km-ui-tips")).to_have_count(0)
                     finally:
                         browser.close()
                 checks.append("embedded admin history, hidden/empty node switching in desktop-light and mobile-dark with real authenticated APIs")
                 checks.append("a reboot, an IP change and the billing cycle from agent reports on both node pages; none shown to or requested by a visitor")
+                checks.append("a node's own warning on its card and in its table row until a report without one; neither sent nor shown to a visitor")
                 version = call("/api/version")["data"]
                 if previous_binary:
                     stop()

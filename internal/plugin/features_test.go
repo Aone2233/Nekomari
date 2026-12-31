@@ -412,6 +412,10 @@ func TestGetConfigurationMergesManifestDefaults(t *testing.T) {
 
 func TestGetConfigurationResolvesSelectorValues(t *testing.T) {
 	withTempDataDir(t)
+	t.Cleanup(func() {
+		dbcore.GetDBInstance().Delete(&models.Client{}, "uuid = ?", "node-a")
+		dbcore.GetDBInstance().Delete(&models.PingTask{}, 8)
+	})
 	if err := dbcore.GetDBInstance().Create(&models.Client{UUID: "node-a"}).Error; err != nil {
 		t.Fatal(err)
 	}

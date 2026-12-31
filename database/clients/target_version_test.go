@@ -3,22 +3,24 @@ package clients
 import (
 	"testing"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 )
 
 // newTargetVersionClient creates one client row in the shared test database and
-// returns its UUID. The rollout target is a per-node column, so every case needs
-// a real row to write it to.
+// removes it after the test. The rollout target is a per-node column, so every
+// case needs a real row to write it to.
 func newTargetVersionClient(t *testing.T, uuid string) {
 	t.Helper()
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:clients-target-version?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
 	if err := db.Create(&models.Client{UUID: uuid, Token: "token-" + uuid, Name: uuid}).Error; err != nil {
 		t.Fatalf("create client %s: %v", uuid, err)
 	}
+	t.Cleanup(func() {
+		if err := db.Delete(&models.Client{}, "uuid = ?", uuid).Error; err != nil {
+			t.Errorf("remove client %s: %v", uuid, err)
+		}
+	})
 }
 
 // A pinned target must survive as a row, because it is what makes a rollout

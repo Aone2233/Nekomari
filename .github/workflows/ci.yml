@@ -588,12 +588,20 @@ jobs:
           go test -race ./internal/sla
           go test -race ./database/accounts ./internal/attempts ./internal/sharelink ./web/api/public -count=10 -shuffle=on
           go test -race ./web/oauth/... ./web/security ./web/upload
-          go test -race ./internal/apikeys ./pkg/rpc ./web/api ./web/router
+          go test -race ./internal/apikeys ./pkg/rpc ./web/api
           # Each package shares one database. In the second pass each test has run after all
           # the others, so something left behind fails here whatever the order is.
-          go test -race ./web/api/admin ./web/rpc/jsonrpc -count=2 -shuffle=on
+          go test -race ./web/api/admin ./web/router ./web/rpc/jsonrpc -count=2 -shuffle=on
           go test -race ./database/clients ./web/agent ./web/api/client ./internal/server
           go test -race ./internal/clientguard ./web/api/terminal ./web/filemanager ./web/connection
+
+      - name: Run each test of the packages with a shared database alone
+        # A test that needs what an earlier one left fails only when it comes first, which the
+        # shuffled runs above hit now and then. Here every test comes first.
+        if: runner.os == 'Linux'
+        run: >-
+          bash script/go-test-alone.sh ./database/accounts ./web/api/admin ./web/api/public
+          ./web/router ./web/rpc/jsonrpc
 
       - name: Build server
         run: go build -o /dev/null .

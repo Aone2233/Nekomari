@@ -18,10 +18,17 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Chromium keeps Ctrl and Shift in the click that it makes of a space. Firefox does not.
+SPACE_LIKE_FIREFOX = """() => addEventListener('click', (event) => {
+    if (!event.isTrusted || event.detail || !(event.ctrlKey || event.shiftKey)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+}, true)"""
 
 
 class RemoteFileTreeBrowserTest(unittest.TestCase):
@@ -229,6 +236,123 @@ class RemoteFileTreeBrowserTest(unittest.TestCase):
             self.assertEqual(
                 menu.get_by_role("menuitem", name="Delete (2)", exact=True).count(), 1,
             )
+        finally:
+            page.close()
+
+    def test_the_menu_of_a_row_works_without_a_mouse(self):
+        page = self.open_page()
+        try:
+            readme = page.locator('[data-tree-path="/root/readme.txt"]')
+            menu = page.get_by_role("menu", name="Actions for readme.txt", exact=True)
+            for key in ("Shift+F10", "ContextMenu"):
+                readme.focus()
+                page.keyboard.press(key)
+                expect(menu.get_by_role("menuitem", name="Open in editor", exact=True)).to_be_focused()
+                self.assertIn("bg-[#264f78]", readme.get_attribute("class"))
+                # The keys of an open menu are not for the tree behind it.
+                page.keyboard.press("F2")
+                expect(readme.locator("input")).to_have_count(0)
+                page.keyboard.press("Escape")
+                expect(menu).to_have_count(0)
+                expect(readme).to_be_focused()
+
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("Enter")
+            expect(menu).to_have_count(0)
+            self.assertEqual(page.evaluate("treeFixture.opened()"), ["/root/readme.txt"])
+            expect(readme).to_be_focused()
+
+            # A field takes the focus while it is there. Its row has it again afterwards.
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("r")
+            page.keyboard.press("Enter")
+            field = readme.locator("input")
+            expect(field).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(field).to_have_count(0)
+            expect(readme).to_be_focused()
+
+            # Copied here, a file can be pasted into a folder.
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("c")
+            page.keyboard.press("Enter")
+            page.locator('[data-tree-path="/root/docs"]').focus()
+            page.keyboard.press("ContextMenu")
+            menu = page.get_by_role("menu", name="Actions for docs", exact=True)
+            expect(menu.get_by_role("menuitem", name="Copy here", exact=True)).to_be_enabled()
+            page.keyboard.press("Escape")
+
+            # With another name the row is another one. The tree has the focus, and no key gets lost.
+            readme.focus()
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("r")
+            page.keyboard.press("Enter")
+            expect(field).to_be_focused()
+            page.keyboard.press("Control+a")
+            page.keyboard.type("guide.txt")
+            page.keyboard.press("Enter")
+            page.locator('[data-tree-path="/root/guide.txt"]').wait_for()
+            expect(readme).to_have_count(0)
+            expect(page.get_by_test_id("tree").locator("> div")).to_be_focused()
+        finally:
+            page.close()
+
+    def test_several_files_are_selected_without_a_mouse(self):
+        page = self.open_page()
+        try:
+            page.evaluate(SPACE_LIKE_FIREFOX)
+            menu = page.get_by_role("menu")
+            # Folders come first.
+            docs, src, readme = (page.locator(f'[data-tree-path="/root/{name}"]') for name in ("docs", "src", "readme.txt"))
+            for row in (docs, readme):
+                row.focus()
+                page.keyboard.press("Control+Space")
+            page.keyboard.press("Shift+F10")
+            expect(menu).to_have_attribute("aria-label", "Actions for 2 selected items")
+            page.keyboard.press("Escape")
+            docs.focus()
+            page.keyboard.press("Shift+Space")
+            page.keyboard.press("Shift+F10")
+            expect(menu).to_have_attribute("aria-label", "Actions for 3 selected items")
+            self.assertIn("bg-[#264f78]", src.get_attribute("class"))
+            # No folder and no file was opened on the way.
+            self.assertEqual(self.list_paths(page), ["/root"])
+            self.assertEqual(page.evaluate("treeFixture.opened()"), [])
+        finally:
+            page.close()
+
+    def test_the_menu_of_the_folder_works_without_a_mouse(self):
+        page = self.open_page()
+        try:
+            menu = page.get_by_role("menu", name="Folder actions", exact=True)
+            tree = page.get_by_test_id("tree").locator("> div")
+            root = page.locator('[data-tree-path="/root"]')
+            for target in (tree, root):
+                target.focus()
+                page.keyboard.press("Shift+F10")
+                expect(menu.get_by_role("menuitem", name="New File", exact=True)).to_be_focused()
+                # The menu is right below the folder, not below the whole tree.
+                row = root.bounding_box()
+                self.assertAlmostEqual(menu.bounding_box()["y"], row["y"] + row["height"], delta=4)
+                page.keyboard.press("Escape")
+                expect(target).to_be_focused()
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("Enter")
+            field = page.locator("[data-tree-spacer] input")
+            expect(field).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(field).to_have_count(0)
+            # Nothing around the field takes the focus before the tree itself.
+            expect(tree).to_be_focused()
+            page.keyboard.press("Shift+F10")
+            page.keyboard.press("ArrowDown")
+            expect(menu.get_by_role("menuitem", name="New Folder", exact=True)).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(field).to_be_focused()
+            page.keyboard.type("old")
+            page.keyboard.press("Enter")
+            page.locator('[data-tree-path="/root/old"]').wait_for()
+            expect(tree).to_be_focused()
         finally:
             page.close()
 

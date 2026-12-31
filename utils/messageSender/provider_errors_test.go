@@ -35,11 +35,9 @@ func TestWithoutAddresses(t *testing.T) {
 	}
 }
 
-// testProviderErrors needs the open database of its caller. The senders are the real ones,
-// with an address where nothing answers.
+// The senders are the real ones, with an address where nothing answers.
 func testProviderErrors(t *testing.T) {
 	db := dbcore.GetDBInstance()
-	config.SetDb(db)
 	server := httptest.NewServer(nil)
 	address := server.URL
 	server.Close()

@@ -12,6 +12,7 @@ import (
 )
 
 func TestUploadSessionLimitAndRelease(t *testing.T) {
+	t.Chdir(t.TempDir()) // sessions are saved in ./data
 	resetUploadSessionsForTest()
 	t.Cleanup(resetUploadSessionsForTest)
 
@@ -34,6 +35,7 @@ func TestUploadSessionLimitAndRelease(t *testing.T) {
 }
 
 func TestUploadSessionMustMatchRequest(t *testing.T) {
+	t.Chdir(t.TempDir()) // sessions are saved in ./data
 	resetUploadSessionsForTest()
 	t.Cleanup(resetUploadSessionsForTest)
 

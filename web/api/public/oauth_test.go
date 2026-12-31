@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/database/accounts"
 	"github.com/Aone2233/nekomari/internal/attempts"
 	"github.com/Aone2233/nekomari/internal/config"
 	"github.com/Aone2233/nekomari/web/oauth"
@@ -49,17 +48,7 @@ func oauthTestInstance(t *testing.T, providerName, providerConfig string) {
 // check ends in a session instead of the "bind your account first" branch.
 func bindOAuthTestAccount(t *testing.T, username, ssoID string) {
 	t.Helper()
-	user, err := accounts.CreateAccount(username, "correct horse battery staple")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := accounts.BindingExternalAccount(user.UUID, ssoID); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = accounts.DeleteAccountByUsername(username)
-		_ = accounts.DeleteAllSessions()
-	})
+	bindOAuthTestAccountWith2FA(t, username, ssoID, "")
 }
 
 func oauthRouter() *gin.Engine {

@@ -93,6 +93,9 @@ const Tips: React.FC<TipsProps & React.HTMLAttributes<HTMLDivElement>> = ({
             ref={popoverRef}
             side={side}
             sideOffset={5}
+            // The default of 480px is wider than a phone. A node's warning has a line per problem.
+            maxWidth="min(480px, calc(100vw - 20px))"
+            className="whitespace-pre-line"
             onMouseEnter={!isMobile ? () => setIsOpen(true) : undefined}
             onMouseLeave={!isMobile ? () => setIsOpen(false) : undefined}
             onOpenAutoFocus={(event) => {

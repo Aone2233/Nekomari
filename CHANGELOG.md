@@ -78,6 +78,12 @@ Nekomari's own.
   a login that arrived while the setting could not be read went on as if passwords were allowed. It still
   needed the right password and, with 2FA, the code. Such a login now fails with `500`, creates no session
   and does not use up a try.
+- **A login could go unreported although messages about logins are on by default.** When the setting was
+  missing or could not be read, the login took it for off, and saved that if it was missing. It now goes by
+  the default. Without a notification method, a login no longer looks up its address for a message that
+  cannot be sent, and leaves no failure in the audit log.
+- **A test of plugin streams could fail on a busy machine.** Its time limit also counted how long the plugin's
+  script needed itself. It now counts only the waiting. Nothing changes in the panel.
 - **Anybody could fill the audit log by opening `/api/logout`.** Every request left a `logged out` line, also
   without a login, and lines stay for 30 days. Now only a logout that ends a session is recorded, and the line
   names the account. If the database fails during a logout, the panel says that the session has not ended;
@@ -105,6 +111,20 @@ Nekomari's own.
 - **No release recorded a public address change.** 1.8.28 announced that record, but the code that writes it
   sat in a function the panel no longer called. Changes are recorded from this version on; earlier ones
   cannot be recovered.
+- **The warning icon of a node never appeared.** An agent reports when it cannot read something or the last
+  backup has failed, and the node's card and its row in the table have an icon that opens this text. The panel
+  did not pass the text on, and the page would have dropped it as well. The icon now appears with the problem
+  and goes with it. Only administrators see it, because the text can name files on the server. An API key with
+  `nodes:read` finds it as `message` in `common:getNodesLatestStatus`. Help texts of this kind no longer run
+  off the screen of a phone.
+- **The menus of the file manager and its editor needed a right click.** Copying, cutting and pasting had no
+  other way. Shift+F10 and the menu key now open the menu of a file, a folder, an editor tab or the text. The
+  button at the end of a row opens the same menu, and the open folder has a button next to "Refresh". The
+  arrow keys move through a menu, Enter chooses and Escape closes it. The focus then goes back to where it
+  was, and it stays in the list when you open a folder or rename a file. A screen reader says what a menu is
+  for, in all five languages.
+- **"Copy here" and "Move here" on a folder did nothing and reported success.** The file manager pasted into the
+  folder that was open instead of the one you had chosen.
 - **Replacing an enabled plugin needed no second factor.** Enabling a plugin has asked for one since
   2026-12-09, on the reasoning that an installed package does nothing until it is enabled. A reinstall
   breaks that: the installer restarts an enabled plugin, and the approval covers its declared
@@ -227,17 +247,41 @@ Nekomari's own.
   export, certificate list and status badge, which release files and image tags to use, all documents, and the
   second licence for Nekomari's own additions. CI fails when the sections, tables or links of the two differ.
   Both now also name the macOS agents.
+- **49 tests of the server passed only because of the tests around them.** Run alone, twice or in another order,
+  they failed: they found what an earlier test had left in the database or in memory, or needed one to open
+  the database first. They clean up after themselves now, and six others no longer write into the source
+  tree. Nothing changes in the panel or the agent.
 - **The React Compiler's rules only warned contributors who asked.** `npm run lint` fails on all of them now.
   Nothing changes in the panel, and the compiler itself is still not used.
+- **Three scripts that change production machines were kept as records.** `docs/audits/` held two deployments
+  of the panel and the installer of an agent, all from September, and they would still have run. They are
+  gone, and the report of that day says what they did. The directory now has rules for what stays in it and
+  somebody who looks after it, and CI fails when such a script comes back. Nothing changes in the panel or
+  the agent.
+- **The dialogs of the terminal page were hard to use with a keyboard or a screen reader.** They belong to the
+  file manager and its editor: "Delete", "Permissions" or "Go to File", for example. After a dialog that came
+  from a menu, or that deleted the selected file, Tab began at the top of the page again; now you go on
+  where you were. A screen reader now says how many files match, that an action is still running and why a
+  value was refused. Until now, the path of a folder in "Go to File" and letters for a line number were
+  ignored without a word. The suggestions no longer cover the button you are on, and a mouse that nobody
+  touches no longer takes the selection away from the arrow keys. With the screen reader Orca in Chromium,
+  Enter did nothing from the second "Delete" or "Save changes?" on; it works every time now.
+- **Enter could delete a file although the focus was not on the "Delete" button.** A click on the text of
+  the question was enough: Enter then counted as a yes. It now has to be on the button.
+- **In a low window or at high zoom, the buttons of these dialogs were out of reach.** The dialogs scroll now,
+  and long paths wrap. The borders of the fields, the selected suggestion and the button you are on are
+  easier to see, also with the high-contrast colours of Windows. "Cancel" was English in every language, and
+  so was "OK" in "Go to File". "Permissions" now says which file it is about.
 - **The terminal page opened no terminal on a panel reached over plain HTTP.** It said that the servers could
   not be loaded. The page named its tabs with a browser function that exists only over HTTPS and on
   localhost. It now counts them, so terminals open under any address. HTTPS is still the better choice:
   over plain HTTP, what you type can be read on the way.
-- **CI failed on Windows for changes that had nothing to do with it.** One test limits the memory allocations of
-  an agent report, and on Windows the connections open on the test machine counted too. It now uses a fixed
-  number of connections, and the limit is 450 instead of 1000. The tests of the JSON-RPC methods and
-  of the admin API no longer depend on the order they run in, and CI runs them in a random one. Nothing
-  changes in the panel or the agent.
+- **CI failed for changes that had nothing to do with it.** One test limits the memory allocations of an agent
+  report, and on Windows the connections open on the test machine counted too. It now uses a fixed number of
+  connections, and the limit is 450 instead of 1000. Another counts what a logout writes. It failed in one
+  run out of 23, when no test before it had signed in and the panel saved a setting on top. The tests of the
+  JSON-RPC methods, the admin API, the login and the routes no longer depend on the order they run in. CI runs
+  them in a random one, and each of them alone. Nothing changes in the panel or the agent.
 
 ## [1.8.33] — 2026-12-26 (a warning that repeated, and a response the page never checked)
 

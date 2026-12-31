@@ -75,7 +75,10 @@ export function mergeLiveData(result: Record<string, any>, previous: LiveDataRes
       uptime: measured("uptime", record.uptime), process: measured("process", record.process),
       quality: record.quality, sampled_at: record.sampled_at, received_at: record.received_at,
       counter_epoch: record.counter_epoch, sample_interval_seconds: record.sample_interval_seconds,
-      message: "", updated_at: record.time ?? "",
+      // What the node says is wrong with itself. The server sends it to administrators only, and
+      // the cards show their warning for any text, so blank has to count as nothing.
+      message: typeof record.message === "string" && record.message.trim() ? record.message : "",
+      updated_at: record.time ?? "",
       // 只有在窗口内服务端才带这个对象；下一次响应没有它，记录就会被重建，徽标随之消失
       // （JSON.stringify 比较会看到这个字段从有到无）。
       maintenance: normalizeMaintenance(record.maintenance),

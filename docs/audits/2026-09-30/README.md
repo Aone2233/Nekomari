@@ -1,5 +1,12 @@
 # 2026-09-30 生产验收脚本
 
+> **这是当天的记录，不是操作手册。** 下面的命令只说明当时怎么做的，不要照着再执行一遍。
+> 2026-12-30 删除了这里会改动生产的三个脚本：`deploy-oc424-v164.sh`、`deploy-oc424-v165.sh` 和
+> `install-mac-canary.sh`。它们仍然能运行，而里面的主机、路径和版本都停留在当天。它们做过什么，见
+> [已执行部署与回滚证据](#已执行部署与回滚证据)；原文用
+> `git show ba75c5f9:docs/audits/2026-09-30/<文件名>` 查看。哪些内容留在这里，见 [审计目录说明](../README.md)；
+> 现在怎么部署，见 [`deploy/README.md`](../../../deploy/README.md)。
+
 这些脚本记录 OC424 v1.6.5 与 MAC-WAN v1.6.4 的一次限定范围验收，不是通用部署工具，也不是全网探针升级器。最终结果和身份见 `../../MONITORING-ACCURACY-FIXES-2026-09-30.md` 第 8 节。
 
 ## 范围与安全边界
@@ -10,7 +17,8 @@
 | `canary-panel.py` | OC424，具有面板数据库读取权限 | 只读 API/SQLite；record、analyze、boundary、boundary-check、ping-check、fleet |
 | `canary-runtime.py` | OC424，具有 Docker/数据库读取权限 | 只读检查版本、digest、挂载、认证、数据库与日志 |
 | `sao-interval-contract.cjs` | 本地 Node.js + SSH OC424 | 校验固定已部署 SAO 资产 SHA，再回放纯函数；不是在线图表数值验收 |
-| `deploy-oc424-v165.sh` | OC424，root | **变更生产**：停服务、完整备份、切换固定镜像；仅用于已执行的 v1.6.4 -> v1.6.5 升级审计 |
+| `live-evidence.py` | OC424，具有面板数据库读取权限 | 只读查询当天 10:00–11:30 的指标库 |
+| `sao-repair-repro.cjs` | 本地 Node.js + SSH OC424 | 用同一份固定资产复现修复前的缺陷 |
 
 - `canary-panel.py` 固定当前 MAC-WAN UUID，fleet/runtime 固定 10 个注册节点。`canary-kernel.py` 的三个物理挂载点和网卡排除前缀来自当时的 MAC-WAN 配置。环境变化应先复核脚本，不应放宽断言来制造通过。
 - API key 由现有 `deploy/nekomari_auth.py` 在 OC424 进程内读取，不打印、不复制到本地或浏览器。运行时把这个 helper 放到 canary 脚本同目录。不要输出数据库、token-file、完整服务配置或带认证头的请求。
@@ -111,7 +119,10 @@ node docs/audits/2026-09-30/sao-interval-contract.cjs
 
 ## 已执行部署与回滚证据
 
-`deploy-oc424-v165.sh` 要求旧 Compose 正好指向记录的 v1.6.4 digest，以及固定 v1.6.5 ARM64 image revision、Release 二进制和镜像内二进制 SHA 一致；当前已经升级，不应再次运行。脚本采用 stopped-write 完整备份，失败后恢复旧 Compose 并尝试重新启动，但回滚成功仍须重新验收。
+三个脚本当天都以 root 执行过，备份就是它们留下的；脚本现已删除（见文首）：
+
+- `deploy-oc424-v164.sh` 与 `deploy-oc424-v165.sh`：先核对 ARM64 镜像、Release 二进制和镜像内二进制的 SHA 一致，并要求旧 Compose 正好指向上一个版本（v1.6.5 时还要求固定的 digest 和 image revision）；然后停面板、完整备份 Compose 与数据、检查两个数据库、切换到固定镜像。失败时恢复旧 Compose 并尝试重新启动，但回滚成功仍须重新验收。
+- `install-mac-canary.sh`：核对新探针二进制的 SHA，备份旧二进制、unit、凭据文件和流量状态，再换上带 `cap_net_raw` 的新二进制。失败时换回旧二进制。
 
 - 面板停写备份：`/opt/nekomari/backups/v1.6.4-before-v1.6.5-20260930T122413Z`。
 - MAC-WAN 升级前备份：`/home/macos/nekomari-agent/backups/agent-before-v1.6.4-20260930T111631Z`。

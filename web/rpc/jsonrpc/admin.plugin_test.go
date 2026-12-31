@@ -248,12 +248,12 @@ func TestAdminPluginAuditCoversFailures(t *testing.T) {
 	}
 }
 
-// withTempPluginDir redirects plugin.DataDir for the duration of a test.
+// withTempPluginDir redirects the directories of plugins and of their data for the duration of a test.
 func withTempPluginDir(t *testing.T) {
 	t.Helper()
-	old := plugin.DataDir
-	plugin.DataDir = t.TempDir()
-	t.Cleanup(func() { plugin.DataDir = old })
+	old, oldStorage := plugin.DataDir, plugin.StorageDir
+	plugin.DataDir, plugin.StorageDir = t.TempDir(), t.TempDir()
+	t.Cleanup(func() { plugin.DataDir, plugin.StorageDir = old, oldStorage })
 }
 
 // installTestPlugin writes a one-file plugin ZIP and installs it.

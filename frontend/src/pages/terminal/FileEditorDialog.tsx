@@ -64,6 +64,7 @@ import {
   FileContextMenu,
   type ContextMenuItemConfig,
 } from "./FileContextMenu";
+import { fileMenuLabel, isMenuKey } from "./fileMenu";
 import { useContextMenu } from "./useContextMenu";
 import RemoteFileTree from "./RemoteFileTree";
 import ConfirmDialog from "./ConfirmDialog";
@@ -188,6 +189,7 @@ interface EditorTabItemProps {
   onActivate: (path: string) => void;
   onRequestClose: (path: string) => void;
   onContextMenu: (event: ReactMouseEvent<HTMLDivElement>, path: string) => void;
+  onMenuKey: (tab: Element, path: string) => void;
 }
 
 const EditorTabItem = ({
@@ -196,6 +198,7 @@ const EditorTabItem = ({
   onActivate,
   onRequestClose,
   onContextMenu,
+  onMenuKey,
 }: EditorTabItemProps) => {
   const { t } = useTranslation();
   const {
@@ -232,6 +235,12 @@ const EditorTabItem = ({
       onContextMenu={(event) => {
         event.preventDefault();
         onContextMenu(event, document.path);
+      }}
+      onKeyDown={(event) => {
+        if (!isMenuKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onMenuKey(event.currentTarget, document.path);
       }}
       title={document.path}
     >
@@ -363,9 +372,10 @@ const FileEditorDialog = ({
   const [textContextMenu, setTextContextMenu] = useState<ContextMenuPosition | null>(null);
   const [statusMenuKind, setStatusMenuKind] = useState<StatusMenuKind | null>(null);
   const [statusContextMenuItems, setStatusContextMenuItems] = useState<ContextMenuItemConfig[]>([]);
+  const [statusMenuLabel, setStatusMenuLabel] = useState("");
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickOpenQuery, setQuickOpenQuery] = useState("");
-  const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[]>([]);
+  const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[] | null>(null);
   const [quickOpenWasActive, setQuickOpenWasActive] = useState(false);
   const [positionOpen, setPositionOpen] = useState(false);
   const [positionLine, setPositionLine] = useState("1");
@@ -413,7 +423,7 @@ const FileEditorDialog = ({
     startWidth: number;
     maxWidth: number;
   } | null>(null);
-  const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } = useContextMenu();
+  const { contextMenuPosition, contextMenuOpen, openContextMenu, openContextMenuAt, closeContextMenu } = useContextMenu();
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -445,7 +455,7 @@ const FileEditorDialog = ({
   const quickOpenActive = open && quickOpenOpen;
   if (quickOpenWasActive !== quickOpenActive) {
     setQuickOpenWasActive(quickOpenActive);
-    setQuickOpenSuggestions([]);
+    setQuickOpenSuggestions(null);
   }
   useEffect(() => {
     if (!open || !quickOpenOpen) return;
@@ -1062,6 +1072,19 @@ const FileEditorDialog = ({
       setTextContextMenu({ x: event.clientX, y: event.clientY });
     };
     editorDom?.addEventListener("contextmenu", handleContextMenu);
+    // Shift+F10 would open Monaco's own menu, which is turned off, and nothing else.
+    editor.onKeyDown((event) => {
+      if (!isMenuKey(event.browserEvent)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const box = editorDom?.getBoundingClientRect();
+      const position = editor.getPosition();
+      const cursor = position && editor.getScrolledVisiblePosition(position);
+      const x = (box?.left ?? 0) + (cursor?.left ?? 0);
+      const above = (box?.top ?? 0) + (cursor?.top ?? 0);
+      updateEditorState();
+      setTextContextMenu({ x, y: above + (cursor?.height ?? 0), above, byKeyboard: true });
+    });
     editor.onDidDispose(() => {
       editorDom?.removeEventListener("contextmenu", handleContextMenu);
     });
@@ -1092,15 +1115,16 @@ const FileEditorDialog = ({
     setPositionOpen(true);
   }, [cursor.column, cursor.line]);
 
+  const validatePosition = (value: string) => Number.isNaN(Number.parseInt(value, 10))
+    ? t("file_manager.editor.enter_number", "Enter a whole number.")
+    : undefined;
+
   const submitPosition = useCallback(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
     if (!editor || !model) return;
-    const requestedLine = Number.parseInt(positionLine, 10);
-    const requestedColumn = Number.parseInt(positionColumn, 10);
-    if (!Number.isFinite(requestedLine) || !Number.isFinite(requestedColumn)) return;
-    const lineNumber = Math.min(Math.max(1, requestedLine), model.getLineCount());
-    const column = Math.min(Math.max(1, requestedColumn), model.getLineMaxColumn(lineNumber));
+    const lineNumber = Math.min(Math.max(1, Number.parseInt(positionLine, 10)), model.getLineCount());
+    const column = Math.min(Math.max(1, Number.parseInt(positionColumn, 10)), model.getLineMaxColumn(lineNumber));
     editor.setPosition({ lineNumber, column });
     editor.revealPositionInCenter({ lineNumber, column });
     setCursor({ line: lineNumber, column });
@@ -1281,16 +1305,12 @@ const FileEditorDialog = ({
   // because every entry closes it.
   const openStatusMenu = useCallback(
     (kind: StatusMenuKind, event: ReactMouseEvent<HTMLButtonElement>) => {
-      const rect = event.currentTarget.getBoundingClientRect();
-      openContextMenu({
-        clientX: rect.left,
-        clientY: rect.bottom + 2,
-        preventDefault: () => {},
-      });
+      openContextMenuAt(event.currentTarget, event.detail === 0);
       setStatusContextMenuItems(buildStatusContextMenuItems(kind));
+      setStatusMenuLabel(event.currentTarget.textContent ?? "");
       setStatusMenuKind(kind);
     },
-    [buildStatusContextMenuItems, openContextMenu],
+    [buildStatusContextMenuItems, openContextMenuAt],
   );
 
   useEffect(() => {
@@ -1501,6 +1521,8 @@ const FileEditorDialog = ({
       role="dialog"
       aria-modal="false"
       aria-label={activeDocument?.path ?? t("file_manager.editor.title", "File editor")}
+      // Takes the focus when the tab that had it is closed.
+      tabIndex={-1}
     >
       <div className="sr-only">
           {t("file_manager.editor.title", "File editor")}
@@ -1696,6 +1718,10 @@ const FileEditorDialog = ({
                           setTabContextPath(path);
                           openContextMenu(event);
                         }}
+                        onMenuKey={(tab, path) => {
+                          setTabContextPath(path);
+                          openContextMenuAt(tab, true);
+                        }}
                       />
                     ))}
                   </div>
@@ -1706,6 +1732,7 @@ const FileEditorDialog = ({
                 open={contextMenuOpen}
                 position={contextMenuPosition}
                 items={buildTabContextMenuItems(tabContextPath)}
+                label={fileMenuLabel(t, documents.filter((document) => document.path === tabContextPath))}
                 onOpenChange={(open) => {
                   if (!open) {
                     closeContextMenu();
@@ -1718,6 +1745,7 @@ const FileEditorDialog = ({
                 open={textContextMenu !== null}
                 position={textContextMenu}
                 items={buildTextContextMenuItems()}
+                label={t("file_manager.editor.menu.edit", "Edit")}
                 onOpenChange={(open) => {
                   if (!open) setTextContextMenu(null);
                 }}
@@ -1727,6 +1755,7 @@ const FileEditorDialog = ({
                 open={statusMenuKind !== null}
                 position={contextMenuOpen ? contextMenuPosition : null}
                 items={statusContextMenuItems}
+                label={statusMenuLabel}
                 onOpenChange={(open) => {
                   if (!open) {
                     closeContextMenu();
@@ -1743,6 +1772,9 @@ const FileEditorDialog = ({
                   placeholder: t("file_manager.editor.go_to_placeholder", "Enter a file path"),
                   value: quickOpenQuery,
                   suggestions: quickOpenSuggestions,
+                  validate: (value) => !value.trim() || value.trim().endsWith("/")
+                    ? t("file_manager.editor.enter_file", "Enter the path of a file, not of a folder.")
+                    : undefined,
                   onChange: setQuickOpenQuery,
                   onSelectSuggestion: (value) => {
                     if (value.endsWith("/")) {
@@ -1754,10 +1786,9 @@ const FileEditorDialog = ({
                   },
                 }]}
                 autoHighlight
+                confirmLabel={t("file_manager.open", "Open")}
                 onSubmit={() => {
-                  const value = quickOpenQuery.trim();
-                  if (!value || value.endsWith("/")) return;
-                  void openQuickPath(value);
+                  void openQuickPath(quickOpenQuery.trim());
                   setQuickOpenOpen(false);
                 }}
                 onCancel={() => setQuickOpenOpen(false)}
@@ -1771,12 +1802,14 @@ const FileEditorDialog = ({
                     key: "line",
                     label: t("file_manager.editor.line", "Line"),
                     value: positionLine,
+                    validate: validatePosition,
                     onChange: setPositionLine,
                   },
                   {
                     key: "column",
                     label: t("file_manager.editor.column", "Column"),
                     value: positionColumn,
+                    validate: validatePosition,
                     onChange: setPositionColumn,
                   },
                 ]}

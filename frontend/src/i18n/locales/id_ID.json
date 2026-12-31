@@ -600,6 +600,8 @@
       "empty": "Buka file dari Explorer",
       "encoding_failed": "Tidak dapat mendekode file dengan encoding ini",
       "encoding_hint": "Encoding teks (terdeteksi otomatis saat dibuka)",
+      "enter_file": "Masukkan jalur file, bukan folder.",
+      "enter_number": "Masukkan bilangan bulat.",
       "explorer": "Explorer",
       "fullscreen": "Alihkan Layar Penuh",
       "go_to": "Buka File",
@@ -641,6 +643,7 @@
       "word_wrap": "Bungkus Kata"
     },
     "empty": "Direktori ini kosong",
+    "folder_actions": "Tindakan folder",
     "group": "Grup",
     "load_failed": "Gagal memuat pengelola file",
     "loading": "Memuat...",
@@ -659,12 +662,14 @@
     "permissions": "Izin dan Pemilik",
     "rename": "Ubah Nama",
     "root_unavailable": "Akar sistem file tidak tersedia",
+    "row_actions": "Tindakan untuk {{name}}",
     "save_failed": "Gagal menyimpan file",
     "search": "Cari",
     "search_content": "Cari isi file",
     "search_failed": "Pencarian gagal",
     "search_placeholder": "Cari file",
     "search_results": "{{count}} hasil",
+    "selection_actions": "Tindakan untuk {{count}} item yang dipilih",
     "title": "Pengelola File",
     "upload": "Unggah",
     "upload_canceled": "Unggah dibatalkan",
@@ -678,7 +683,8 @@
     "upload_complete": "Unggah selesai",
     "upload_destination": "ke",
     "upload_failed": "Unggah gagal",
-    "uploading": "Mengunggah"
+    "uploading": "Mengunggah",
+    "working": "Memproses..."
   },
   "go_to_home": "Kembali ke Beranda",
   "install": {

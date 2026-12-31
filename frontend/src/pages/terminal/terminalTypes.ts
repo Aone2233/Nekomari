@@ -19,6 +19,10 @@ export type CloseMode = "current" | "left" | "right" | "others";
 export interface ContextMenuPosition {
   x: number;
   y: number;
+  /** Where the menu ends when there is no room for it below `y`, so that it does not cover its button. */
+  above?: number;
+  /** A key asked for the menu, so the next one is meant for its first entry. */
+  byKeyboard?: boolean;
 }
 
 export const TAB_COLORS = [

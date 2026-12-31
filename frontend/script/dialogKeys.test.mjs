@@ -36,6 +36,16 @@ test('Enter on the dialog surface is still a confirmation', () => {
   assert.equal(shouldSubmitOnEnter({ key: 'Enter' }, options), true);
 });
 
+test('what cannot be undone is not confirmed on the dialog surface', () => {
+  // A click on the text focuses the dialog itself, and so does reading it with the arrow
+  // keys when caret browsing is on. Enter there used to delete the file.
+  const destructive = { submitting: false, destructive: true };
+  assert.equal(shouldSubmitOnEnter(enterOn('DIV'), destructive), false);
+  assert.equal(shouldSubmitOnEnter({ key: 'Enter' }, destructive), false);
+  assert.equal(shouldSubmitOnEnter(enterOn('BUTTON'), destructive), false);
+  assert.equal(shouldSubmitOnEnter(enterOn('INPUT'), destructive), true);
+});
+
 test('other keys and an in-flight submission never confirm', () => {
   assert.equal(shouldSubmitOnEnter(enterOn('DIV'), { submitting: true }), false);
   assert.equal(shouldSubmitOnEnter({ key: 'Escape', target: { tagName: 'DIV' } }, options), false);
