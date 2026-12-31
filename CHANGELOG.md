@@ -102,6 +102,8 @@ Nekomari's own.
   arrow keys move through a menu, Enter chooses and Escape closes it. The focus then goes back to where it
   was, and it stays in the list when you open a folder or rename a file. A screen reader says what a menu is
   for, in all five languages.
+- **"Copy here" and "Move here" on a folder did nothing and reported success.** The file manager pasted into the
+  folder that was open instead of the one you had chosen.
 - **Replacing an enabled plugin needed no second factor.** Enabling a plugin has asked for one since
   2026-12-09, on the reasoning that an installed package does nothing until it is enabled. A reinstall
   breaks that: the installer restarts an enabled plugin, and the approval covers its declared

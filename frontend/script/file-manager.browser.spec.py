@@ -486,6 +486,28 @@ class FileManagerBrowserTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_a_folder_takes_files_without_being_opened(self):
+        page = self.open_page()
+        try:
+            file_button = page.get_by_role("button", name="Actions for alpha.txt", exact=True)
+            folder_button = page.get_by_role("button", name="Actions for drafts", exact=True)
+            for action, paste, method in (("Copy", "Copy here", "fileCopy"), ("Cut", "Move here", "fileMove")):
+                self.tab_to(page, file_button)
+                page.keyboard.press("Enter")
+                self.choose(page, action)
+                self.tab_to(page, folder_button)
+                page.keyboard.press("Enter")
+                self.choose(page, paste)
+                expect(folder_button).to_be_focused()
+                self.assertEqual(self.params(page, method),
+                                 [{"uuid": "A", "source": "/alpha.txt", "destination": "/drafts/alpha.txt"}])
+            # The file is gone from the open folder, which is still the same one.
+            expect(file_button).to_have_count(0)
+            expect(page.get_by_role("group", name="/", exact=True)).to_have_count(1)
+            expect(folder_button).to_be_focused()
+        finally:
+            page.close()
+
     def test_the_keys_of_a_menu(self):
         page = self.open_page()
         try:

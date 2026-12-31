@@ -509,12 +509,12 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
     setRenameValue("");
   }, [keepFocus]);
 
-  const pasteClipboard = useCallback(async () => {
+  const pasteClipboard = useCallback(async (directory = currentPath) => {
     if (!uuid || !clipboardSource) return;
     setSubmitting(true);
     try {
       for (const source of clipboardSource.paths) {
-        const target = joinRemotePath(currentPath, remoteBasename(source));
+        const target = joinRemotePath(directory, remoteBasename(source));
         if (target.toLowerCase() === source.toLowerCase()) continue;
         if (clipboardSource.cut) {
           await fileService.move(source, target);
@@ -612,7 +612,7 @@ const FileManagerPanel = ({ uuid }: FileManagerPanelProps) => {
         { key: "copy-path", label: multiple ? t("file_manager.copy_paths", "Copy paths") : t("file_manager.copy_path", "Copy path"), icon: <Copy size={14} />, onSelect: () => void copySelectedPaths(activeSelection) },
         { key: "cut", label: multiple ? `${t("file_manager.cut", "Cut")} (${activeSelection.length})` : t("file_manager.cut", "Cut"), icon: <Scissors size={14} />, onSelect: () => beginClipboard(activeSelection, true) },
         ...(!file.is_dir ? [] : [
-          { key: "paste", label: clipboardSource ? (clipboardSource.cut ? t("file_manager.move_here", "Move here") : t("file_manager.copy_here", "Copy here")) : t("file_manager.paste", "Paste"), icon: <FolderInput size={14} />, disabled: !clipboardSource, onSelect: () => void pasteClipboard() },
+          { key: "paste", label: clipboardSource ? (clipboardSource.cut ? t("file_manager.move_here", "Move here") : t("file_manager.copy_here", "Copy here")) : t("file_manager.paste", "Paste"), icon: <FolderInput size={14} />, disabled: !clipboardSource, onSelect: () => void pasteClipboard(file.path) },
         ]),
         ...(multiple ? [] : [
           { key: "rename", label: t("file_manager.rename", "Rename"), icon: <Pencil size={14} />, separatorBefore: true, onSelect: () => {
