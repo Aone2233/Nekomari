@@ -110,6 +110,38 @@ test('an empty maintenance object still means the node is inside a window', () =
   assert.deepEqual({ ...live.data.data.node.maintenance }, {});
 });
 
+test('what a node says is wrong with itself reaches its card, and leaves with the problem', () => {
+  const { mergeLiveData } = load(path.join(root, '../utils/liveData.ts'));
+  // As the agent writes it: one line per problem, each with its line break.
+  const message = 'failed to get uptime: permission denied\nbackup status: disk full\n';
+  const input = { node: { client: 'node', online: true, cpu: 5, message } };
+
+  const troubled = mergeLiveData(input, null);
+  assert.equal(troubled.data.data.node.message, message);
+  // The same problem again must not cost the card a render.
+  assert.equal(mergeLiveData(input, troubled), troubled);
+
+  // Another problem replaces it, although no measured value has changed.
+  input.node.message = 'backup status: disk full';
+  const other = mergeLiveData(input, troubled);
+  assert.equal(other.data.data.node.message, 'backup status: disk full');
+
+  // The node has recovered: its next report has no message, so the server leaves the key out.
+  delete input.node.message;
+  const recovered = mergeLiveData(input, other);
+  assert.notEqual(recovered, other);
+  assert.equal(recovered.data.data.node.message, '');
+  assert.equal(recovered.data.data.node.cpu.usage, 5);
+});
+
+test('only text counts as a message, or a card would warn about nothing', () => {
+  const { mergeLiveData } = load(path.join(root, '../utils/liveData.ts'));
+  for (const message of ['', ' ', '\n', null, undefined, 0, 1, true, {}, ['text']]) {
+    const live = mergeLiveData({ node: { client: 'node', online: true, message } }, null);
+    assert.equal(live.data.data.node.message, '', JSON.stringify(message));
+  }
+});
+
 // Exercise real React context identity across the new module boundaries. Effects
 // intentionally do not run in SSR; HTTP/connection lifecycles are separate tests.
 for (const [name, provider, hook, field] of [

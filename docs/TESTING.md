@@ -105,6 +105,12 @@ every admin page other than `dashboard` and `log` still has **no** browser
 coverage, and changes there rest on the type checker, lint, the unit tests and
 the build.
 
+A fixture also answers in the server's place, so it cannot show that the server
+leaves a field out. That was half of why the warning icon of a node never appeared,
+and the other half was in the page. `uptime-history.spec.py` therefore sends a
+warning to a real panel, as an agent does, and looks for the icon as an administrator
+and as a visitor.
+
 `npm run lint` enforces the React Compiler rules, in `src/` and in the fixtures under
 `script/`. `npm run audit:compiler` checks `src/` once more with the list the plugin
 recommends, whatever `eslint.config.js` says. Neither compiles anything.
