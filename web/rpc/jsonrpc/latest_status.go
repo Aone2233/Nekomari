@@ -46,8 +46,12 @@ type latestStatusRecord struct {
 	// A status page uses it to render "maintenance" instead of "down"; the field
 	// is omitted otherwise so a caller that does not know it sees no change.
 	Maintenance *latestMaintenanceStatus `json:"maintenance,omitempty"`
-	Uptime      *int64                   `json:"uptime"`
-	Ping        map[string]pingStat      `json:"ping"`
+	// Message is what the node says is wrong with itself, one problem per line, such as a
+	// failed backup. getNodesLatestStatus fills it only for callers who may see private nodes:
+	// the text can hold a path on the server or whatever the operator's backup script wrote.
+	Message string              `json:"message,omitempty"`
+	Uptime  *int64              `json:"uptime"`
+	Ping    map[string]pingStat `json:"ping"`
 }
 
 // latestMaintenanceStatus is the maintenance-window state of one node at the

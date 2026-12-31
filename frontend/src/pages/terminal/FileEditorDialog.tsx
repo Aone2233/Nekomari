@@ -64,6 +64,7 @@ import {
   FileContextMenu,
   type ContextMenuItemConfig,
 } from "./FileContextMenu";
+import { fileMenuLabel, isMenuKey } from "./fileMenu";
 import { useContextMenu } from "./useContextMenu";
 import RemoteFileTree from "./RemoteFileTree";
 import ConfirmDialog from "./ConfirmDialog";
@@ -188,6 +189,7 @@ interface EditorTabItemProps {
   onActivate: (path: string) => void;
   onRequestClose: (path: string) => void;
   onContextMenu: (event: ReactMouseEvent<HTMLDivElement>, path: string) => void;
+  onMenuKey: (tab: Element, path: string) => void;
 }
 
 const EditorTabItem = ({
@@ -196,6 +198,7 @@ const EditorTabItem = ({
   onActivate,
   onRequestClose,
   onContextMenu,
+  onMenuKey,
 }: EditorTabItemProps) => {
   const { t } = useTranslation();
   const {
@@ -232,6 +235,12 @@ const EditorTabItem = ({
       onContextMenu={(event) => {
         event.preventDefault();
         onContextMenu(event, document.path);
+      }}
+      onKeyDown={(event) => {
+        if (!isMenuKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onMenuKey(event.currentTarget, document.path);
       }}
       title={document.path}
     >
@@ -363,6 +372,7 @@ const FileEditorDialog = ({
   const [textContextMenu, setTextContextMenu] = useState<ContextMenuPosition | null>(null);
   const [statusMenuKind, setStatusMenuKind] = useState<StatusMenuKind | null>(null);
   const [statusContextMenuItems, setStatusContextMenuItems] = useState<ContextMenuItemConfig[]>([]);
+  const [statusMenuLabel, setStatusMenuLabel] = useState("");
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickOpenQuery, setQuickOpenQuery] = useState("");
   const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[] | null>(null);
@@ -413,7 +423,7 @@ const FileEditorDialog = ({
     startWidth: number;
     maxWidth: number;
   } | null>(null);
-  const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } = useContextMenu();
+  const { contextMenuPosition, contextMenuOpen, openContextMenu, openContextMenuAt, closeContextMenu } = useContextMenu();
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -1062,6 +1072,19 @@ const FileEditorDialog = ({
       setTextContextMenu({ x: event.clientX, y: event.clientY });
     };
     editorDom?.addEventListener("contextmenu", handleContextMenu);
+    // Shift+F10 would open Monaco's own menu, which is turned off, and nothing else.
+    editor.onKeyDown((event) => {
+      if (!isMenuKey(event.browserEvent)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const box = editorDom?.getBoundingClientRect();
+      const position = editor.getPosition();
+      const cursor = position && editor.getScrolledVisiblePosition(position);
+      const x = (box?.left ?? 0) + (cursor?.left ?? 0);
+      const above = (box?.top ?? 0) + (cursor?.top ?? 0);
+      updateEditorState();
+      setTextContextMenu({ x, y: above + (cursor?.height ?? 0), above, byKeyboard: true });
+    });
     editor.onDidDispose(() => {
       editorDom?.removeEventListener("contextmenu", handleContextMenu);
     });
@@ -1282,16 +1305,12 @@ const FileEditorDialog = ({
   // because every entry closes it.
   const openStatusMenu = useCallback(
     (kind: StatusMenuKind, event: ReactMouseEvent<HTMLButtonElement>) => {
-      const rect = event.currentTarget.getBoundingClientRect();
-      openContextMenu({
-        clientX: rect.left,
-        clientY: rect.bottom + 2,
-        preventDefault: () => {},
-      });
+      openContextMenuAt(event.currentTarget, event.detail === 0);
       setStatusContextMenuItems(buildStatusContextMenuItems(kind));
+      setStatusMenuLabel(event.currentTarget.textContent ?? "");
       setStatusMenuKind(kind);
     },
-    [buildStatusContextMenuItems, openContextMenu],
+    [buildStatusContextMenuItems, openContextMenuAt],
   );
 
   useEffect(() => {
@@ -1699,6 +1718,10 @@ const FileEditorDialog = ({
                           setTabContextPath(path);
                           openContextMenu(event);
                         }}
+                        onMenuKey={(tab, path) => {
+                          setTabContextPath(path);
+                          openContextMenuAt(tab, true);
+                        }}
                       />
                     ))}
                   </div>
@@ -1709,6 +1732,7 @@ const FileEditorDialog = ({
                 open={contextMenuOpen}
                 position={contextMenuPosition}
                 items={buildTabContextMenuItems(tabContextPath)}
+                label={fileMenuLabel(t, documents.filter((document) => document.path === tabContextPath))}
                 onOpenChange={(open) => {
                   if (!open) {
                     closeContextMenu();
@@ -1721,6 +1745,7 @@ const FileEditorDialog = ({
                 open={textContextMenu !== null}
                 position={textContextMenu}
                 items={buildTextContextMenuItems()}
+                label={t("file_manager.editor.menu.edit", "Edit")}
                 onOpenChange={(open) => {
                   if (!open) setTextContextMenu(null);
                 }}
@@ -1730,6 +1755,7 @@ const FileEditorDialog = ({
                 open={statusMenuKind !== null}
                 position={contextMenuOpen ? contextMenuPosition : null}
                 items={statusContextMenuItems}
+                label={statusMenuLabel}
                 onOpenChange={(open) => {
                   if (!open) {
                     closeContextMenu();

@@ -364,7 +364,8 @@ func getNodesLatestStatus(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 	}
 
 	// Hidden 过滤
-	if meta.Principal == nil || !meta.Principal.CanReadPrivateNodes() {
+	private := meta.Principal != nil && meta.Principal.CanReadPrivateNodes()
+	if !private {
 		hidden, err := clients.HiddenClients()
 		if err != nil {
 			return nil, rpc.MakeError(rpc.InternalError, "Failed to get client info", err.Error())
@@ -419,6 +420,9 @@ func getNodesLatestStatus(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 		// nil outside a window: the field is omitted, so callers that predate it
 		// see exactly the response they saw before.
 		record.Maintenance = maintenanceStatusFor(now, uuid)
+		if private {
+			record.Message = rep.Message
+		}
 		respMap[uuid] = record
 	}
 
