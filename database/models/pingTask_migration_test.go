@@ -14,6 +14,7 @@ func TestPingFamilyMigrationPreservesLegacyRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeAfterTest(t, db)
 	if err := db.Exec(`CREATE TABLE ping_tasks (id integer primary key autoincrement, name text not null,
 		clients text, all_clients numeric not null default false, type text not null default 'icmp',
 		target text not null, reference text not null default '', interval integer not null default 60,

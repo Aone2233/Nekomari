@@ -3,6 +3,8 @@ package jsonrpc
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -16,7 +18,19 @@ import (
 	"github.com/google/uuid"
 )
 
+// Run in a child process: removing a node deletes its metrics in the background, and while that
+// goes on, the metric store refuses the pings that the next test writes.
 func TestAdminRemoveClientCleansEventQueueOnlyAfterDatabaseSuccess(t *testing.T) {
+	const childKey = "NEKOMARI_TEST_REMOVE_CLIENT"
+	if os.Getenv(childKey) == "" {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAdminRemoveClientCleansEventQueueOnlyAfterDatabaseSuccess$")
+		child.Env = append(os.Environ(), childKey+"=1")
+		if output, err := child.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, output)
+		}
+		return
+	}
+
 	db := dbcore.GetDBInstance()
 	for _, route := range []string{"rpc-handler", "rest-bridge", "database-failure"} {
 		t.Run(route, func(t *testing.T) {

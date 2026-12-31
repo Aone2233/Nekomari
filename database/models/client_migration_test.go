@@ -19,6 +19,7 @@ func TestAutoMigrateAddsTheRolloutTargetColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+	closeAfterTest(t, db)
 	// The pre-rollout shape: identity and version only.
 	if err := db.Exec(`CREATE TABLE clients (
 		uuid TEXT PRIMARY KEY,

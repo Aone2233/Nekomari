@@ -4,17 +4,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Aone2233/nekomari/cmd/flags"
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 )
 
 func TestClearTaskResultsByTimeBeforeUsesUTCTimeValue(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:task_cleanup_time?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
-
 	taskID := "task-cleanup-time"
+	t.Cleanup(func() {
+		db.Delete(&models.TaskResult{}, "task_id = ?", taskID)
+		db.Delete(&models.Task{}, "task_id = ?", taskID)
+	})
 	if err := db.Create(&models.Task{TaskId: taskID, Command: "true"}).Error; err != nil {
 		t.Fatalf("create task: %v", err)
 	}
@@ -41,19 +41,27 @@ func TestClearTaskResultsByTimeBeforeUsesUTCTimeValue(t *testing.T) {
 	}
 }
 
-func TestGetAllPingTasksOrdersByWeightThenID(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:ping_task_order?mode=memory&cache=shared"
+// createPingTasks stores the tasks, which get their IDs, and removes them after the test.
+func createPingTasks(t *testing.T, tasks []models.PingTask) {
+	t.Helper()
 	db := dbcore.GetDBInstance()
+	if err := db.Create(&tasks).Error; err != nil {
+		t.Fatalf("create ping tasks: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Delete(&tasks).Error; err != nil {
+			t.Errorf("remove ping tasks: %v", err)
+		}
+	})
+}
 
+func TestGetAllPingTasksOrdersByWeightThenID(t *testing.T) {
 	tasks := []models.PingTask{
 		{Name: "third", Weight: 2, Type: "icmp", Target: "third.example", Interval: 60},
 		{Name: "first", Weight: 0, Type: "icmp", Target: "first.example", Interval: 60},
 		{Name: "second", Weight: 0, Type: "icmp", Target: "second.example", Interval: 60},
 	}
-	if err := db.Create(&tasks).Error; err != nil {
-		t.Fatalf("create ping tasks: %v", err)
-	}
+	createPingTasks(t, tasks)
 
 	ordered, err := GetAllPingTasks()
 	if err != nil {
@@ -68,17 +76,12 @@ func TestGetAllPingTasksOrdersByWeightThenID(t *testing.T) {
 }
 
 func TestUpdatePingTaskOrderAllowsUnchangedWeights(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:ping_task_update_order?mode=memory&cache=shared"
 	db := dbcore.GetDBInstance()
-
 	items := []models.PingTask{
 		{Name: "first", Weight: 0, Type: "icmp", Target: "first.example", Interval: 60},
 		{Name: "second", Weight: 1, Type: "icmp", Target: "second.example", Interval: 60},
 	}
-	if err := db.Create(&items).Error; err != nil {
-		t.Fatalf("create ping tasks: %v", err)
-	}
+	createPingTasks(t, items)
 
 	if err := UpdatePingTaskOrder(map[uint]int{
 		items[0].Id: 0,
@@ -100,18 +103,12 @@ func TestUpdatePingTaskOrderAllowsUnchangedWeights(t *testing.T) {
 }
 
 func TestGetPingTasksByClientOrdersByWeightThenID(t *testing.T) {
-	flags.DatabaseType = flags.DatabaseTypeSQLite
-	flags.DatabaseFile = "file:ping_task_client_order?mode=memory&cache=shared"
-	db := dbcore.GetDBInstance()
-
 	items := []models.PingTask{
 		{Name: "third", Weight: 2, Clients: models.StringArray{"node-a"}, Type: "icmp", Target: "third.example", Interval: 60},
 		{Name: "first", Weight: 0, Clients: models.StringArray{"node-a"}, Type: "icmp", Target: "first.example", Interval: 60},
 		{Name: "other", Weight: 1, Clients: models.StringArray{"node-b"}, Type: "icmp", Target: "other.example", Interval: 60},
 	}
-	if err := db.Create(&items).Error; err != nil {
-		t.Fatalf("create ping tasks: %v", err)
-	}
+	createPingTasks(t, items)
 
 	ordered := GetPingTasksByClient("node-a")
 	if len(ordered) != 2 || ordered[0].Id != items[1].Id || ordered[1].Id != items[0].Id {

@@ -212,6 +212,10 @@ Nekomari's own.
   export, certificate list and status badge, which release files and image tags to use, all documents, and the
   second licence for Nekomari's own additions. CI fails when the sections, tables or links of the two differ.
   Both now also name the macOS agents.
+- **49 tests of the server passed only because of the tests around them.** Run alone, twice or in another order,
+  they failed: they found what an earlier test had left in the database or in memory, or needed one to open
+  the database first. They clean up after themselves now, and six others no longer write into the source
+  tree. Nothing changes in the panel or the agent.
 - **The React Compiler's rules only warned contributors who asked.** `npm run lint` fails on all of them now.
   Nothing changes in the panel, and the compiler itself is still not used.
 - **The terminal page opened no terminal on a panel reached over plain HTTP.** It said that the servers could

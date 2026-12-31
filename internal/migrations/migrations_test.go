@@ -25,6 +25,8 @@ func openTestDB(t *testing.T, name string) *gorm.DB {
 		t.Fatalf("get sqlite test db handle: %v", err)
 	}
 	sqlDB.SetMaxOpenConns(1)
+	// It lives as long as this connection, and a second run needs an empty one.
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
 }
 

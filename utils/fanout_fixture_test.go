@@ -11,6 +11,15 @@ import (
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 )
 
+// useOwnLedger gives the test a fan-out ledger of its own. A plan stays in the ledger until its cycle
+// is over, so in the shared one a second run would find the plan of the first.
+func useOwnLedger(t *testing.T) {
+	t.Helper()
+	previous := fanout.Default
+	fanout.Default = fanout.New(64)
+	t.Cleanup(func() { fanout.Default = previous })
+}
+
 // The 14-task fixture from the audit, at the dispatch seam: 14 tasks describing
 // one probe on one node must produce ONE dispatch for that target, i.e. the
 // target sees 1/14 of the probes and (N-1)/N of the bytes it used to write.
@@ -28,9 +37,7 @@ func TestFanoutFixtureFourteenTasksDispatchOnce(t *testing.T) {
 		}
 	}
 
-	previousLedger := fanout.Default
-	fanout.Default = fanout.New(64)
-	t.Cleanup(func() { fanout.Default = previousLedger })
+	useOwnLedger(t)
 
 	var mu sync.Mutex
 	dispatched := make([]uint, 0, n)

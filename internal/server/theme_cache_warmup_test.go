@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -15,7 +17,19 @@ import (
 //
 // 缓存目录用 glob 找（data/.theme-cache/*/.complete），不在这里重算归档哈希：哈希是
 // web/public 的事，重算一遍的测试会在两边真的不一致时照样通过。
+//
+// 在子进程里跑：缓存目录由进程第一次用到它时定下，之后不再改变。
 func TestOnlyTheBuiltInThemePrewarmsItsDiskCache(t *testing.T) {
+	const childKey = "NEKOMARI_TEST_THEME_PREWARM"
+	if os.Getenv(childKey) == "" {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestOnlyTheBuiltInThemePrewarmsItsDiskCache$")
+		child.Env = append(os.Environ(), childKey+"=1")
+		if output, err := child.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, output)
+		}
+		return
+	}
+
 	t.Run("the built-in theme is prewarmed", func(t *testing.T) {
 		// public.PrewarmDefaultThemeCache 会写 ./data；把它留在临时目录里。
 		t.Chdir(t.TempDir())

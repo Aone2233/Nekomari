@@ -242,6 +242,11 @@ func TestSensitiveMethodsNeedASecondFactorHereToo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		db := dbcore.GetDBInstance()
+		db.Delete(&models.User{}, "username LIKE ?", "mcp-%")
+		db.Delete(&models.Log{}, "uuid = ?", caller.UUID)
+	})
 	router := newRouter(rpc.NewUserPrincipal(caller.UUID))
 	call := func(method string, params map[string]any) (string, bool) {
 		arguments, err := json.Marshal(map[string]any{"method": method, "params": params})
