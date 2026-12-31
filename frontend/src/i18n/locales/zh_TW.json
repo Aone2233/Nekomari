@@ -593,6 +593,8 @@
       "empty": "從檔案總管開啟檔案",
       "encoding_failed": "無法使用此編碼解碼檔案",
       "encoding_hint": "文字編碼（開啟時自動偵測）",
+      "enter_file": "請輸入檔案的路徑，而不是資料夾。",
+      "enter_number": "請輸入整數。",
       "explorer": "檔案總管",
       "fullscreen": "切換全螢幕",
       "go_to": "前往檔案",
@@ -671,7 +673,8 @@
     "upload_complete": "上傳完成",
     "upload_destination": "目標",
     "upload_failed": "上傳失敗",
-    "uploading": "上傳中"
+    "uploading": "上傳中",
+    "working": "正在處理..."
   },
   "go_to_home": "回到首頁",
   "install": {

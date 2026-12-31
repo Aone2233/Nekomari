@@ -24,14 +24,17 @@ export type EnterKeyEvent = {
  * 规则：必须是 Enter、不能正在提交、而且事件不能来自一个 `<button>`。
  * 第三条是修复本身：来自按钮的 Enter 属于那个按钮，`preventDefault()` 会吃掉
  * 它自己的点击。
+ *
+ * 无法撤销的操作（`destructive`）还要求 Enter 来自输入框。点一下对话框里的文字，或者在
+ * 浏览器的光标浏览模式下用方向键读它，焦点就到了对话框本身；那时的 Enter 不该删掉文件。
  */
 export function shouldSubmitOnEnter(
   event: EnterKeyEvent,
-  options: { submitting: boolean },
+  options: { submitting: boolean; destructive?: boolean },
 ): boolean {
   if (event.key !== "Enter") return false;
   if (options.submitting) return false;
   const target = event.target as { tagName?: unknown } | null | undefined;
   const tag = typeof target?.tagName === "string" ? target.tagName : "";
-  return tag.toUpperCase() !== "BUTTON";
+  return options.destructive ? tag.toUpperCase() === "INPUT" : tag.toUpperCase() !== "BUTTON";
 }

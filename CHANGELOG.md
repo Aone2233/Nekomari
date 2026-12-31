@@ -224,6 +224,25 @@ Nekomari's own.
   tree. Nothing changes in the panel or the agent.
 - **The React Compiler's rules only warned contributors who asked.** `npm run lint` fails on all of them now.
   Nothing changes in the panel, and the compiler itself is still not used.
+- **Three scripts that change production machines were kept as records.** `docs/audits/` held two deployments
+  of the panel and the installer of an agent, all from September, and they would still have run. They are
+  gone, and the report of that day says what they did. The directory now has rules for what stays in it and
+  somebody who looks after it, and CI fails when such a script comes back. Nothing changes in the panel or
+  the agent.
+- **The dialogs of the terminal page were hard to use with a keyboard or a screen reader.** They belong to the
+  file manager and its editor: "Delete", "Permissions" or "Go to File", for example. After a dialog that came
+  from a menu, or that deleted the selected file, Tab began at the top of the page again; now you go on
+  where you were. A screen reader now says how many files match, that an action is still running and why a
+  value was refused. Until now, the path of a folder in "Go to File" and letters for a line number were
+  ignored without a word. The suggestions no longer cover the button you are on, and a mouse that nobody
+  touches no longer takes the selection away from the arrow keys. With the screen reader Orca in Chromium,
+  Enter did nothing from the second "Delete" or "Save changes?" on; it works every time now.
+- **Enter could delete a file although the focus was not on the "Delete" button.** A click on the text of
+  the question was enough: Enter then counted as a yes. It now has to be on the button.
+- **In a low window or at high zoom, the buttons of these dialogs were out of reach.** The dialogs scroll now,
+  and long paths wrap. The borders of the fields, the selected suggestion and the button you are on are
+  easier to see, also with the high-contrast colours of Windows. "Cancel" was English in every language, and
+  so was "OK" in "Go to File". "Permissions" now says which file it is about.
 - **The terminal page opened no terminal on a panel reached over plain HTTP.** It said that the servers could
   not be loaded. The page named its tabs with a browser function that exists only over HTTPS and on
   localhost. It now counts them, so terminals open under any address. HTTPS is still the better choice:

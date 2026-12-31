@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
+import { focusTrail, restoreFocus } from "./dialogFocus";
 import type { ContextMenuPosition } from "./terminalTypes";
 
 export interface ContextMenuItemConfig {
@@ -50,6 +51,16 @@ export function FileContextMenu({ open, position, items, onOpenChange }: FileCon
       window.removeEventListener("resize", close);
     };
   }, [onOpenChange, open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const trail = focusTrail(document.activeElement);
+    // The chosen item had the focus and is gone with the menu. A dialog that it opened
+    // returns the focus to where it finds it, so give it back before that dialog looks.
+    return () => {
+      if (document.activeElement === document.body) restoreFocus(trail);
+    };
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open || !position || !menuRef.current) return;

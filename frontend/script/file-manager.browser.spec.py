@@ -193,6 +193,142 @@ class FileManagerBrowserTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_editor_dialogs_say_why_they_stay_open(self):
+        page = self.open_page()
+        try:
+            page.evaluate("fileFixture.setView('editor')")
+            page.get_by_role("dialog", name="/one.md").wait_for()
+            page.keyboard.press("Control+p")
+            dialog = page.get_by_role("dialog", name="Go to File")
+            path = dialog.get_by_role("combobox", name="Enter a file path")
+            for value in ("/no-such-directory/", " "):
+                path.fill(value)
+                dialog.get_by_role("button", name="Open", exact=True).click()
+                expect(dialog.get_by_role("alert")).to_have_text("Enter the path of a file, not of a folder.")
+                expect(path).to_be_focused()
+                expect(path).to_have_attribute("aria-invalid", "true")
+            page.keyboard.press("Escape")
+            expect(dialog).to_have_count(0)
+
+            trigger = page.get_by_title("Go to Line/Column")
+            trigger.click()
+            dialog = page.get_by_role("dialog", name="Go to Line/Column")
+            column = dialog.get_by_role("textbox", name="Column")
+            column.fill("end")
+            column.press("Enter")
+            expect(dialog.get_by_role("alert")).to_have_text("Enter a whole number.")
+            expect(column).to_have_attribute("aria-invalid", "true")
+            column.fill("3")
+            expect(dialog.get_by_role("alert")).to_have_count(0)
+            column.press("Enter")
+            expect(dialog).to_have_count(0)
+            expect(trigger).to_have_text("Ln 1, Col 3")
+        finally:
+            page.close()
+
+    def test_focus_returns_after_a_dialog_from_a_menu(self):
+        page = self.open_page()
+        try:
+            row = page.locator('[data-file-path="/alpha.txt"]')
+            # An item with a target of its own keeps the focus there.
+            row.click(button="right")
+            page.get_by_role("menuitem", name="Rename", exact=True).click()
+            expect(row.locator("input")).to_be_focused()
+            row.locator("input").press("Escape")
+            for item, role in (("Permissions", "dialog"), ("Delete", "alertdialog")):
+                row.click()
+                before = page.evaluate_handle("document.activeElement")
+                self.assertNotEqual(before.evaluate("element => element.tagName"), "BODY")
+                row.click(button="right")
+                page.get_by_role("menuitem", name=item, exact=True).click()
+                dialog = page.get_by_role(role, name=item)
+                if item == "Permissions":
+                    expect(dialog).to_have_accessible_description("Path: /alpha.txt")
+                page.keyboard.press("Escape")
+                expect(dialog).to_have_count(0)
+                page.wait_for_function("element => document.activeElement === element", arg=before, timeout=5000)
+
+            page.evaluate("fileFixture.setView('editor')")
+            page.get_by_role("dialog", name="/one.md").wait_for()
+            menu_button = page.get_by_role("button", name="File", exact=True)
+            menu_button.focus()
+            page.keyboard.press("Enter")
+            page.evaluate("""() => addEventListener('focusout', ({ relatedTarget }) => {
+                window.menuGaveFocusBack ||= Boolean(relatedTarget?.matches('[aria-haspopup=menu]'));
+            })""")
+            page.get_by_role("menuitem", name="Go to File").press("Enter")
+            dialog = page.get_by_role("dialog", name="Go to File")
+            # Once the menu has faded out, it gives the focus back to its button. The dialog has to
+            # survive that, and closing it any earlier would not show where it returns the focus to.
+            page.wait_for_function("window.menuGaveFocusBack", timeout=10000)
+            expect(dialog.get_by_role("combobox")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(dialog).to_have_count(0)
+            expect(menu_button).to_be_focused()
+        finally:
+            page.close()
+
+    def test_focus_stays_nearby_when_the_opener_is_gone(self):
+        page = self.open_page()
+        try:
+            page.locator('[data-file-path="/alpha.txt"]').click()
+            trigger = page.get_by_title("Delete", exact=True).first
+            trigger.focus()
+            page.keyboard.press("Enter")
+            dialog = page.get_by_role("alertdialog", name="Delete")
+            dialog.get_by_role("button", name="Delete").press("Enter")
+            expect(dialog).to_have_count(0)
+            expect(trigger).to_be_disabled()
+            expect(page.get_by_role("group", name="File Manager")).to_be_focused()
+
+            page.evaluate("fileFixture.setView('editor')")
+            editor = page.get_by_role("dialog", name="/one.md")
+            monaco = page.locator(".monaco-editor [role=textbox][aria-roledescription=editor]")
+            monaco.wait_for(state="attached", timeout=20000)
+            monaco.focus()
+            page.keyboard.type("X")
+            editor.locator('[title="/one.md"]').get_by_role("button").last.click()
+            page.get_by_role("alertdialog", name="Save changes?").get_by_role("button", name="Don't Save").click()
+            expect(page.locator('.km-file-editor [title="/one.md"]')).to_have_count(0)
+            expect(page.locator(".km-file-editor")).to_be_focused()
+        finally:
+            page.close()
+
+    def test_tree_keeps_the_focus_when_the_deleted_row_goes(self):
+        page = self.open_page()
+        try:
+            page.locator('[data-file-path="/alpha.txt"]').dblclick()
+            row = page.locator('[data-tree-path="/drafts"]')
+            row.click(button="right")
+            page.get_by_role("menuitem", name="Delete", exact=True).click()
+            # The new listing arrives after the dialog has returned the focus to the row.
+            page.evaluate("fileFixture.holdList('A', '/')")
+            page.get_by_role("alertdialog", name="Delete").get_by_role("button", name="Delete").press("Enter")
+            expect(row).to_be_focused()
+            page.wait_for_function("fileFixture.pendingList('A', '/')")
+            page.evaluate("fileFixture.resolveList('A', '/', ['alpha.txt'])")
+            expect(row).to_have_count(0)
+            expect(page.get_by_role("group", name="Explorer")).to_be_focused()
+        finally:
+            page.close()
+
+    def test_quick_open_announces_a_list_once_it_is_there(self):
+        page = self.open_page()
+        try:
+            page.evaluate("fileFixture.setView('editor')")
+            page.locator('[data-tree-path="/alpha.txt"]').wait_for()
+            page.evaluate("fileFixture.holdList('A', '/')")
+            page.keyboard.press("Control+p")
+            status = page.get_by_role("dialog", name="Go to File").get_by_role("status")
+            page.wait_for_function("fileFixture.pendingList('A', '/')")
+            # Longer than the dialog waits before it announces anything.
+            page.wait_for_timeout(800)
+            expect(status).to_have_text("")
+            page.evaluate("fileFixture.resolveList('A', '/', ['one.md', 'one.md.bak'])")
+            expect(status).to_have_text("2 results")
+        finally:
+            page.close()
+
     def test_rename_and_delete_refresh_the_actual_directory(self):
         page = self.open_page()
         try:

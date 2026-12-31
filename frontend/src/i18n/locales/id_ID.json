@@ -593,6 +593,8 @@
       "empty": "Buka file dari Explorer",
       "encoding_failed": "Tidak dapat mendekode file dengan encoding ini",
       "encoding_hint": "Encoding teks (terdeteksi otomatis saat dibuka)",
+      "enter_file": "Masukkan jalur file, bukan folder.",
+      "enter_number": "Masukkan bilangan bulat.",
       "explorer": "Explorer",
       "fullscreen": "Alihkan Layar Penuh",
       "go_to": "Buka File",
@@ -671,7 +673,8 @@
     "upload_complete": "Unggah selesai",
     "upload_destination": "ke",
     "upload_failed": "Unggah gagal",
-    "uploading": "Mengunggah"
+    "uploading": "Mengunggah",
+    "working": "Memproses..."
   },
   "go_to_home": "Kembali ke Beranda",
   "install": {

@@ -17,7 +17,9 @@
 // The generated block lists the documents a README does not link anywhere
 // else, labelled with each document's own first heading, so nothing here
 // invents a description. Dated records under docs/audits/ are checked for dead
-// links but are not listed: they are snapshots, not a map.
+// links but are not listed: they are snapshots, not a map. That directory once held
+// three scripts that change production machines, so what may stay there is checked
+// too, against the rules and the lists in docs/audits/README.md.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -152,6 +154,31 @@ function compareReadmes(first, second) {
   for (const target of y) if (!x.has(target)) problems.push(`${first.name} does not link to ${target}, but ${second.name} does`);
 }
 
+// Only the index tells a mode and a blob the same way on every system: a checkout on
+// Windows has neither the executable bit nor, always, the same line endings.
+function checkAudits() {
+  const directory = "docs/audits/";
+  const policy = `${directory}README.md`;
+  const rows = readFileSync(join(root, policy), "utf8").split("\n").filter((line) => line.startsWith("|"));
+  const inTable = (...parts) => rows.some((row) => parts.every((part) => row.includes(part)));
+  const audits = new Set();
+  const index = execFileSync("git", ["ls-files", "-s", "-z", directory], { cwd: root, encoding: "utf8" });
+  for (const entry of index.split("\0").filter(Boolean)) {
+    const [, mode, blob, path] = entry.match(/^(\d+) ([0-9a-f]+) \d\t(.+)$/s);
+    const name = path.slice(directory.length);
+    if (name.includes("/")) audits.add(name.split("/")[0]);
+    const text = execFileSync("git", ["cat-file", "blob", blob], { cwd: root, encoding: "latin1" });
+    if (mode !== "100644" || text.startsWith("#!") || /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd)$/i.test(name)) {
+      problems.push(`${path} can be run as it is; ${policy} says what to do with it`);
+    } else if (!/\.(?:md|txt)$/.test(name) && !inTable(`](./${name})`, `\`${blob.slice(0, 12)}\``)) {
+      problems.push(`${policy} does not list ${path} with the blob ${blob.slice(0, 12)}`);
+    }
+  }
+  for (const audit of audits) {
+    if (!inTable(`| [\`${audit}\`](./${audit}/`)) problems.push(`${policy} has no line for the audit ${audit}`);
+  }
+}
+
 let readmes = READMES.map(loadReadme);
 const unreachable = docs.filter((doc) => !linkedPaths.has(doc.path));
 
@@ -188,6 +215,7 @@ for (const { name, parts, unlinked } of readmes) {
   }
 }
 compareReadmes(...readmes);
+checkAudits();
 
 if (problems.length) {
   console.error(`documentation check failed (${problems.length}):`);
