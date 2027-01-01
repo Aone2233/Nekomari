@@ -70,8 +70,8 @@ func clientVisibility() (map[string]bool, error) {
 // visibleClientUUIDs filters a stored client list down to the uuids this caller may see.
 //
 // It exists because a client list is a second place a hidden node's uuid can leak:
-// `PingTask.Clients` is echoed by the guest-readable public:getPublicPingTasks and by
-// common:getRecords when filtering by task, and an anonymous caller could read a hidden
+// `PingTask.Clients` is echoed by the guest-readable public:getPublicPingTasks,
+// public:getPingRecords, and common:getRecords when filtering by task, and an anonymous caller could read a hidden
 // uuid there and then confirm it through the history endpoints (P1-9).
 //
 // An empty result is not "every node": PingTask.AppliesToClient compares uuids one by
@@ -518,7 +518,7 @@ func publicGetPingRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *r
 				"max": summary.Max, "avg": summary.Avg, "total": summary.Total,
 			}
 			if params.UUID == "" && taskId != -1 {
-				taskInfo["clients"] = t.Clients
+				taskInfo["clients"] = visibleClientUUIDs(t.Clients, hidden, isLogin)
 			}
 			tasksList = append(tasksList, taskInfo)
 		}
