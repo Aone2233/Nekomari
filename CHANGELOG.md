@@ -8,6 +8,12 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **Visitors of a public panel could read what a node says is wrong with itself.** The older WebSocket
+  `/api/clients`, which themes can still use, sent everybody the full report of a node. Its `message`, and the
+  reason of a failed backup, can name a path on the server. Only administrators and API keys with `nodes:read`
+  get these texts now, as in `common:getNodesLatestStatus`; for everybody else `message` is empty and the
+  reason is left out. Nothing else in the answer has changed.
+
 ## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
 
 - **Charts can be read with a screen reader.** On a node's page and on the dashboard a chart gave only a time
