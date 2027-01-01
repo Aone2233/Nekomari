@@ -17,6 +17,13 @@ Nekomari's own.
   messages about expiring servers or for GeoIP was missing, parts of the panel took it for off, and most of
   them saved that. They now go by the default. A setting that cannot be read still counts as off and stays as
   it is. The check for expiring servers also no longer fails when the number of days is missing.
+- **A plugin's stream that was cut short no longer looks complete.** A viewer who stops reading for some
+  seconds is dropped, so that the plugin can go on. The rest was left out, but the response still ended as if
+  nothing were missing: a download could be saved with a fifth of its content and no error. The connection is
+  now broken off (HTTP/1.1) or the stream reset (HTTP/2), and the browser reports a failed download. Behind a
+  reverse proxy this needs `proxy_http_version 1.1`, as in the configurations of the documentation.
+- **CI repeats and shuffles the tests of 13 more server packages** with the race detector, and runs each test
+  of 11 of them alone, so a test that depends on the ones before it fails there.
 
 ## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
 

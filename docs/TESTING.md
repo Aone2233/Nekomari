@@ -614,22 +614,33 @@ names the seed, and `-shuffle=<seed>` gives the same order again:
 
 ```bash
 go test -race ./web/api/admin ./web/router ./web/rpc/jsonrpc -count=2 -shuffle=on
+go test -race -count=2 -shuffle=on ./database/clients ./database/models ./database/tasks \
+  ./database/unlock ./internal/metricstore ./internal/migrations ./internal/plugin ./internal/server \
+  ./pkg/rpc ./utils ./utils/messageSender/... ./web/api/client ./web/mcp
 ```
+
+The second command has the 13 packages that PR #279 isolated. With the packages built it takes two
+minutes on four cores, which is how long `web/api/client` takes: some of its tests start real agents
+and wait for them.
 
 A test that needs a leftover is found that way only by chance, however often it is repeated: it has
 to come first, and only the first pass starts with nothing. The second check runs each test in a
 process of its own, twice. The second pass there also finds leftovers that another test would have
-removed, as the export tests of `web/rpc/jsonrpc` do when they empty the table of nodes. The 435 tests
-take about half a minute:
+removed, as the export tests of `web/rpc/jsonrpc` do when they empty the table of nodes:
 
 ```bash
-bash script/go-test-alone.sh ./database/accounts ./web/api/admin ./web/api/public ./web/router ./web/rpc/jsonrpc
+bash script/go-test-alone.sh ./database/accounts ./database/clients ./database/models ./database/tasks \
+  ./database/unlock ./internal/metricstore ./internal/migrations ./internal/plugin ./pkg/rpc ./utils \
+  ./utils/messageSender ./web/api/admin ./web/api/public ./web/mcp ./web/router ./web/rpc/jsonrpc
 ```
 
-For one test, `go test ./web/router -run '^TestName$' -count=2` does the same. The 13 remaining server
-packages were also isolated in PR #279 and now pass alone and with `-race -count=2 -shuffle=on`;
-wiring them into `.github/workflows/ci.yml` is tracked in
-[`OPEN-WORK.md`](./OPEN-WORK.md#repository-and-documentation-hygiene).
+`internal/server` and `web/api/client` are not in that list. On four cores all 13 packages of PR #279
+took 3 min 8 s this way on 2027-01-01, and the 11 others 32 s: 417 of the 529 tests in a sixth of the
+time. All 529 passed. What CI gives up is a test of those two packages that needs a leftover, which
+the shuffled run finds only by chance, so run the script on them after a change to what their tests
+share.
+
+For one test, `go test ./web/router -run '^TestName$' -count=2` does the same.
 
 ## Checking a deployed page in a real browser
 

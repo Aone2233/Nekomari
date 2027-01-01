@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	logger "github.com/Aone2233/nekomari/utils/log"
 	"github.com/gin-gonic/gin"
 )
 
@@ -182,6 +185,107 @@ func TestStalledStreamDoesNotHoldUpThePlugin(t *testing.T) {
 			t.Errorf("disabling: %v after waiting %v for the viewer", err, time.Since(start))
 		}
 	})
+}
+
+// A viewer who was dropped and reads on must notice that the rest is missing, whatever the
+// script does about it. One who was not dropped gets everything, however late.
+func TestDroppedStreamDoesNotLookComplete(t *testing.T) {
+	engine := newEngine(t)
+	if _, err := InstallZip(pluginPackage(t, "demo", "1.0.0", allowRoutes, `function load() {
+		const piece = "x".repeat(65536);
+		const stream = (res) => { res.streaming = true; for (let i = 0; i < 64; i++) if (!res.write(piece)) return; };
+		server.route("GET", "/ends", (req, res) => { stream(res); res.end("the end"); });
+		server.route("GET", "/open", (req, res) => stream(res));
+		server.route("GET", "/throws", (req, res) => { stream(res); throw new Error("dropped"); });
+		server.route("GET", "/sized", (req, res) => { res.setHeader("Content-Length", String(64 * 65536)); stream(res); res.end(); });
+		server.route("GET", "/complete", (req, res) => { res.streaming = true; res.write("a"); res.end("x".repeat(2 << 20)); res.write("late"); });
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		if err := SetEnabled("demo", true, true); err != nil {
+			t.Fatal(err)
+		}
+		defer SetEnabled("demo", false, false)
+		listener := make(pipeListener)
+		server := &http.Server{Handler: WrapHandler(engine)}
+		go server.Serve(listener)
+		defer server.Close()
+		for _, path := range []string{"/ends", "/open", "/throws", "/sized", "/complete"} {
+			viewer, connection := net.Pipe()
+			listener <- connection
+			if _, err := io.WriteString(viewer, "GET "+path+" HTTP/1.1\r\nHost: panel\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(2 * time.Second) // longer than the script waits, shorter than one write may take
+			response, err := http.ReadResponse(bufio.NewReader(viewer), nil)
+			if err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+			size, err := io.Copy(io.Discard, response.Body)
+			if path == "/complete" {
+				if size != 1+2<<20 || err != nil {
+					t.Errorf("%s: %d bytes, %v", path, size, err)
+				}
+			} else if size == 0 || size >= 64*65536 || !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Errorf("%s: %d bytes, %v", path, size, err)
+			}
+			viewer.Close()
+		}
+	})
+}
+
+// The same over real connections, behind the panel's own middleware.
+func TestDroppedStreamBreaksTheConnection(t *testing.T) {
+	engine := newEngine(t)
+	engine.Use(logger.GinLogger(), logger.GinRecovery())
+	const pieces = 256
+	startPlugin(t, "demo", allowRoutes, fmt.Sprintf(`function load() {
+		server.route("GET", "/stream/:protocol", (req, res) => {
+			res.streaming = true;
+			const piece = "x".repeat(65536);
+			for (let i = 0; i < %d; i++) if (!res.write(piece)) { console.log("dropped " + req.url); break; }
+			res.end();
+		});
+	}`, pieces))
+	for major, path := range map[int]string{1: "/stream/http1", 2: "/stream/http2"} {
+		server := httptest.NewUnstartedServer(HTMLInjectHandler(WrapHandler(engine)))
+		// The system would otherwise take much of the response for a viewer who reads nothing.
+		server.Config.ConnContext = func(ctx context.Context, connection net.Conn) context.Context {
+			if wrapped, ok := connection.(interface{ NetConn() net.Conn }); ok {
+				connection = wrapped.NetConn()
+			}
+			_ = connection.(*net.TCPConn).SetWriteBuffer(64 << 10)
+			return ctx
+		}
+		if major == 2 {
+			server.EnableHTTP2 = true
+			server.StartTLS()
+		} else {
+			server.Start()
+		}
+		defer server.Close()
+		client := server.Client()
+		client.Timeout = 30 * time.Second
+		response, err := client.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		waitForLog(t, "demo", "dropped "+path)
+		size, err := io.Copy(io.Discard, response.Body)
+		if response.ProtoMajor != major || response.StatusCode != http.StatusOK {
+			t.Errorf("%s: %s %s", path, response.Proto, response.Status)
+		}
+		var timeout net.Error
+		if err == nil || errors.As(err, &timeout) && timeout.Timeout() || size >= pieces*65536 {
+			t.Errorf("%s: %d bytes, %v", path, size, err)
+		}
+		if major == 1 && !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("%s: %v", path, err)
+		}
+		t.Logf("%s: %d bytes, %v", path, size, err)
+	}
 }
 
 func TestRequestsEndWithThePlugin(t *testing.T) {
