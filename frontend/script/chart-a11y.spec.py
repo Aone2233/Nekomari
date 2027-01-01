@@ -203,6 +203,8 @@ class ChartBrowserTest(unittest.TestCase):
         )
         self.assertEqual(values(), [])
         self.page.keyboard.press("ArrowRight")
+        # A key that follows too soon replaces this value before it is there.
+        self.wait_for_value("Wed, Visits 14, Sales 3")
         self.page.keyboard.press("ArrowLeft")
         self.wait_for_value("Tue, Visits 7, Sales 4")
         self.assertEqual(values(), ["Wed, Visits 14, Sales 3", "Tue, Visits 7, Sales 4"])
