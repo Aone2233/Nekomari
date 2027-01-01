@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -167,6 +168,11 @@ func (a *App) Run() error {
 	// head/body fragments are embedded into every text/html page.
 	a.server = newHTTPServer(a.listenAddr, plugin.HTMLInjectHandler(plugin.WrapHandler(a.engine)))
 	a.server.RegisterOnShutdown(plugin.EndStreams)
+	// An agent's long poll waits longer than httpShutdownTimeout. Its end belongs to this
+	// server, not to the process, and leaves the contexts of other requests alone.
+	requests, endEventWaits := agentruntime.WithEventWaitsEnd(context.Background())
+	a.server.BaseContext = func(net.Listener) context.Context { return requests }
+	a.server.RegisterOnShutdown(endEventWaits)
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(quit)

@@ -305,3 +305,56 @@ func TestReportClampWarningsArePerEpisodeAndCleanedUp(t *testing.T) {
 		t.Fatal("deleted node retained anomaly state")
 	}
 }
+
+func TestEventWaitsEndTogetherAndOnlyForTheirServer(t *testing.T) {
+	isolateEventQueues(t)
+	stopping, end := WithEventWaitsEnd(t.Context())
+	other, endOther := WithEventWaitsEnd(t.Context())
+	defer endOther()
+	start := func(ctx context.Context, uuid string) <-chan []v2.Event {
+		wait, done := PrepareV2EventWait(uuid, nil), make(chan []v2.Event, 1)
+		go func() { done <- wait.Wait(ctx, time.Minute) }()
+		return done
+	}
+	var ended []<-chan []v2.Event
+	for i := range 8 {
+		ended = append(ended, start(stopping, fmt.Sprintf("stopping-%d", i)))
+	}
+	running := start(other, "running")
+	time.Sleep(20 * time.Millisecond) // most of them wait by now; the others must not start to
+
+	var calls sync.WaitGroup
+	for range 8 {
+		calls.Go(end)
+	}
+	calls.Wait()
+	for _, done := range ended {
+		if events := readEventWait(t, done); events == nil || len(events) != 0 {
+			t.Fatalf("an ended wait returned %#v, want an empty list", events)
+		}
+	}
+	if stopping.Err() != nil {
+		t.Fatal("the end of the waits canceled the requests")
+	}
+
+	// A poll that comes later does not wait either, but still acknowledges and delivers.
+	old := EnqueueV2Event("stopping-0", "agent.exec", "old")
+	event := EnqueueV2Event("stopping-0", "agent.exec", "new")
+	wait := PrepareV2EventWait("stopping-0", []string{old.ID})
+	if events := wait.Wait(stopping, time.Minute); len(events) != 1 || events[0].ID != event.ID {
+		t.Fatalf("a poll after the end got %v", events)
+	}
+	if events := readEventWait(t, start(stopping, "stopping-1")); len(events) != 0 {
+		t.Fatalf("a late poll without events got %v", events)
+	}
+
+	select {
+	case <-running:
+		t.Fatal("the end of one server's waits ended another's")
+	default:
+	}
+	event = EnqueueV2Event("running", "agent.exec", "command")
+	if events := readEventWait(t, running); len(events) != 1 || events[0].ID != event.ID {
+		t.Fatalf("the other server's poll got %v", events)
+	}
+}
