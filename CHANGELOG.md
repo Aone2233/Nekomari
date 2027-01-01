@@ -13,6 +13,10 @@ Nekomari's own.
   reason of a failed backup, can name a path on the server. Only administrators and API keys with `nodes:read`
   get these texts now, as in `common:getNodesLatestStatus`; for everybody else `message` is empty and the
   reason is left out. Nothing else in the answer has changed.
+- **The same texts could be read in a node's recent reports.** `/api/recent/:uuid` and the JSON-RPC method
+  `public:getClientRecentRecords` gave every visitor who may see a node its full reports of the last minute,
+  with `message` and the reason of a failed backup. The rule is the same there now, for every report in the
+  list.
 - **Three settings that are on by default could turn themselves off.** When the setting for notifications, for
   messages about expiring servers or for GeoIP was missing, parts of the panel took it for off, and most of
   them saved that. They now go by the default. A setting that cannot be read still counts as off and stays as

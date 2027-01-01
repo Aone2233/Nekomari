@@ -16,11 +16,12 @@ import (
 
 var statusConnections = make(chan struct{}, 128)
 
-// withoutMessages drops what a node says is wrong with itself: that can name a path on the
+// WithoutMessages drops what a node says is wrong with itself: that can name a path on the
 // server, so only those who may see private nodes get it, as in common:getNodesLatestStatus.
+// Everything that answers with whole reports needs it: /api/clients and /api/recent/:uuid.
 // The agent writes the reason of a failed backup into both texts. Backup points into the stored
 // report, which other connections are reading, so it is replaced and not written to.
-func withoutMessages(report v2.Report) v2.Report {
+func WithoutMessages(report v2.Report) v2.Report {
 	report.Message = ""
 	if report.Backup != nil {
 		backup := *report.Backup
@@ -131,7 +132,7 @@ func GetClients(c *gin.Context) {
 			if isLogin {
 				resp.Data[key] = *report
 			} else {
-				resp.Data[key] = withoutMessages(*report)
+				resp.Data[key] = WithoutMessages(*report)
 			}
 		}
 

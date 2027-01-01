@@ -14,6 +14,7 @@ import (
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	"github.com/Aone2233/nekomari/utils"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
+	"github.com/Aone2233/nekomari/web/api"
 )
 
 // public.go
@@ -187,10 +188,18 @@ func publicGetClientRecentRecords(ctx context.Context, req *rpc.JsonRpcRequest) 
 	}
 	// Same answer for a hidden node and an unknown one, so the response cannot be
 	// used to probe which UUIDs exist.
-	if !clientHistoryReadable(hidden, isLoginFromCtx(ctx), params.UUID) {
+	private := isLoginFromCtx(ctx)
+	if !clientHistoryReadable(hidden, private, params.UUID) {
 		return nil, rpc.MakeError(rpc.InvalidParams, "UUID is required", nil)
 	}
-	return agent_runtime.GetRecentReports(params.UUID), nil
+	// The list is this caller's own copy, but each Backup in it is shared with the stored report.
+	reports := agent_runtime.GetRecentReports(params.UUID)
+	if !private {
+		for i := range reports {
+			reports[i] = api.WithoutMessages(reports[i])
+		}
+	}
+	return reports, nil
 }
 
 func publicGetRecordsByUUID(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpcError) {
