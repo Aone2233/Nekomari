@@ -421,7 +421,7 @@ jobs:
           set -euo pipefail
           case "$RELEASE_TAG" in
             v1.7.30|v1.8.0|v1.8.1) prefix=manual- ;;
-            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34) prefix='' ;;
+            v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34|v1.8.35) prefix='' ;;
             *) echo '::error::manual-only Agent publication requires explicit review for this tag'; exit 1 ;;
           esac
           shopt -s nullglob
@@ -522,7 +522,7 @@ jobs:
           name: ${{ needs.resolve.outputs.tag }}
           draft: true
           make_latest: false
-          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' || needs.resolve.outputs.tag == 'v1.8.28' || needs.resolve.outputs.tag == 'v1.8.29' || needs.resolve.outputs.tag == 'v1.8.30' || needs.resolve.outputs.tag == 'v1.8.31' || needs.resolve.outputs.tag == 'v1.8.32' || needs.resolve.outputs.tag == 'v1.8.33' || needs.resolve.outputs.tag == 'v1.8.34' }}
+          prerelease: ${{ needs.resolve.outputs.tag == 'v1.8.2' || needs.resolve.outputs.tag == 'v1.8.3' || needs.resolve.outputs.tag == 'v1.8.4' || needs.resolve.outputs.tag == 'v1.8.5' || needs.resolve.outputs.tag == 'v1.8.6' || needs.resolve.outputs.tag == 'v1.8.7' || needs.resolve.outputs.tag == 'v1.8.8' || needs.resolve.outputs.tag == 'v1.8.9' || needs.resolve.outputs.tag == 'v1.8.10' || needs.resolve.outputs.tag == 'v1.8.11' || needs.resolve.outputs.tag == 'v1.8.12' || needs.resolve.outputs.tag == 'v1.8.13' || needs.resolve.outputs.tag == 'v1.8.14' || needs.resolve.outputs.tag == 'v1.8.15' || needs.resolve.outputs.tag == 'v1.8.16' || needs.resolve.outputs.tag == 'v1.8.17' || needs.resolve.outputs.tag == 'v1.8.18' || needs.resolve.outputs.tag == 'v1.8.19' || needs.resolve.outputs.tag == 'v1.8.20' || needs.resolve.outputs.tag == 'v1.8.21' || needs.resolve.outputs.tag == 'v1.8.22' || needs.resolve.outputs.tag == 'v1.8.23' || needs.resolve.outputs.tag == 'v1.8.24' || needs.resolve.outputs.tag == 'v1.8.25' || needs.resolve.outputs.tag == 'v1.8.26' || needs.resolve.outputs.tag == 'v1.8.27' || needs.resolve.outputs.tag == 'v1.8.28' || needs.resolve.outputs.tag == 'v1.8.29' || needs.resolve.outputs.tag == 'v1.8.30' || needs.resolve.outputs.tag == 'v1.8.31' || needs.resolve.outputs.tag == 'v1.8.32' || needs.resolve.outputs.tag == 'v1.8.33' || needs.resolve.outputs.tag == 'v1.8.34' || needs.resolve.outputs.tag == 'v1.8.35' }}
           overwrite_files: false
           fail_on_unmatched_files: true
           generate_release_notes: true
@@ -862,6 +862,27 @@ jobs:
             No schema change, no wire change, no production Agent behavior change (the fleet stays on its
             current version), and `latest`/`1.8` do not move.
 
+            v1.8.35 is panel-only, covering six pull requests (#283-#288):
+            - **Visitor privacy & setting defaults (#283, #285, #286)**: stripped node `message` and
+              `backup.message` for non-admin callers without `nodes:read` on `/api/clients` WebSocket,
+              `GET /api/recent/:uuid`, and `public:getClientRecentRecords` without mutating cached reports;
+              filtered hidden and deleted node UUIDs out of `tasks[].clients` on
+              `GET /api/records/ping?task_id=N` (`public:getPingRecords`); fixed `notification_enabled`,
+              `expire_notification_enabled`, `geo_ip_enabled`, and sibling fallbacks defaulting to `false`
+              when missing, plus `CheckExpire` missing lead-days panic.
+            - **Graceful shutdown, plugin streams & CI isolation (#284, #287)**: woke parked HTTP
+              `agent.pull` long-poll requests during panel shutdown so graceful shutdown finishes within
+              the 10 s HTTP budget and still flushes metrics/cleanup; aborted dropped slow-viewer plugin
+              streams with `http.ErrAbortHandler` (and stopped `GinRecovery` from swallowing it); enabled
+              `-race -count=2 -shuffle=on` in CI for the remaining 13 isolated server packages.
+            - **List reordering & keyboard/screen-reader accessibility (#288)**: disabled node reordering
+              while a search filter is active so hidden node weights cannot collide; added row-by-row
+              keyboard coordinates, localized announcements in all five languages, and accessible drag
+              handle names on node and ping-task lists, and hid handles from viewer accounts.
+
+            No schema change, no wire change, zero changes under `agent/` or `protocol/` (the fleet stays on
+            its current version), and `latest`/`1.8` do not move.
+
       - name: Validate and publish opt-in release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -884,7 +905,7 @@ jobs:
               "manual-komari-agent-windows-amd64.exe", "manual-komari-agent-darwin-amd64",
               "manual-komari-agent-darwin-arm64", "SHA256SUMS.txt", "sbom.spdx.json",
           }
-          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27", "v1.8.28", "v1.8.29", "v1.8.30", "v1.8.31", "v1.8.32", "v1.8.33", "v1.8.34"}
+          staged = sys.argv[2] in {"v1.8.2", "v1.8.3", "v1.8.4", "v1.8.5", "v1.8.6", "v1.8.7", "v1.8.8", "v1.8.9", "v1.8.10", "v1.8.11", "v1.8.12", "v1.8.13", "v1.8.14", "v1.8.15", "v1.8.16", "v1.8.17", "v1.8.18", "v1.8.19", "v1.8.20", "v1.8.21", "v1.8.22", "v1.8.23", "v1.8.24", "v1.8.25", "v1.8.26", "v1.8.27", "v1.8.28", "v1.8.29", "v1.8.30", "v1.8.31", "v1.8.32", "v1.8.33", "v1.8.34", "v1.8.35"}
           if staged:
               expected = {name.removeprefix("manual-") for name in expected}
           if release["tag_name"] != sys.argv[2] or not release["draft"] or release["prerelease"] != staged:
@@ -894,7 +915,7 @@ jobs:
           PY
           id=$(python3 -c 'import json; print(json.load(open("/tmp/draft-release.json"))["id"])')
           staged=false
-          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34) staged=true ;; esac
+          case "$RELEASE_TAG" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34|v1.8.35) staged=true ;; esac
           gh api --method PATCH "repos/${RELEASE_REPO}/releases/${id}" -F draft=false -f make_latest=false -F prerelease="$staged" >/dev/null
           gh api "repos/${RELEASE_REPO}/releases/tags/${RELEASE_TAG}" --jq '[.draft,.prerelease,.tag_name] | @tsv'
 
@@ -944,5 +965,5 @@ jobs:
           # script a user would: no source tree, no local build, only the assets.
           sleep 20
           tag="${{ needs.resolve.outputs.tag }}"
-          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
+          case "$tag" in v1.8.2|v1.8.3|v1.8.4|v1.8.5|v1.8.6|v1.8.7|v1.8.8|v1.8.9|v1.8.10|v1.8.11|v1.8.12|v1.8.13|v1.8.14|v1.8.15|v1.8.16|v1.8.17|v1.8.18|v1.8.19|v1.8.20|v1.8.21|v1.8.22|v1.8.23|v1.8.24|v1.8.25|v1.8.26|v1.8.27|v1.8.28|v1.8.29|v1.8.30|v1.8.31|v1.8.32|v1.8.33|v1.8.34|v1.8.35) ;; *) export NEKOMARI_MANUAL_AGENT_ASSET=1 ;; esac
           bash deploy/deploy-verify.sh "" 25799 "$tag" "${{ matrix.arch }}"

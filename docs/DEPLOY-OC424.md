@@ -3,6 +3,32 @@
 The live Nekomari panel. This file is the runbook: what runs where, how it was
 restored, and the two hostname/TLS traps that cost the most time.
 
+## v1.8.34 cutover (2027-01-01, UTC)
+
+Panel-only cutover (all 23 registered Agents stayed untouched on their existing builds: 19× `v1.8.32`,
+1× `v1.8.32+bero.3b8492bd`, 2× `v1.8.2-cgroup.20261228`, 1× `v1.8.2`). Release commit `db512b8`
+(`db512b869386eb54986de57bd2df7b5801079df2`), tag `v1.8.34`, **CI `53149031521` 9/9 green**,
+**release `53150733706` 10/10 green** (including `amd64` and `arm64` deploy verification), and
+**docker `53151545619` green**, image
+`ghcr.io/aone2233/nekomari:v1.8.34@sha256:cf8ebedc1953b40f18e807fe4495f19daf87339000cf29e26b200a9f1d56cdc0`
+(`linux/arm64` manifest `sha256:7b85998be60e350cac3c8e70fefa792ab4937eb4113eedf811b895f34865a4fa`;
+pre-release; GitHub Latest, `latest` and `1.8` unmoved).
+
+**Consistent backup & cutover.** Read-only SQLite backup API snapshot saved at
+`/opt/nekomari/backups/pre-v1.8.34-20270101T143722Z/komari.db` (220,643,328 B, `integrity_check=ok`,
+`quick_check=ok`, 23 clients / 25 tables) beside `docker-compose.yml.pre-v1.8.34`. Pre-pulled image in
+3.8 s, verified `/app/nekomari` SHA256 against Release `SHA256SUMS.txt`, recreated container: API ready
+in **10 s**, `healthy` in **12 s**, `RestartCount=0`, first-boot `upgrade-20270101-143824.zip` 85 MB
+(3 archives retained, 242.5 MiB).
+
+**Verification.** `EXPECTED_VERSION=v1.8.34 EXPECTED_HASH=db512b8 bash deploy/panel-upgrade-check.sh` →
+**9 passed, 0 failed, 0 skipped, 0 WARN**. Live `/admin` confirmed `Cache-Control: no-cache` (while `/`
+kept `public, max-age=60, must-revalidate`), all **23 / 23** nodes reporting cleanly (`restart_count`
+31 → 31, zero drift), CPU 0.88–1.54%, memory 134–138 MiB / 1 GiB, 0 ERROR/FATAL/panic lines, both
+enabled plugins (`komari-passkey` 0.1.14, `availability-history` 0.1.6) healthy. Note: the legacy alias
+`komari.orderly2233.org` was already decommissioned on 2026-12-28 (NXDOMAIN / nginx `421`); live origin
+is `https://nekomari.orderly2233.org`.
+
 ## v1.8.33 cutover (2026-12-26, UTC)
 
 Panel-only cutover (all 19 standard Agents stay on `v1.8.32`; `PulsedMedia` remains on its custom
