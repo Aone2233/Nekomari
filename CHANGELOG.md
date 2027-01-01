@@ -8,6 +8,15 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **Visitors of a public panel could read what a node says is wrong with itself.** The older WebSocket
+  `/api/clients`, which themes can still use, sent everybody the full report of a node. Its `message`, and the
+  reason of a failed backup, can name a path on the server. Only administrators and API keys with `nodes:read`
+  get these texts now, as in `common:getNodesLatestStatus`; for everybody else `message` is empty and the
+  reason is left out. Nothing else in the answer has changed.
+- **Three settings that are on by default could turn themselves off.** When the setting for notifications, for
+  messages about expiring servers or for GeoIP was missing, parts of the panel took it for off, and most of
+  them saved that. They now go by the default. A setting that cannot be read still counts as off and stays as
+  it is. The check for expiring servers also no longer fails when the number of days is missing.
 - **A plugin's stream that was cut short no longer looks complete.** A viewer who stops reading for some
   seconds is dropped, so that the plugin can go on. The rest was left out, but the response still ended as if
   nothing were missing: a download could be saved with a fifth of its content and no error. The connection is

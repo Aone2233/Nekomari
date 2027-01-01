@@ -144,9 +144,11 @@ func (s *clientsServer) dialQuery(t testing.TB, query string, header http.Header
 var errNoAnswer = errors.New("neither an answer nor the end of the connection")
 
 // get asks for all nodes. The error means that the server ended the connection.
-func (s clientsSocket) get() (map[string]json.RawMessage, error) {
+func (s clientsSocket) get() (map[string]json.RawMessage, error) { return s.ask("get") }
+
+func (s clientsSocket) ask(request string) (map[string]json.RawMessage, error) {
 	_ = s.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if err := s.WriteMessage(websocket.TextMessage, []byte("get")); err != nil {
+	if err := s.WriteMessage(websocket.TextMessage, []byte(request)); err != nil {
 		return nil, err
 	}
 	var answer struct {
