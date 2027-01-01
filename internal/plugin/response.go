@@ -70,7 +70,8 @@ func signal(channel chan struct{}) {
 	}
 }
 
-// abort gives up on the client. The script sees it through res.isAborted().
+// abort gives up on the client. The script sees it through res.isAborted(), and send
+// does not let the response end as if it were complete.
 func (res *routeResponse) abort() {
 	res.goneOnce.Do(func() { close(res.gone) })
 }
@@ -117,7 +118,7 @@ func (res *routeResponse) write(data []byte, streaming bool, status int) bool {
 
 // waitForRoom paces a script that streams faster than the client reads. The wait holds
 // up everything else the plugin does, so a client that takes nothing, or hardly
-// anything, is dropped.
+// anything, is dropped. What a script writes after the end is ignored and waits for nobody.
 func (res *routeResponse) waitForRoom() bool {
 	deadline := time.Now().Add(clientWriteTimeout)
 	for {
@@ -127,7 +128,7 @@ func (res *routeResponse) waitForRoom() bool {
 		default:
 		}
 		res.mu.Lock()
-		behind := res.streaming && res.body.Len() > streamBufferBytes
+		behind := res.streaming && !res.ended && res.body.Len() > streamBufferBytes
 		res.mu.Unlock()
 		if !behind {
 			return true
@@ -136,6 +137,7 @@ func (res *routeResponse) waitForRoom() bool {
 		case <-res.room:
 		case <-res.gone:
 		case <-res.stopping:
+			res.abort() // this output is lost
 			return false
 		case <-time.After(min(res.stall, time.Until(deadline))):
 			res.abort()
@@ -207,6 +209,10 @@ func (res *routeResponse) start(c *gin.Context) {
 // send passes the script's output to the client until the response is complete or
 // cannot be any more. It runs on the request's goroutine. streamsEnd is closed when the
 // server shuts down, which would otherwise wait for a stream that never ends.
+//
+// If output was refused because the client is too slow, send panics with
+// http.ErrAbortHandler: the status is long sent, so only a broken connection (HTTP/1.1) or
+// a reset stream (HTTP/2) can tell the client that something is missing.
 func (res *routeResponse) send(c *gin.Context, host *jsruntime.Host, streamsEnd <-chan struct{}) {
 	client := http.NewResponseController(c.Writer)
 	limited := false
@@ -221,6 +227,14 @@ func (res *routeResponse) send(c *gin.Context, host *jsruntime.Host, streamsEnd 
 	refusal, reason := 0, "" // the host's answer if the script has none
 	for {
 		piece, ended, ok := res.take()
+		select {
+		case <-res.gone: // looked at after take, so that an end after a refused write is no end
+			// The write deadline stays: net/http still flushes before it closes the
+			// connection, and the client may have stopped reading again.
+			limited = false
+			panic(http.ErrAbortHandler)
+		default:
+		}
 		if ok {
 			if !started {
 				res.start(c)
@@ -258,6 +272,7 @@ func (res *routeResponse) send(c *gin.Context, host *jsruntime.Host, streamsEnd 
 		}
 		select {
 		case <-res.wake:
+		case <-res.gone:
 		case <-c.Request.Context().Done():
 			res.abort()
 			return
