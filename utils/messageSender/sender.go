@@ -104,14 +104,16 @@ func withoutAddresses(err error) error {
 	return err
 }
 
+// notificationsEnabled falls back to the default of the panel, see config.Settings: GetAs saves the
+// fallback when there is no setting. One that cannot be read is an error and stays as it is.
+func notificationsEnabled() (bool, error) {
+	return config.GetAs[bool](config.NotificationEnabledKey, true)
+}
+
 func SendTextMessage(message string, title string) error {
-	var err error
-	NotificationEnabled, err := config.GetAs[bool](config.NotificationEnabledKey, false)
-	if err != nil {
+	enabled, err := notificationsEnabled()
+	if err != nil || !enabled {
 		return err
-	}
-	if !NotificationEnabled {
-		return nil
 	}
 	method, err := config.GetAs[string](config.NotificationMethodKey, "none")
 	if err != nil {
@@ -187,16 +189,15 @@ func SendEvent(event models.EventMessage) error {
 	} else {
 		event.Time = event.Time.UTC()
 	}
-	var err error
+	enabled, err := notificationsEnabled()
+	if err != nil || !enabled {
+		return err
+	}
 	cfg, err := config.GetMany(map[string]any{
-		config.NotificationEnabledKey:  false,
 		config.NotificationTemplateKey: "{{emoji}}{{emoji}}{{emoji}}\nEvent: {{event}}\nClients: {{client}}\nMessage: {{message}}\nTime: {{time}}",
 	})
 	if err != nil {
 		return err
-	}
-	if !cfg[config.NotificationEnabledKey].(bool) {
-		return nil
 	}
 	method, err := config.GetAs[string](config.NotificationMethodKey, "none")
 	if err != nil {
