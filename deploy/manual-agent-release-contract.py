@@ -51,6 +51,8 @@ assert step(release_job, "Create release")["id"] == "create_release"
 assert create["draft"] is True and create["make_latest"] is False
 assert create["prerelease"] == "${{ " + " || ".join(f"needs.resolve.outputs.tag == '{tag}'" for tag in staged_tags) + " }}"
 assert create["overwrite_files"] is False and create["fail_on_unmatched_files"] is True
+# GitHub Actions rejects any interpolated input over 21,000 characters at workflow parse time.
+assert len(create["body"]) < 18000, f"release body too long ({len(create['body'])} chars)"
 assert steps.index("Refuse an existing release") < steps.index("Create release")
 assert steps.index("Create release") < steps.index("Validate and publish opt-in release")
 publish = step(release_job, "Validate and publish opt-in release")["run"]
