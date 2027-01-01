@@ -626,8 +626,9 @@ take about half a minute:
 bash script/go-test-alone.sh ./database/accounts ./web/api/admin ./web/api/public ./web/router ./web/rpc/jsonrpc
 ```
 
-For one test, `go test ./web/router -run '^TestName$' -count=2` does the same. Thirteen other packages
-have tests that do not pass this yet; they are in
+For one test, `go test ./web/router -run '^TestName$' -count=2` does the same. The 13 remaining server
+packages were also isolated in PR #279 and now pass alone and with `-race -count=2 -shuffle=on`;
+wiring them into `.github/workflows/ci.yml` is tracked in
 [`OPEN-WORK.md`](./OPEN-WORK.md#repository-and-documentation-hygiene).
 
 ## Checking a deployed page in a real browser

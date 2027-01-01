@@ -8,6 +8,8 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
+
 - **Charts can be read with a screen reader.** On a node's page and on the dashboard a chart gave only a time
   when it got the focus, kept talking with every report, and the arrow keys did not reach it. It now says its
   name, its lines and how to read them. The left and right arrow keys read one point after another, and a gap
