@@ -8,6 +8,8 @@ Nekomari's own.
 
 ## [Unreleased]
 
+## [1.8.35] — 2027-01-01 (visitor privacy hardening, graceful long-poll shutdown, and accessible list reordering)
+
 - **Anonymous callers could read hidden node UUIDs from ping records by task.** When
   `GET /api/records/ping?task_id=N` (or `public:getPingRecords` without `uuid`) returned task
   summaries, it echoed `tasks[].clients` unfiltered, unlike `public:getPublicPingTasks` and
