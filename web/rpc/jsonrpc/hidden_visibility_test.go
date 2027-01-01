@@ -3,15 +3,21 @@ package jsonrpc
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/Aone2233/nekomari/database/dbcore"
 	"github.com/Aone2233/nekomari/database/models"
 	"github.com/Aone2233/nekomari/pkg/rpc"
 	v2 "github.com/Aone2233/nekomari/protocol/v2"
 	agent_runtime "github.com/Aone2233/nekomari/web/agent"
+	"github.com/Aone2233/nekomari/web/api"
 )
 
 // 这一组用例守住 P1-9 的整条链：匿名调用者不得从任何 guest 可达的接口里
@@ -219,6 +225,118 @@ func TestPublicPingTasksHideHiddenClients(t *testing.T) {
 	}
 	if got := find(adminValue); len(got) != 2 {
 		t.Fatalf("admin task clients = %v, want both nodes", got)
+	}
+}
+
+// TestPublicPingRecordsHideHiddenClients 守住 GET /api/records/ping?task_id=N
+// 与 public:getPingRecords（不带 uuid）：匿名调用者不得从 tasks[].clients 里
+// 读到隐藏节点或已删除节点的 uuid，管理员仍拿到原始列表。
+func TestPublicPingRecordsHideHiddenClients(t *testing.T) {
+	openCsvTestStore(t)
+	const visibleUUID = "vis-ping-rec-node"
+	const hiddenUUID = "hid-ping-rec-node"
+	const deletedUUID = "del-ping-rec-node"
+	seedVisibilityClients(t, visibleUUID, hiddenUUID)
+
+	db := dbcore.GetDBInstance()
+	task := models.PingTask{
+		Name:     "visibility-ping-records-task",
+		Clients:  models.StringArray{visibleUUID, hiddenUUID, deletedUUID},
+		Type:     "icmp",
+		Target:   "198.51.100.8",
+		Interval: 60,
+	}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatalf("create ping task: %v", err)
+	}
+	t.Cleanup(func() { db.Delete(&task) })
+
+	taskIDStr := strconv.FormatUint(uint64(task.Id), 10)
+
+	extractClients := func(encoded string) []string {
+		t.Helper()
+		var payload struct {
+			Tasks []struct {
+				ID      uint     `json:"id"`
+				Clients []string `json:"clients"`
+			} `json:"tasks"`
+		}
+		if err := json.Unmarshal([]byte(encoded), &payload); err != nil {
+			t.Fatalf("unmarshal ping records response: %v (raw=%s)", err, encoded)
+		}
+		for _, candidate := range payload.Tasks {
+			if candidate.ID == task.Id {
+				return candidate.Clients
+			}
+		}
+		t.Fatalf("task %d missing from ping records payload: %s", task.Id, encoded)
+		return nil
+	}
+
+	// 1. Direct JSON-RPC path: public:getPingRecords with task_id and no uuid
+	guestVal, jerr := publicGetPingRecords(guestContext(), &rpc.JsonRpcRequest{
+		Version: rpc.RPC_VERSION,
+		Method:  "public:getPingRecords",
+		Params:  map[string]any{"task_id": taskIDStr, "hours": "1"},
+	})
+	if jerr != nil {
+		t.Fatalf("guest public:getPingRecords failed: %+v", jerr)
+	}
+	guestRaw := mustMarshalJSON(t, guestVal)
+	if strings.Contains(guestRaw, hiddenUUID) || strings.Contains(guestRaw, deletedUUID) {
+		t.Fatalf("guest JSON-RPC payload leaked hidden/deleted uuid: %s", guestRaw)
+	}
+	if got := extractClients(guestRaw); len(got) != 1 || got[0] != visibleUUID {
+		t.Fatalf("guest JSON-RPC task clients = %v, want [%q]", got, visibleUUID)
+	}
+
+	adminVal, jerr := publicGetPingRecords(adminContext(), &rpc.JsonRpcRequest{
+		Version: rpc.RPC_VERSION,
+		Method:  "public:getPingRecords",
+		Params:  map[string]any{"task_id": taskIDStr, "hours": "1"},
+	})
+	if jerr != nil {
+		t.Fatalf("admin public:getPingRecords failed: %+v", jerr)
+	}
+	if got := extractClients(mustMarshalJSON(t, adminVal)); len(got) != 3 {
+		t.Fatalf("admin JSON-RPC task clients = %v, want all 3 stored uuids", got)
+	}
+
+	// 2. Real Gin REST route path: GET /api/records/ping?task_id=<id>&hours=1
+	gin.SetMode(gin.TestMode)
+	runHTTP := func(principal *rpc.Principal) string {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			api.SetPrincipal(c, principal)
+			c.Next()
+		})
+		r.GET("/api/records/ping", Bind("public:getPingRecords", WithQuery("uuid", "task_id", "hours")))
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/records/ping?task_id="+taskIDStr+"&hours=1", nil)
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/records/ping status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var env struct {
+			Data json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal envelope: %v", err)
+		}
+		return string(env.Data)
+	}
+
+	guestHTTP := runHTTP(rpc.NewAnonymousPrincipal())
+	if strings.Contains(guestHTTP, hiddenUUID) || strings.Contains(guestHTTP, deletedUUID) {
+		t.Fatalf("guest HTTP payload leaked hidden/deleted uuid: %s", guestHTTP)
+	}
+	if got := extractClients(guestHTTP); len(got) != 1 || got[0] != visibleUUID {
+		t.Fatalf("guest HTTP task clients = %v, want [%q]", got, visibleUUID)
+	}
+
+	adminHTTP := runHTTP(rpc.PrincipalFromRole(rpc.RoleAdmin))
+	if got := extractClients(adminHTTP); len(got) != 3 {
+		t.Fatalf("admin HTTP task clients = %v, want all 3 stored uuids", got)
 	}
 }
 

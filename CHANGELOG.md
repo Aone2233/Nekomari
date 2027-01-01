@@ -8,6 +8,11 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **Anonymous callers could read hidden node UUIDs from ping records by task.** When
+  `GET /api/records/ping?task_id=N` (or `public:getPingRecords` without `uuid`) returned task
+  summaries, it echoed `tasks[].clients` unfiltered, unlike `public:getPublicPingTasks` and
+  `common:getRecords`. Guests now receive only visible, existing node UUIDs; signed-in users still
+  see the full task client list.
 - **Visitors of a public panel could read what a node says is wrong with itself.** The older WebSocket
   `/api/clients`, which themes can still use, sent everybody the full report of a node. Its `message`, and the
   reason of a failed backup, can name a path on the server. Only administrators and API keys with `nodes:read`
