@@ -32,7 +32,8 @@ var clientStates sync.Map
 // getNotificationConfig 获取指定客户端的通知配置。
 // 返回配置对象和一个布尔值，指示全局和该客户端是否启用通知。
 func getNotificationConfig(clientID string) (*models.OfflineNotification, bool) {
-	conf, err := config.GetAs[bool](config.NotificationEnabledKey, false)
+	// The fallback is the default of the panel, see config.Settings: GetAs saves it.
+	conf, err := config.GetAs[bool](config.NotificationEnabledKey, true)
 	if err != nil || !conf {
 		return nil, false
 	}

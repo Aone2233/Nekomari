@@ -18,10 +18,8 @@ func CheckExpireScheduledWork() {
 }
 
 func CheckExpire() {
-	cfg, err := config.GetMany(map[string]any{
-		config.ExpireNotificationEnabledKey:  false,
-		config.ExpireNotificationLeadDaysKey: 7,
-	})
+	// The fallbacks are the defaults of the panel, see config.Settings: GetAs saves them.
+	enabled, err := config.GetAs[bool](config.ExpireNotificationEnabledKey, true)
 	if err != nil {
 		return
 	}
@@ -34,8 +32,11 @@ func CheckExpire() {
 	checkTime := time.Now().UTC()
 
 	// 过期提醒检查（仅当启用过期通知时）
-	if cfg[config.ExpireNotificationEnabledKey].(bool) {
-		notificationLeadDays := int(cfg[config.ExpireNotificationLeadDaysKey].(float64)) // Json unmarshal 会将数字解析为 float64
+	if enabled {
+		notificationLeadDays, err := config.GetAs[int](config.ExpireNotificationLeadDaysKey, 7)
+		if err != nil {
+			return
+		}
 
 		type clientToExpireInfo struct {
 			Name     string

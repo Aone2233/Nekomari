@@ -70,7 +70,8 @@ func stringField(info map[string]interface{}, key string) string {
 }
 
 func appendClientRegionFromGeoIP(info map[string]interface{}) {
-	cfg, err := config.GetAs[bool](config.GeoIpEnabledKey)
+	// The fallback is the default of the panel, see config.Settings: GetAs saves it.
+	cfg, err := config.GetAs[bool](config.GeoIpEnabledKey, true)
 	if err != nil || !cfg {
 		return
 	}

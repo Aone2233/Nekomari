@@ -192,7 +192,8 @@ func adminTestGeoip(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.Jso
 			ip = meta.RemoteIP
 		}
 	}
-	cfg, err := config.GetAs[bool](config.GeoIpEnabledKey, false)
+	// The fallback is the default of the panel, see config.Settings: GetAs saves it.
+	cfg, err := config.GetAs[bool](config.GeoIpEnabledKey, true)
 	if err != nil {
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to get configuration: "+err.Error(), nil)
 	}

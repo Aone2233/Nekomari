@@ -12,7 +12,7 @@ import (
 // Disabled/unconfigured delivery is not an acknowledgement. Never propagate a
 // provider error containing credentials to an operational log or alert state.
 func SendOperationalNotice(message, title string) error {
-	enabled, err := config.GetAs[bool](config.NotificationEnabledKey)
+	enabled, err := notificationsEnabled()
 	if err != nil || !enabled {
 		return errors.New("operational notifications unavailable")
 	}

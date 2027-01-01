@@ -13,6 +13,10 @@ Nekomari's own.
   reason of a failed backup, can name a path on the server. Only administrators and API keys with `nodes:read`
   get these texts now, as in `common:getNodesLatestStatus`; for everybody else `message` is empty and the
   reason is left out. Nothing else in the answer has changed.
+- **Three settings that are on by default could turn themselves off.** When the setting for notifications, for
+  messages about expiring servers or for GeoIP was missing, parts of the panel took it for off, and most of
+  them saved that. They now go by the default. A setting that cannot be read still counts as off and stays as
+  it is. The check for expiring servers also no longer fails when the number of days is missing.
 
 ## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
 
