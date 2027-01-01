@@ -292,6 +292,19 @@ func PrepareV2EventWait(uuid string, ackIDs []string) V2EventWait {
 	return V2EventWait{uuid: uuid, queue: q}
 }
 
+type eventWaitsEndKey struct{}
+
+// WithEventWaitsEnd returns a context for the requests of one server, and a function that
+// ends every wait for events under it, now and from then on. An ended wait answers like one
+// whose time is up. The context itself stays valid, so a request can still write what it
+// has to. The function may be called more than once.
+func WithEventWaitsEnd(ctx context.Context) (context.Context, func()) {
+	waits, end := context.WithCancel(context.Background())
+	return context.WithValue(ctx, eventWaitsEndKey{}, waits.Done()), end
+}
+
+// Wait returns the queued events, or waits for one until the timeout, the end of ctx or the
+// end of all waits (WithEventWaitsEnd).
 func (wait V2EventWait) Wait(ctx context.Context, timeout time.Duration) []v2.Event {
 	v2EventMu.Lock()
 	q := wait.queue
@@ -308,10 +321,13 @@ func (wait V2EventWait) Wait(ctx context.Context, timeout time.Duration) []v2.Ev
 	signal := q.signal
 	v2EventMu.Unlock()
 
+	// Without WithEventWaitsEnd this is nil, and nil is never ready.
+	waitsEnd, _ := ctx.Value(eventWaitsEndKey{}).(<-chan struct{})
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case <-signal:
+	case <-waitsEnd:
 	case <-timer.C:
 	case <-ctx.Done():
 	}

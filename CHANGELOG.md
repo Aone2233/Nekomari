@@ -26,6 +26,11 @@ Nekomari's own.
   nothing were missing: a download could be saved with a fifth of its content and no error. The connection is
   now broken off (HTTP/1.1) or the stream reset (HTTP/2), and the browser reports a failed download. Behind a
   reverse proxy this needs `proxy_http_version 1.1`, as in the configurations of the documentation.
+- **Stopping or restarting the panel could skip saving the last reports.** An agent that cannot use a
+  WebSocket asks for commands with a request that stays open for up to 25 seconds, but the panel gives open
+  requests 10 seconds when it stops. After that it gave up: the last reports were not written to the
+  monitoring database, and a prepared restore of a backup was not carried out. These requests are now answered
+  as soon as the panel stops. Reports that are still arriving are saved as before, and agents need no update.
 - **CI repeats and shuffles the tests of 13 more server packages** with the race detector, and runs each test
   of 11 of them alone, so a test that depends on the ones before it fails there.
 
