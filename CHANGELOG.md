@@ -8,6 +8,9 @@ Nekomari's own.
 
 ## [Unreleased]
 
+- **CI repeats and shuffles the tests of 13 more server packages** with the race detector, and runs each test
+  of 11 of them alone, so a test that depends on the ones before it fails there.
+
 ## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
 
 - **Charts can be read with a screen reader.** On a node's page and on the dashboard a chart gave only a time
