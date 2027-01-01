@@ -28,6 +28,14 @@ Nekomari's own.
   reverse proxy this needs `proxy_http_version 1.1`, as in the configurations of the documentation.
 - **CI repeats and shuffles the tests of 13 more server packages** with the race detector, and runs each test
   of 11 of them alone, so a test that depends on the ones before it fails there.
+- **Moving a node while the list is searched no longer mixes up the order of all nodes.** Only the rows on
+  screen were numbered again, from 0, so they got the same places as nodes that the search had hidden. The
+  handles are off now while there is a search, and a text above the list says that clearing it brings them
+  back. Spaces around the search text are ignored.
+- **Nodes and ping tasks can be moved with the keyboard.** The arrow keys moved a row by 25 pixels, and a screen
+  reader read out its internal ID, in English. They move it row by row now, and the handle and every step are
+  announced with the name and the position, in all five languages. Accounts with the role `viewer`, which may
+  not change the order, no longer see a handle.
 
 ## [1.8.34] — 2027-01-01 (2FA & rate-limit hardening, guide recovery, accessibility, and CI isolation)
 

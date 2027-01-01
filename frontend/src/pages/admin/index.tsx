@@ -41,6 +41,8 @@ export const Layout = () => {
   const { settings, loading: settingsLoading } = useSettings();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
+  // Trimmed once for both uses: what filters the list is also what blocks reordering.
+  const query = searchTerm.trim().toLowerCase();
   // 必须 useMemo：以前这里是内联的 filter+sort，每次渲染都产生一个新数组，
   // 而 NodeTable 用引用比较来同步它的本地副本（`if (syncedNodes !== nodes)`），
   // 于是每 5 秒轮询都会触发一次渲染期的 setState 和第二次渲染 ——
@@ -49,12 +51,10 @@ export const Layout = () => {
     () =>
       Array.isArray(nodeDetail)
         ? nodeDetail
-            .filter((node) =>
-              node.name.toLowerCase().includes(searchTerm.toLowerCase())
-            )
+            .filter((node) => node.name.toLowerCase().includes(query))
             .sort((a, b) => a.weight - b.weight)
         : [],
-    [nodeDetail, searchTerm]
+    [nodeDetail, query]
   );
 
   useEffect(() => {
@@ -104,6 +104,7 @@ export const Layout = () => {
       ) : (
         <NodeTable
           nodes={filteredNodes}
+          filtered={query !== ""}
           selectedNodes={selectedNodes}
           setSelectedNodes={setSelectedNodes}
           settings={settings}

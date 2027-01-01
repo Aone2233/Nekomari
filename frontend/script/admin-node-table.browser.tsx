@@ -5,11 +5,12 @@ import { I18nextProvider } from "react-i18next";
 import { Theme } from "@radix-ui/themes";
 import { Toaster } from "sonner";
 import { NodeDetailsProvider } from "../src/contexts/NodeDetailsProvider";
-import { AccountContext } from "../src/contexts/AccountContext";
+import { AccountContext, type Role } from "../src/contexts/AccountContext";
 import { RPC2Context } from "../src/contexts/RPC2Context";
 import { RPC2Client } from "../src/lib/rpc2";
 import { RPC2ConnectionState } from "../src/types/rpc2";
 import { Layout } from "../src/pages/admin/index";
+import en from "../src/i18n/locales/en.json";
 import "@radix-ui/themes/styles.css";
 
 // Mounts the real admin page body — not a copy of its logic — so the state
@@ -22,12 +23,23 @@ import "@radix-ui/themes/styles.css";
 // The page reads the node list and the settings from `fetch`, so both are
 // scripted from the test. Everything else is the real component tree.
 
+// `?lng=ja_JP` mounts the page with that language's real texts, `?role=viewer` for that role.
+const query = new URLSearchParams(location.search);
+const lng = query.get("lng") ?? "en";
+const role = (query.get("role") ?? undefined) as Role | undefined;
+const locales = import.meta.glob<{ default: object }>("../src/i18n/locales/*.json");
+
 const i18n = i18next.createInstance();
 await i18n.init({
-  lng: "en",
+  lng,
+  interpolation: { escapeValue: false },
   resources: {
+    ...(lng !== "en" && {
+      [lng]: { translation: (await locales[`../src/i18n/locales/${lng}.json`]()).default },
+    }),
     en: {
       translation: {
+        reorder: en.reorder,
         "admin.nodeTable.nodeList": "Node list",
         "admin.nodeTable.searchByName": "Search by name",
         "admin.nodeTable.addNode": "Add node",
@@ -68,6 +80,7 @@ type QueuedResponse = {
 };
 
 const NODE_LIST = "/api/admin/client/list";
+const NODE_ORDER = "/api/admin/client/order";
 const SETTINGS = "/api/admin/settings";
 
 // The page fetches on mount, so the queue has to exist before the app script
@@ -83,6 +96,7 @@ type FixtureWindow = Window & {
     isHeld: (key: string) => boolean;
     release: (key: string, response: QueuedResponse) => Promise<void>;
     urlCalls: () => string[];
+    orders: () => Record<string, number>[];
     pending: () => number;
     renderedRows: () => string[];
   };
@@ -98,6 +112,7 @@ const holds: Map<string, (response: QueuedResponse) => void> =
 fixtureWindow.nodeListQueue = queued;
 fixtureWindow.nodeListHolds = holds;
 const urlCalls: string[] = [];
+const orders: Record<string, number>[] = [];
 
 /** The last settings response is reused, so the settings store never blocks. */
 const settingsPayload = {
@@ -133,6 +148,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       headers: { "Content-Type": "application/json" },
     });
   }
+  if (url === NODE_ORDER) {
+    const order: Record<string, number> = JSON.parse(String(init?.body));
+    orders.push(order);
+    // Later polls answer with what was saved, as the server does.
+    for (const { body } of queued) {
+      if (!Array.isArray(body)) continue;
+      for (const item of body) item.weight = order[item.uuid] ?? item.weight;
+    }
+    return Response.json({ status: "success", data: null });
+  }
   if (url !== NODE_LIST) {
     throw new Error(`Unexpected request: ${url}`);
   }
@@ -164,6 +189,7 @@ Object.assign(fixtureWindow, {
       );
     },
     urlCalls: () => [...urlCalls],
+    orders: () => [...orders],
     pending: () => queued.length,
     // The rows as the table actually renders them, for `wait_for_function`: a
     // test can then wait on the rendered order without polling from Python.
@@ -181,7 +207,7 @@ createRoot(document.getElementById("root")!).render(
     <Theme>
       <RPC2Context.Provider value={{ client, connectionState: RPC2ConnectionState.DISCONNECTED,
         isConnected: false, error: null, connect: async () => {}, disconnect: () => {} }}>
-        <AccountContext.Provider value={{ account: { logged_in: true, username: "fixture", uuid: "fixture", sso_id: "", sso_type: "", "2fa_enabled": false }, loading: false, error: null, refresh: () => {} }}>
+        <AccountContext.Provider value={{ account: { logged_in: true, username: "fixture", uuid: "fixture", sso_id: "", sso_type: "", "2fa_enabled": false, role }, loading: false, error: null, refresh: () => {} }}>
         <NodeDetailsProvider>
           <MemoryRouter>
             <Layout />

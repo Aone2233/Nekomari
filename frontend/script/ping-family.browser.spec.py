@@ -11,6 +11,8 @@ from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
+from reorder_checks import (
+    LANGUAGES, drag_with_mouse, reorder_texts, move_with_keyboard, record_announcements, say)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,6 +83,78 @@ class PingFamilyBrowserTest(unittest.TestCase):
         page.goto(self.url)
         expect(page.locator("#draft").get_by_role("button", name="Add")).to_be_visible()
         return page, errors
+
+    def open_reorder(self, query=""):
+        """Three tasks with the IDs 41 to 43; the last has no name."""
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        # React reports a <div> inside a <table> and the like here, not as a page error.
+        page.on("console", lambda message: errors.append(message.text)
+                if message.type == "error" and "cannot be a child of" in message.text else None)
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+        record_announcements(page)
+        page.goto(f"{self.url}?reorder{query}")
+        expect(page.get_by_role("row")).to_have_count(4)
+        return page
+
+    def orders(self, page):
+        return [call["body"] for call in page.evaluate("() => window.pingFamilyFixture.calls()")
+                if call["url"] == "/api/admin/ping/order"]
+
+    def test_arrow_keys_move_a_task_row_by_row(self):
+        page = self.open_reorder()
+        handle = page.get_by_role("button", name="Move: Tokyo", exact=True)
+        move_with_keyboard(page, handle)
+        say(page, "Tokyo: position 1 of 3")
+        for key, position in (("ArrowDown", 2), ("ArrowDown", 3), ("ArrowUp", 2)):
+            page.keyboard.press(key)
+            say(page, f"Tokyo: position {position} of 3")
+            page.wait_for_timeout(250)
+        page.keyboard.press("Space")
+        say(page, "Tokyo dropped at position 2 of 3")
+        expect(page.get_by_role("row").nth(2)).to_contain_text("Tokyo")
+        self.assertEqual(self.orders(page), [{"42": 0, "41": 1, "43": 2}])
+        expect(handle).to_be_focused()
+
+        page.wait_for_timeout(300)
+        unnamed = page.get_by_role("button", name="Move: target-2.example.test:80", exact=True)
+        move_with_keyboard(page, unnamed, "ArrowUp")
+        say(page, "target-2.example.test:80: position 2 of 3")
+        page.keyboard.press("Escape")
+        say(page, "target-2.example.test:80: move cancelled")
+        self.assertEqual(len(self.orders(page)), 1)
+        self.assertNotIn("id-4", " ".join(page.evaluate("() => window.announcements")))
+
+    def test_moving_a_task_is_announced_in_every_language(self):
+        for language in LANGUAGES:
+            with self.subTest(language):
+                page = self.open_reorder(f"&lng={language}")
+                text = reorder_texts(language)
+                handle = page.get_by_role("button", name=text["move"].format(name="Tokyo"), exact=True)
+                expect(handle).to_have_accessible_description(text["instructions"])
+                move_with_keyboard(page, handle, "ArrowDown")
+                page.keyboard.press("Space")
+                say(page, text["dropped"].format(name="Tokyo", position=2, total=3))
+                self.assertEqual(page.evaluate("() => window.announcements"), [
+                    text["over"].format(name="Tokyo", position=1, total=3),
+                    text["over"].format(name="Tokyo", position=2, total=3),
+                    text["dropped"].format(name="Tokyo", position=2, total=3),
+                ])
+
+    def test_only_an_operator_can_move_a_task(self):
+        for role, handles in (("viewer", 0), ("operator", 3), ("admin", 3)):
+            with self.subTest(role):
+                page = self.open_reorder(f"&role={role}")
+                expect(page.locator("[aria-describedby^=DndDescribedBy]")).to_have_count(handles)
+                cells = page.locator("tbody tr td:first-child")
+                drag_with_mouse(page, *(
+                    (cells.nth(0), cells.nth(1)) if role == "viewer"
+                    else (cells.nth(0).get_by_role("button"), cells.nth(1).get_by_role("button"))))
+                if role == "viewer":
+                    expect(cells.first).to_be_empty()
+                self.assertEqual(self.orders(page), [] if role == "viewer" else [{"42": 0, "41": 1, "43": 2}])
 
     def test_gated_create_and_failure_handling(self):
         for viewport in [{"width": 1200, "height": 900}, {"width": 390, "height": 844}]:
