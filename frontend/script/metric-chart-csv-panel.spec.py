@@ -123,7 +123,8 @@ def run(binary, root, admin_chart):
                         page.on('request', lambda request: dialog_chunks.append(request.url) if '/NodeDialogContent-' in request.url else None)
                         page.goto('/admin/servers')
                         row = page.get_by_test_id('node-row').filter(has_text='CSV fixture')
-                        details = row.get_by_role('button', name='CSV fixture')
+                        # With the flag before it: the drag handle is named after the node as well.
+                        details = row.get_by_role('button', name='UN CSV fixture')
                         expect(details).to_be_visible()
                         assert not dialog_chunks, 'row forms loaded before a node action'
                         details.focus()
