@@ -1251,6 +1251,14 @@
     "websocket_error": "WebSocket error:",
     "websocket_not_connected": "WebSocket is not connected"
   },
+  "reorder": {
+    "cancelled": "{{name}}: move cancelled",
+    "dropped": "{{name}} dropped at position {{position}} of {{total}}",
+    "filtered": "Clear the search to change the order. Nodes that it hides would end up in the wrong place.",
+    "instructions": "Press Space to pick up the row, the up and down arrow keys to move it, and Space again to drop it. Escape cancels.",
+    "move": "Move: {{name}}",
+    "over": "{{name}}: position {{position}} of {{total}}"
+  },
   "search": {
     "no_results": "No matching servers found",
     "placeholder": "Search nodes by name, region, OS...",

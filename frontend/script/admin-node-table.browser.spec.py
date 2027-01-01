@@ -29,6 +29,8 @@ from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
+from reorder_checks import (
+    LANGUAGES, drag_with_mouse, reorder_texts, move_with_keyboard, record_announcements, say)
 
 ROOT = Path(__file__).resolve().parents[1]
 POLL_MS = 5000
@@ -178,7 +180,7 @@ class AdminNodeTableBrowserTest(unittest.TestCase):
         self.page.get_by_test_id("node-row").get_by_text("Mobile details", exact=True).click()
         expect(self.page.get_by_role("dialog")).to_be_visible()
 
-    def mount(self, *responses):
+    def mount(self, *responses, query=""):
         """Open the page with these node-list responses already queued.
 
         The queue has to exist before the app script runs: the provider fetches
@@ -190,7 +192,7 @@ class AdminNodeTableBrowserTest(unittest.TestCase):
             % json.dumps(list(responses))
         )
         self.page.clock.install()
-        self.page.goto(self.url)
+        self.page.goto(self.url + query)
         self.wait_for_table()
         self.wait_rows(rendered_order(responses[0]["body"]))
 
@@ -368,6 +370,143 @@ class AdminNodeTableBrowserTest(unittest.TestCase):
         self.advance(POLL_MS)
         expect(self.page.get_by_test_id("node-table")).to_be_visible()
         expect(self.page.get_by_test_id("selected-count")).to_have_text("(1 selected)")
+
+    # -- reordering ---------------------------------------------------------
+
+    def mount_reorder(self, query=""):
+        """Four nodes whose IDs look nothing like their names, and enough polls for a slow run."""
+        body = [node(f"0000-uuid-{i}", name, weight=i)
+                for i, name in enumerate(["web-1", "db-1", "web-2", "db-2"])]
+        record_announcements(self.page)
+        self.mount(*[{"body": body}] * 20, query=query)
+        self.ids = [item["uuid"] for item in body]
+
+    def orders(self):
+        return self.page.evaluate("() => window.adminNodeTableFixture.orders()")
+
+    def handle(self, name):
+        return self.page.get_by_role("button", name=f"Move: {name}", exact=True)
+
+    def wait_orders(self, *expected):
+        self.page.wait_for_function(
+            "count => window.adminNodeTableFixture.orders().length >= count", arg=len(expected))
+        self.assertEqual(self.orders(), [
+            {uuid: index for index, uuid in enumerate(order)} for order in expected])
+
+    def test_a_search_blocks_reordering_and_clearing_it_restores_it(self):
+        self.mount_reorder()
+        web1, db1, web2, db2 = self.ids
+        search = self.page.get_by_role("textbox", name="Search by name")
+        hint = self.page.get_by_role("status").filter(has_text=reorder_texts("en")["filtered"])
+        expect(hint).to_have_count(0)
+
+        search.fill(" web ")
+        self.wait_rows([web1, web2])
+        expect(hint).to_be_visible()
+        for name in ("web-1", "web-2"):
+            expect(self.handle(name)).to_have_attribute("aria-disabled", "true")
+            expect(self.handle(name)).to_have_accessible_description(
+                reorder_texts("en")["filtered"])
+        drag_with_mouse(self.page, self.handle("web-1"), self.handle("web-2"))
+        move_with_keyboard(self.page, self.handle("web-1"), "ArrowDown")
+        self.page.keyboard.press("Space")
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.rendered(), [web1, web2])
+        self.assertEqual(self.orders(), [])
+        self.assertEqual(self.page.evaluate("() => window.announcements"), [])
+
+        # Spaces alone hide nothing, so they block nothing either.
+        search.fill("  ")
+        self.wait_rows(self.ids)
+        expect(hint).to_have_count(0)
+        expect(self.handle("web-1")).not_to_have_attribute("aria-disabled", "true")
+        search.fill("")
+        drag_with_mouse(self.page, self.handle("web-1"), self.handle("web-2"))
+        self.wait_orders([db1, web2, web1, db2])
+        self.wait_rows([db1, web2, web1, db2])
+
+    def test_a_row_picked_up_before_the_search_is_not_moved_by_it(self):
+        self.mount_reorder()
+        web1, _, web2, _ = self.ids
+        move_with_keyboard(self.page, self.handle("web-1"))
+        say(self.page, "web-1: position 1 of 4")
+        self.page.get_by_role("textbox", name="Search by name").fill("web")
+        self.wait_rows([web1, web2])
+        self.page.wait_for_timeout(250)
+        self.page.keyboard.press("ArrowDown")
+        self.page.wait_for_timeout(250)
+        self.page.keyboard.press("Space")
+        say(self.page, "web-1: move cancelled")
+        self.assertEqual(self.rendered(), [web1, web2])
+        self.assertEqual(self.orders(), [])
+
+    def test_arrow_keys_move_a_node_row_by_row(self):
+        self.mount_reorder()
+        web1, db1, web2, db2 = self.ids
+        handle = self.handle("web-1")
+        expect(handle).to_have_accessible_description(reorder_texts("en")["instructions"])
+        move_with_keyboard(self.page, handle)
+        say(self.page, "web-1: position 1 of 4")
+        for key, position in (("ArrowDown", 2), ("ArrowDown", 3), ("ArrowUp", 2), ("ArrowDown", 3)):
+            self.page.keyboard.press(key)
+            say(self.page, f"web-1: position {position} of 4")
+            self.page.wait_for_timeout(250)
+        self.page.keyboard.press("Space")
+        say(self.page, "web-1 dropped at position 3 of 4")
+        self.wait_orders([db1, web2, web1, db2])
+        self.wait_rows([db1, web2, web1, db2])
+        expect(handle).to_be_focused()
+
+        self.page.wait_for_timeout(300)
+        move_with_keyboard(self.page, handle, "ArrowUp")
+        say(self.page, "web-1: position 2 of 4")
+        self.page.keyboard.press("Escape")
+        say(self.page, "web-1: move cancelled")
+        self.assertEqual(self.rendered(), [db1, web2, web1, db2])
+        self.assertEqual(len(self.orders()), 1)
+        expect(self.page.get_by_test_id("node-table")).not_to_have_class(re.compile("select-none"))
+        self.assertNotIn("uuid", " ".join(self.page.evaluate("() => window.announcements")))
+
+    def test_reordering_is_announced_in_every_language(self):
+        for language in LANGUAGES:
+            with self.subTest(language):
+                self.page.close()
+                self.setUp()
+                self.mount_reorder(f"?lng={language}")
+                text = reorder_texts(language)
+                row = self.page.get_by_test_id("node-row").first
+                handle = row.get_by_role("button", name=text["move"].format(name="web-1"), exact=True)
+                expect(handle).to_have_accessible_description(text["instructions"])
+                self.assertIsNone(handle.get_attribute("aria-roledescription"))
+                move_with_keyboard(self.page, handle, "ArrowDown")
+                say(self.page, text["over"].format(name="web-1", position=2, total=4))
+                self.page.keyboard.press("Space")
+                say(self.page, text["dropped"].format(name="web-1", position=2, total=4))
+                self.assertEqual(self.page.evaluate("() => window.announcements"), [
+                    text["over"].format(name="web-1", position=1, total=4),
+                    text["over"].format(name="web-1", position=2, total=4),
+                    text["dropped"].format(name="web-1", position=2, total=4),
+                ])
+                self.page.locator("#node-search").fill("web")
+                expect(self.page.get_by_text(text["filtered"], exact=True)).to_be_visible()
+
+    def test_only_an_operator_gets_a_handle(self):
+        for role, handles in (("viewer", 0), ("operator", 4), ("admin", 4)):
+            with self.subTest(role):
+                self.page.close()
+                self.setUp()
+                self.mount_reorder(f"?role={role}")
+                expect(self.page.get_by_role("button", name=re.compile("^Move: "))).to_have_count(handles)
+                expect(self.page.locator("[aria-describedby^=DndDescribedBy]")).to_have_count(handles)
+                if role == "viewer":
+                    first = self.page.get_by_test_id("node-row").first.locator("td").first
+                    expect(first).to_be_empty()
+                    drag_with_mouse(self.page, first,
+                                    self.page.get_by_test_id("node-row").nth(2).locator("td").first)
+                    self.page.locator("#node-search").fill("web")
+                    self.wait_rows([self.ids[0], self.ids[2]])
+                    expect(self.page.get_by_text(reorder_texts("en")["filtered"])).to_have_count(0)
+                    self.assertEqual(self.orders(), [])
 
 
 if __name__ == "__main__":

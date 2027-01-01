@@ -322,6 +322,8 @@ const GATED_CONTROLS = [
   // Selection feeds the bulk editor, whose own methods are operator-level.
   ["RowSelectCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
   ["SelectAllCheckbox", "src/pages/admin/nodeTable/NodeTable.tsx", "bulkEditClients"],
+  ["ReorderHandle", "src/pages/admin/nodeTable/NodeTable.tsx", "orderClients"],
+  ["ReorderHandle", "src/pages/admin/pingTask_Task.tsx", "orderPingTask"],
   // The dashboard's "I've renewed" writes client/edit.
   ["Button", "src/pages/admin/dashboard.tsx", "editClient"],
 ];

@@ -1251,6 +1251,14 @@
     "websocket_error": "WebSocket エラー:",
     "websocket_not_connected": "WebSocket は接続されていません"
   },
+  "reorder": {
+    "cancelled": "{{name}}：移動を取り消しました",
+    "dropped": "{{name}}を{{total}}件中{{position}}番目に置きました",
+    "filtered": "並べ替えるには検索をクリアしてください。このまま並べ替えると、非表示のノードの順序が崩れます。",
+    "instructions": "スペースキーで行を持ち上げ、上下の矢印キーで移動し、もう一度スペースキーで置きます。Esc キーで取り消します。",
+    "move": "移動：{{name}}",
+    "over": "{{name}}：{{total}}件中{{position}}番目"
+  },
   "search": {
     "no_results": "一致するサーバーが見つかりませんでした",
     "placeholder": "ノード名、地域、システムを検索...",

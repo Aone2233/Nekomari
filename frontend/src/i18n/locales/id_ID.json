@@ -1251,6 +1251,14 @@
     "websocket_error": "Kesalahan WebSocket:",
     "websocket_not_connected": "WebSocket tidak terhubung"
   },
+  "reorder": {
+    "cancelled": "{{name}}: pemindahan dibatalkan",
+    "dropped": "{{name}} diletakkan di posisi {{position}} dari {{total}}",
+    "filtered": "Kosongkan pencarian untuk mengubah urutan. Node yang tersembunyi akan berada di posisi yang salah.",
+    "instructions": "Tekan Spasi untuk mengangkat baris, tombol panah atas dan bawah untuk memindahkannya, dan Spasi lagi untuk meletakkannya. Escape membatalkan.",
+    "move": "Pindahkan: {{name}}",
+    "over": "{{name}}: posisi {{position}} dari {{total}}"
+  },
   "search": {
     "no_results": "Tidak ditemukan server yang cocok",
     "placeholder": "Cari node berdasarkan nama, wilayah, OS...",

@@ -67,6 +67,8 @@ python script/node-token.browser.spec.py
 python script/node-events.browser.spec.py
 python script/node-traffic-cycle.browser.spec.py
 python script/generated-keys.browser.spec.py
+python script/admin-node-table.browser.spec.py
+python script/ping-family.browser.spec.py
 ```
 
 | Spec | Fixture mounts | Covers |
@@ -87,6 +89,8 @@ python script/generated-keys.browser.spec.py
 | `node-events.browser.spec.py` | `components/NodeEventTimeline` | no `admin:getEvents` call for a visitor, a viewer, an operator or an account still loading; rows with zone-labelled times; "nothing recorded" and "could not be read" as different answers; "Show more" growing the list and a failure keeping it; a late answer not landing on another node; a 360 px dark Chinese page without clipping |
 | `node-traffic-cycle.browser.spec.py` | `components/NodeTrafficCycle` in `components/DetailsGrid` | no call at all for a visitor, a viewer, an operator or an account still loading; the cycle total and its dates on one line of the details card, never one without the other; a node without a cycle, without dates or without a report; an open page moving on to the next cycle, a failure keeping the last answer and a hidden tab asking for nothing; a late answer replacing neither a newer one nor another node's; a 360 px dark Chinese page without clipping |
 | `generated-keys.browser.spec.py` | `pages/admin/settings/general`, `pages/admin/settings/site` | both "Generate" buttons: a key of 24 and one of 8 letters and digits, made from the bytes of `crypto.getRandomValues` and saved as shown; without Web Crypto an error, no key and no request |
+| `admin-node-table.browser.spec.py` | `pages/admin` | the 5 s poll, search, sort and selection of the node list; no reorder request under a search, by mouse or keyboard, also for a row picked up before it; arrow keys moving a node by one row, the announcements of a move in all five languages; no handle for a viewer |
+| `ping-family.browser.spec.py` | `pages/admin/pingTask`, `pages/admin/pingTask_Task` | creating and editing tasks of one address family and their diagnostics; moving a task by keyboard, its announcements in all five languages, and no handle for a viewer |
 
 **On Windows, `npm run build` can die with `[vite:esbuild-transpile] remove
 C:\...\esbuild-<hash>: Access is denied`.** That is not a source error and `tsc -b` will

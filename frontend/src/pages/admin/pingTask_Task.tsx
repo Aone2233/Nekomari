@@ -1,4 +1,6 @@
 import NodeSelectorDialog from "@/components/NodeSelectorDialog";
+import { ReorderHandle } from "@/components/admin/ReorderHandle";
+import { RequireRole } from "@/components/admin/RequireRole";
 import {
   Table,
   TableBody,
@@ -7,7 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { hasRoleAtLeast, useAccount } from "@/contexts/AccountContext";
 import { useNodeDetails } from "@/contexts/NodeDetailsContext";
 import { usePingTask, type PingTask } from "@/contexts/PingTaskContext";
 import {
@@ -22,6 +24,7 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
@@ -37,11 +40,12 @@ import {
   Text,
   TextField,
 } from "@radix-ui/themes";
-import { MenuIcon, MoreHorizontal, Pencil, Radar, Trash } from "lucide-react";
+import { MoreHorizontal, Pencil, Radar, Trash } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { ApiResponseError, requireApiSuccess } from "@/lib/apiResponse";
+import { reorderAccessibility } from "@/lib/reorder";
 import { PingFamilyDiagnostic } from "./PingFamilyDiagnostic";
 import { PingUnknownDiagnostic } from "./PingUnknownDiagnostic";
 
@@ -83,10 +87,15 @@ const getTaskSortableId = (task: { id?: number; name?: string; target?: string }
     ? `id-${task.id}`
     : `tmp-${task.name ?? ""}-${task.target ?? ""}`;
 
+/** Adding a task requires a name, but a stored one can lack it. Then the target tells it apart. */
+const getTaskLabel = (task: PingTask) => task.name || task.target || "";
+
 export const TaskView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
   const { t } = useTranslation();
   const { refresh } = usePingTask();
   const { nodeDetail } = useNodeDetails();
+  const { account } = useAccount();
+  const canReorder = hasRoleAtLeast(account, "operator");
   const sensors = useSensors(
     useSensor(MouseSensor, {
       activationConstraint: {
@@ -99,7 +108,7 @@ export const TaskView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
         tolerance: 5,
       },
     }),
-    useSensor(KeyboardSensor, {})
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   // 过滤已删除的节点
@@ -184,51 +193,65 @@ export const TaskView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
 
   return (
     <div className="km-page-admin-pingtask-task km-pingtask-task-table rounded-xl overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-10" aria-label={t("common.sort")}></TableHead>
-            <TableHead>{t("common.name")}</TableHead>
-            <TableHead>{t("common.server")}</TableHead>
-            <TableHead>{t("ping.target")}</TableHead>
-            <TableHead>{t("common.type")}</TableHead>
-            <TableHead>{t("ping.interval")}</TableHead>
-            <TableHead>{t("common.action")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
+      {/* Around the table, not in it: dnd-kit renders its announcements here, in a <div>. */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleDragEnd}
+        accessibility={reorderAccessibility(
+          t,
+          localTasks.map((task) => ({
+            id: getTaskSortableId(task),
+            name: getTaskLabel(task),
+          })),
+          canReorder
+        )}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10" aria-label={t("common.sort")}></TableHead>
+              <TableHead>{t("common.name")}</TableHead>
+              <TableHead>{t("common.server")}</TableHead>
+              <TableHead>{t("ping.target")}</TableHead>
+              <TableHead>{t("common.type")}</TableHead>
+              <TableHead>{t("ping.interval")}</TableHead>
+              <TableHead>{t("common.action")}</TableHead>
+            </TableRow>
+          </TableHeader>
           <SortableContext
             items={localTasks.map((task) => getTaskSortableId(task))}
             strategy={verticalListSortingStrategy}
           >
             <TableBody>
               {localTasks.map((task) => (
-                <Row key={getTaskSortableId(task)} task={task} />
+                <Row
+                  key={getTaskSortableId(task)}
+                  task={task}
+                  canReorder={canReorder}
+                />
               ))}
             </TableBody>
           </SortableContext>
-        </DndContext>
-      </Table>
+        </Table>
+      </DndContext>
     </div>
   );
 };
 
 const Row = ({
   task,
+  canReorder,
 }: {
   task: PingTask & { __allClientsDeleted?: boolean; __originalCount?: number };
+  canReorder: boolean;
 }) => {
   const { t } = useTranslation();
   const { refresh } = usePingTask();
   const { nodeDetail } = useNodeDetails();
-  const isMobile = useIsMobile();
   const sortableId = getTaskSortableId(task);
   const { attributes, listeners, setNodeRef, transform, transition } =
-    useSortable({ id: sortableId });
+    useSortable({ id: sortableId, disabled: !canReorder });
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -379,25 +402,12 @@ const Row = ({
   return (
     <TableRow ref={setNodeRef} style={style}>
       <TableCell>
-        <div
-          {...attributes}
-          {...listeners}
-          className={`cursor-move p-2 rounded hover:bg-accent-a3 transition-colors ${
-            isMobile ? "touch-manipulation select-none" : ""
-          }`}
-          style={{
-            touchAction: "none",
-            WebkitUserSelect: "none",
-            userSelect: "none",
-          }}
-          title={
-            isMobile
-              ? t("admin.nodeTable.dragToReorder", "长按拖拽重新排序")
-              : undefined
-          }
-        >
-          <MenuIcon size={isMobile ? 18 : 16} color={"var(--gray-8)"} />
-        </div>
+        <RequireRole minRole="operator">
+          <ReorderHandle
+            name={getTaskLabel(task)}
+            sortable={{ attributes, listeners }}
+          />
+        </RequireRole>
       </TableCell>
       <TableCell>{task.name}</TableCell>
       <TableCell>

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Flex, IconButton, Text } from "@radix-ui/themes";
+import { ReorderHandle } from "@/components/admin/ReorderHandle";
 import { RequireRole } from "@/components/admin/RequireRole";
 import { RowSelectCheckbox, SelectAllCheckbox } from "./NodeSelection";
-import { Copy, MenuIcon } from "lucide-react";
+import { Copy } from "lucide-react";
 import {
   DndContext,
   closestCenter,
@@ -15,12 +16,15 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { hasRoleAtLeast, useAccount } from "@/contexts/AccountContext";
 import type { NodeDetail } from "@/contexts/NodeDetailsContext";
+import { reorderAccessibility } from "@/lib/reorder";
 import {
   Table,
   TableBody,
@@ -29,7 +33,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useIsMobile } from "@/hooks/use-mobile";
 import PriceTags from "@/components/PriceTags";
 import { IcmpCapabilityBadge } from "@/components/admin/IcmpCapabilityBadge";
 import { ActionButtons } from "./NodeActions";
@@ -38,19 +41,21 @@ import { requireClientMutationSuccess } from "./mutationResult";
 
 const SortableRow = ({
   node,
-  isMobile,
+  canReorder,
+  reorderBlockedBy,
   selectedNodes,
   handleSelectNode,
   settings,
 }: {
   node: NodeDetail;
-  isMobile: boolean;
+  canReorder: boolean;
+  reorderBlockedBy?: { id: string; text: string };
   selectedNodes: string[];
   handleSelectNode: (uuid: string, checked: boolean) => void;
   settings: any;
 }) => {
   const { attributes, listeners, setNodeRef, transform, transition } =
-    useSortable({ id: node.uuid });
+    useSortable({ id: node.uuid, disabled: !canReorder });
   const { t } = useTranslation();
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -71,25 +76,13 @@ const SortableRow = ({
       data-node-uuid={node.uuid}
     >
       <TableCell>
-        <div
-          {...attributes}
-          {...listeners}
-          className={`cursor-move p-2 rounded hover:bg-accent-a3 transition-colors ${
-            isMobile ? "touch-manipulation select-none" : ""
-          }`}
-          style={{
-            touchAction: "none", // 禁用移动端的默认手势
-            WebkitUserSelect: "none",
-            userSelect: "none",
-          }}
-          title={
-            isMobile
-              ? t("admin.nodeTable.dragToReorder", "长按拖拽重新排序")
-              : undefined
-          }
-        >
-          <MenuIcon size={isMobile ? 18 : 16} color={"var(--gray-8)"} />
-        </div>
+        <RequireRole minRole="operator">
+          <ReorderHandle
+            name={node.name}
+            sortable={{ attributes, listeners }}
+            blockedBy={reorderBlockedBy}
+          />
+        </RequireRole>
       </TableCell>
       <TableCell>
         {/* Selection exists to feed the bulk editor, which is operator-level.
@@ -199,16 +192,26 @@ const SortableRow = ({
 
 export const NodeTable = ({
   nodes,
+  filtered,
   selectedNodes,
   setSelectedNodes,
   settings,
 }: {
   nodes: NodeDetail[];
+  /** `nodes` leaves some out. Their weights are unknown here, so nothing can be reordered. */
+  filtered: boolean;
   selectedNodes: string[];
   setSelectedNodes: (nodes: string[]) => void;
   settings: any;
 }) => {
   const { t } = useTranslation();
+  const { account } = useAccount();
+  const isOperator = hasRoleAtLeast(account, "operator");
+  const canReorder = isOperator && !filtered;
+  const filterHintId = useId();
+  const reorderBlockedBy = filtered
+    ? { id: filterHintId, text: t("reorder.filtered") }
+    : undefined;
   const sensors = useSensors(
     useSensor(MouseSensor, {
       // 需要按住 10px 距离才开始拖拽，避免与点击冲突
@@ -223,12 +226,11 @@ export const NodeTable = ({
         tolerance: 5,
       },
     }),
-    useSensor(KeyboardSensor, {})
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
   // 添加 localNodes 状态，实现即时 UI 更新
   const [localNodes, setLocalNodes] = useState<NodeDetail[]>(nodes);
   const [isDragging, setIsDragging] = useState(false);
-  const isMobile = useIsMobile();
   // 与原先 `useEffect(..., [nodes])` 等价：nodes 引用变化时在渲染期间重新同步一次。
   const [syncedNodes, setSyncedNodes] = useState(nodes);
   if (syncedNodes !== nodes) {
@@ -244,6 +246,10 @@ export const NodeTable = ({
 
   const handleDragEnd = async (event: any) => {
     setIsDragging(false);
+    // A row picked up before the search was typed can still be dropped after it.
+    // The request numbers the rows from 0, so with some hidden it would give them
+    // the weights that hidden nodes have.
+    if (!canReorder) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
@@ -302,11 +308,25 @@ export const NodeTable = ({
         isDragging ? "select-none" : ""
       }`}
     >
+      {/* Always there, so that a screen reader announces the text when it appears. */}
+      <div id={filterHintId} role="status">
+        {isOperator && filtered && (
+          <Text as="p" size="2" color="gray" mb="2">
+            {t("reorder.filtered")}
+          </Text>
+        )}
+      </div>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
+        onDragCancel={() => setIsDragging(false)}
+        accessibility={reorderAccessibility(
+          t,
+          localNodes.map((node) => ({ id: node.uuid, name: node.name })),
+          canReorder
+        )}
       >
         <Table>
           <TableHeader style={{ backgroundColor: "var(--accent-4)" }}>
@@ -341,7 +361,8 @@ export const NodeTable = ({
                 <SortableRow
                   key={node.uuid}
                   node={node}
-                  isMobile={isMobile}
+                  canReorder={canReorder}
+                  reorderBlockedBy={reorderBlockedBy}
                   selectedNodes={selectedNodes}
                   handleSelectNode={handleSelectNode}
                   settings={settings}

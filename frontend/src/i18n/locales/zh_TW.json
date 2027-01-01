@@ -1251,6 +1251,14 @@
     "websocket_error": "WebSocket 錯誤:",
     "websocket_not_connected": "WebSocket 未連線"
   },
+  "reorder": {
+    "cancelled": "{{name}}：已取消移動",
+    "dropped": "{{name}} 已放到第 {{position}} 位，共 {{total}} 項",
+    "filtered": "清除搜尋後才能調整順序，否則被隱藏的節點會排錯位置。",
+    "instructions": "按空白鍵拿起該列，用上下方向鍵移動，再按空白鍵放下，按 Esc 鍵取消。",
+    "move": "移動：{{name}}",
+    "over": "{{name}}：第 {{position}} 位，共 {{total}} 項"
+  },
   "search": {
     "no_results": "未找到匹配的伺服器",
     "placeholder": "搜尋節點名稱、地區、系統...",
