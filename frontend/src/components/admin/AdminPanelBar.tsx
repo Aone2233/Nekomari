@@ -24,6 +24,7 @@ import { iconMap, resolvePluginIcon } from "../../utils/iconHelper";
 import { ChevronDownIcon } from "@radix-ui/react-icons";
 import { TablerMenu2 } from "../Icones/Tabler";
 import InlineSvgIcon from "../InlineSvgIcon";
+import PageAnnouncer from "../PageAnnouncer";
 import { useAdminNavigation } from "@/contexts/AdminNavigationContext";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
 import { useAccount, hasRoleAtLeast } from "@/contexts/AccountContext";
@@ -358,6 +359,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
   }
   return (
     <>
+      <PageAnnouncer />
       <Grid
         className="km-admin-layout km-admin-panel-bar"
         columns={{ initial: "1fr", md: sidebarOpen ? "240px 1fr" : "0px 1fr" }} // 动态调整网格列
@@ -439,8 +441,9 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
         </nav>
 
         {/* Sidebar */}
-          <div
+          <nav
             id="km-admin-sidebar"
+            aria-label={t("common.menu_sidebar", "Menu")}
             inert={!sidebarOpen}
             className="km-admin-panel-nav motion-safe:transition-[width] motion-safe:duration-200"
             style={{
@@ -489,7 +492,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                       isMenuActive(item, location.pathname);
                     const renderIcon = (
                       icon: string,
-                      labelKey: string,
                       className?: string,
                       active?: boolean,
                     ) => {
@@ -498,7 +500,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                         return (
                           <InlineSvgIcon
                             src={icon}
-                            alt={t(labelKey)}
+                            alt=""
                             style={{
                               width: 16,
                               height: 16,
@@ -515,6 +517,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                       if (Cmp) {
                         return (
                           <Cmp
+                            aria-hidden="true"
                             className={className}
                             style={{
                               color: active
@@ -565,7 +568,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                           >
                             {renderIcon(
                               item.icon,
-                              item.labelKey,
                               "flex w-4 h-5 items-center justify-center",
                             )}
                             <Text
@@ -595,7 +597,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                                   to={child.path}
                                   icon={renderIcon(
                                     child.icon,
-                                    child.labelKey,
                                     "flex w-4 h-5 items-center justify-center",
                                   )}
                                   children={
@@ -631,7 +632,6 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                           to={item.path}
                           icon={renderIcon(
                             item.icon,
-                            item.labelKey,
                             "flex w-4 h-5 items-center justify-center",
                           )}
                           children={item.rawLabel || t(item.labelKey)}
@@ -645,10 +645,10 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
                 )}
               </Flex>
             </Flex>
-          </div>
+          </nav>
 
         {/* Main Content */}
-        <div
+        <main
           className="km-admin-panel-content"
           style={{
             backgroundColor: "var(--accent-3)",
@@ -674,6 +674,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
             <Callout.Root mb="2" hidden={ishttps} color="red">
               <Callout.Icon>
                 <svg
+                  aria-hidden="true"
                   xmlns="http://www.w3.org/2000/svg"
                   width="24"
                   viewBox="0 0 24 24"
@@ -696,7 +697,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
               content
             )}
           </div>
-        </div>
+        </main>
       </Grid>
     </>
   );
@@ -774,6 +775,7 @@ const SidebarItem = ({
     <Link
       to={to}
       onClick={onClick}
+      aria-current={isActive ? "page" : undefined}
       className="group transition-colors duration-200 hover:bg-accent-3 rounded-md"
     >
       <Flex

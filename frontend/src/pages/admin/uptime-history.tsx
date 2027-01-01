@@ -123,8 +123,9 @@ export default function UptimeHistoryPage() {
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="time" type="number" domain={["dataMin", "dataMax"]} tickFormatter={(value: number) => formatTimeShort(value)} />
                 <YAxis width={1} mirror tick={{ dx: 8 }} tickFormatter={(value: number) => formatUptime(value, t)} />
-                <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(_value: unknown, payload: TooltipPayload) => {
-                  const time = payload?.[0]?.payload?.time;
+                <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(value: unknown, payload: TooltipPayload) => {
+                  // A gap has no payload, only its place on the axis.
+                  const time = payload?.[0]?.payload?.time ?? value;
                   return typeof time === "number" ? formatTime(time) : "";
                 }} formatter={(value: unknown) => formatUptime(typeof value === "number" ? value : null, t)} />} />
                 <Line dataKey="uptime" type="stepAfter" stroke="var(--accent-9)" strokeWidth={2} dot={measured.length <= 30} connectNulls={false} isAnimationActive={false} />

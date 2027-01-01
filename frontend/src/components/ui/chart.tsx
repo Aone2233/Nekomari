@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import * as RechartsPrimitive from "recharts";
 
 import { cn } from "@/lib/utils";
@@ -19,9 +19,13 @@ export type ChartConfig = {
   );
 };
 
+// The point the keyboard is on, counted from 0, and what a screen reader is told about it.
+type ChartReading = { point: number; text: string };
+
 type ChartContextProps = {
   config: ChartConfig;
-  portalTarget: HTMLDivElement | null;
+  chartId: string;
+  setReading: (reading: ChartReading) => void;
 };
 
 const ChartContext = React.createContext<ChartContextProps | null>(null);
@@ -41,7 +45,6 @@ function ChartContainer({
   className,
   children,
   config,
-  ref: forwardedRef,
   "aria-label": ariaLabel,
   ...props
 }: React.ComponentProps<"div"> & {
@@ -50,39 +53,55 @@ function ChartContainer({
     typeof RechartsPrimitive.ResponsiveContainer
   >["children"];
 }) {
+  const { t } = useTranslation();
   const uniqueId = React.useId();
-  const [portalTarget, setPortalTarget] = React.useState<HTMLDivElement | null>(null);
-  const setChartRef = React.useCallback(
-    (node: HTMLDivElement | null) => {
-      setPortalTarget(node);
-      if (typeof forwardedRef === "function") {
-        forwardedRef(node);
-      } else if (forwardedRef) {
-        forwardedRef.current = node;
-      }
-    },
-    [forwardedRef]
-  );
+  const [reading, setReading] = React.useState<ChartReading | null>(null);
+  const visited = React.useRef(false);
   const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
-  const fallbackTitle = Object.values(config)
+  const seriesTitle = Object.values(config)
     .map((item) => item.label)
     .filter((label): label is string => typeof label === "string")
     .join(", ");
-  const chart =
-    (ariaLabel || fallbackTitle) && React.isValidElement(children)
-      ? React.cloneElement(
-          children as React.ReactElement<{ title?: string }>,
-          { title: (children.props as { title?: string }).title ?? ariaLabel ?? fallbackTitle }
-        )
-      : children;
+  // The arrow keys move along the points, which makes the plot a slider: screen readers
+  // hand it those keys wherever the user comes from and read its value after each one.
+  // As an `application`, which Recharts makes it, Orca says nothing when it gets the focus
+  // and keeps the arrow keys to itself.
+  const plot = React.isValidElement<
+    React.SVGProps<SVGSVGElement> & { data?: readonly unknown[]; desc?: string }
+  >(children)
+    ? children
+    : null;
+  const lastPoint = Math.max((plot?.props.data?.length ?? 1) - 1, 0);
+  const chart = plot
+    ? React.cloneElement(plot, {
+        role: "slider",
+        "aria-roledescription": t("nodeCard.chart"),
+        "aria-label":
+          [...new Set([ariaLabel, seriesTitle])].filter(Boolean).join(": ") || undefined,
+        "aria-valuemin": 0,
+        "aria-valuemax": lastPoint,
+        "aria-valuenow": Math.min(reading?.point ?? 0, lastPoint),
+        "aria-valuetext": reading?.text,
+        desc: t("chart.keyboardHint"),
+      })
+    : children;
 
   return (
-    <ChartContext.Provider value={{ config, portalTarget }}>
+    <ChartContext.Provider value={{ config, chartId, setReading }}>
       <div
-        ref={setChartRef}
         data-slot="chart"
         data-chart={chartId}
-        aria-label={ariaLabel}
+        onFocus={(event) => {
+          // Recharts shows a point only when the plot gets the focus for the first time.
+          // Later its Enter key brings back the one that was left.
+          if (visited.current && event.target.matches(":focus-visible")) {
+            event.target.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+            );
+          }
+          visited.current = true;
+        }}
+        onBlur={() => setReading(null)}
         className={cn(
           "km-ui-chart",
           "[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border flex aspect-video justify-center text-xs [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-offset-2 [&_.recharts-surface:focus-visible]:outline-ring",
@@ -134,8 +153,18 @@ ${colorConfig
 
 const ChartTooltip = RechartsPrimitive.Tooltip;
 
+// The text of what a label or value formatter returned.
+function plainText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join("");
+  return React.isValidElement<{ children?: React.ReactNode }>(node)
+    ? plainText(node.props.children)
+    : "";
+}
+
 function ChartTooltipContent({
   active,
+  activeIndex,
   payload,
   className,
   indicator = "dot",
@@ -152,7 +181,10 @@ function ChartTooltipContent({
   // v3 moved the state-derived fields out of TooltipProps; Tooltip still injects
   // them into a `content` element at render time, so they remain optional here.
   Partial<
-    Pick<RechartsPrimitive.TooltipContentProps, "active" | "payload" | "label">
+    Pick<
+      RechartsPrimitive.TooltipContentProps,
+      "active" | "activeIndex" | "payload" | "label"
+    >
   > &
   React.ComponentProps<"div"> & {
     hideLabel?: boolean;
@@ -161,7 +193,8 @@ function ChartTooltipContent({
     nameKey?: string;
     labelKey?: string;
   }) {
-  const { config, portalTarget } = useChart();
+  const { t } = useTranslation();
+  const { config, chartId, setReading } = useChart();
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -201,14 +234,46 @@ function ChartTooltipContent({
 
   const hasPayload = Boolean(active && payload?.length);
   const nestLabel = payload?.length === 1 && indicator !== "dot";
+  const items = (hasPayload && payload ? payload : []).map((item, index) => {
+    const key = `${nameKey || item.name || item.dataKey || "value"}`;
+    const itemConfig = getPayloadConfigFromPayload(config, item, key);
+    return {
+      item,
+      itemConfig,
+      name: itemConfig?.label || item.name,
+      value:
+        item.value !== undefined && item.value !== null && formatter
+          ? formatter(item.value, item.name ?? "", item, index, item.payload)
+          : item.value,
+    };
+  });
+
+  // The value of the plot changes with the point and not with the data: a chart that is
+  // refreshed every second would never stop talking. A gap in the data is a value too.
+  const point = active && activeIndex != null ? Number(activeIndex) : null;
+  const lastPoint = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    // The pointer may be over a chart that does not have the focus.
+    const focused = document.activeElement?.closest(`[data-chart="${chartId}"]`);
+    const next = focused ? point : null;
+    if (next === lastPoint.current) return;
+    lastPoint.current = next;
+    if (next === null) return;
+    const time = hasPayload ? tooltipLabel : labelFormatter ? labelFormatter(label, []) : label;
+    const values = hasPayload
+      ? items.map(({ name, value }) => `${plainText(name)} ${plainText(value)}`)
+      : [t("dashboard.noData")];
+    setReading({
+      point: next,
+      text: [plainText(time), ...values].filter(Boolean).join(", "),
+    });
+  });
 
   const tooltipBody = hasPayload ? (
     <>
       {!nestLabel ? tooltipLabel : null}
       <div className="grid gap-1.5">
-        {payload?.map((item, index) => {
-          const key = `${nameKey || item.name || item.dataKey || "value"}`;
-          const itemConfig = getPayloadConfigFromPayload(config, item, key);
+        {items.map(({ item, itemConfig, name, value }, index) => {
           const indicatorColor = color || item.payload.fill || item.color;
 
           return (
@@ -259,21 +324,11 @@ function ChartTooltipContent({
                 >
                   <div className="grid gap-1.5">
                     {nestLabel ? tooltipLabel : null}
-                    <span className="text-muted-foreground">
-                      {itemConfig?.label || item.name}
-                    </span>
+                    <span className="text-muted-foreground">{name}</span>
                   </div>
                   {item.value !== undefined && item.value !== null && (
                     <span className="text-foreground font-mono font-medium tabular-nums">
-                      {formatter
-                        ? formatter(
-                            item.value,
-                            item.name ?? "",
-                            item,
-                            index,
-                            item.payload
-                          )
-                        : item.value}
+                      {value}
                     </span>
                   )}
                 </div>
@@ -286,26 +341,18 @@ function ChartTooltipContent({
   ) : null;
 
   return (
-    <>
-      {hasPayload && (
-        <div
-          aria-hidden="true"
-          className={cn(
-            "border-border/50 bg-background grid min-w-[8rem] items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shadow-xl",
-            className
-          )}
-        >
-          {tooltipBody}
-        </div>
-      )}
-      {portalTarget &&
-        createPortal(
-          <div role="status" aria-atomic="true" className="sr-only">
-            {tooltipBody}
-          </div>,
-          portalTarget
+    hasPayload && (
+      <div
+        // The value of the plot says the same.
+        aria-hidden="true"
+        className={cn(
+          "border-border/50 bg-background grid min-w-[8rem] items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shadow-xl",
+          className
         )}
-    </>
+      >
+        {tooltipBody}
+      </div>
+    )
   );
 }
 

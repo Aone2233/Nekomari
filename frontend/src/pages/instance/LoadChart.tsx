@@ -1,6 +1,7 @@
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { ChartSummary } from "@/components/ChartSummary";
 import { LocaleHint } from "@/components/LocaleHint";
 import {
   formatTimeShort,
@@ -23,6 +24,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragOverEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -745,6 +747,7 @@ type SortableChartCardProps = {
   children: ReactNode;
   dragLabel: string;
   size: ChartSize;
+  title: string;
 };
 
 const SortableChartCard = ({
@@ -752,6 +755,7 @@ const SortableChartCard = ({
   children,
   dragLabel,
   size,
+  title,
 }: SortableChartCardProps) => {
   const { attributes, isDragging, listeners, setNodeRef, transform, transition } =
     useSortable({ id: chartId });
@@ -765,13 +769,21 @@ const SortableChartCard = ({
         chartSizeClass[size],
         isDragging && "relative z-10 opacity-80",
       )}
+      data-chart-card
     >
       <Card className="flex h-full min-w-0 flex-col gap-3">
-        <div className="-mt-2 flex h-5 shrink-0 items-center justify-center">
+        {/* On a plain button Orca keeps the arrow keys, which move the chart, for itself. */}
+        <div
+          role="toolbar"
+          aria-label={title}
+          className="-mt-2 flex h-5 shrink-0 items-center justify-center"
+        >
           <button
             type="button"
             {...attributes}
             {...listeners}
+            // dnd-kit would have it read as "sortable", in English in every language.
+            aria-roledescription={undefined}
             className="inline-flex h-6 w-10 touch-none cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-accent-3 hover:text-accent-12 active:cursor-grabbing"
           >
             <Menu className="size-4" />
@@ -1038,6 +1050,10 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
   const [metricSeries, setMetricSeries] = useState<MetricSeries[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the status region says. Nothing until the user changes something, or it would talk
+  // over a page that is just being read; without a text it follows the request.
+  const [notice, setNotice] = useState<{ text?: string } | null>(null);
+  const addChartRef = useRef<HTMLButtonElement>(null);
   const [previousMetricRequestKey, setPreviousMetricRequestKey] = useState("");
   const [previousPingStatsRequestKey, setPreviousPingStatsRequestKey] = useState("");
   const chartSensors = useSensors(
@@ -1286,10 +1302,11 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
 
   const addChart = (metricKey: string) => {
     if (!metricKey) return;
+    const title = getMetricLabel(metricKey, definitionMap, t);
+    setNotice({ text: `${t("nodeCard.chart")} ${title}: ${t("common.added_successfully")}` });
     setDashboard((current) => {
       const normalized = normalizeDashboard(current);
       const nextIndex = normalized.length + 1;
-      const title = getMetricLabel(metricKey, definitionMap, t);
       return [
         ...normalized,
         {
@@ -1302,11 +1319,20 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
     });
   };
 
-  const removeChart = (id: string) => {
-    setDashboard((current) => normalizeDashboard(current).filter((chart) => chart.id !== id));
+  // A button that is removed with its chart or metric takes the focus with it, and the next
+  // Tab starts at the top of the page again. So focus moves on before the removal.
+  const removeChart = (chart: DashboardChart, button: HTMLElement) => {
+    const card = button.closest("[data-chart-card]");
+    const neighbour = card?.nextElementSibling ?? card?.previousElementSibling;
+    (neighbour?.querySelector<HTMLElement>("[data-remove-chart]") ?? addChartRef.current)?.focus();
+    setNotice({
+      text: `${t("nodeCard.chart")} ${chart.title}: ${t("common.deleted_successfully")}`,
+    });
+    setDashboard((current) => normalizeDashboard(current).filter((item) => item.id !== chart.id));
   };
 
   const resetDashboard = () => {
+    setNotice({ text: `${t("chart.dashboard")}: ${t("common.reset")}` });
     setDashboard(parseDashboardTemplate(globalDashboardTemplate));
   };
 
@@ -1323,6 +1349,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
     setCustomQueryRange(customDraftRange);
     setCustomQueryRevision((current) => current + 1);
     setCustomRangeError(null);
+    setNotice({});
   };
 
   const saveGlobalTemplate = async () => {
@@ -1397,20 +1424,28 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
     }
   };
 
-  const addMetric = (chartId: string, metricKey: string) => {
-    updateChart(chartId, (chart) => {
-      if (!metricKey || chart.metrics.includes(metricKey)) return chart;
-      return {
-        ...chart,
-        metrics: [...chart.metrics, metricKey],
-      };
-    });
+  const addMetric = (chart: DashboardChart, metricKey: string) => {
+    if (!metricKey || chart.metrics.includes(metricKey)) return;
+    const label = getMetricLabel(metricKey, definitionMap, t);
+    setNotice({ text: `${chart.title}, ${label}: ${t("common.added_successfully")}` });
+    updateChart(chart.id, (current) =>
+      current.metrics.includes(metricKey)
+        ? current
+        : { ...current, metrics: [...current.metrics, metricKey] },
+    );
   };
 
-  const removeMetric = (chartId: string, metricKey: string) => {
-    updateChart(chartId, (chart) => ({
-      ...chart,
-      metrics: chart.metrics.filter((item) => item !== metricKey),
+  const removeMetric = (chart: DashboardChart, metricKey: string, button: HTMLElement) => {
+    // Not to the next metric: a removal requests the data again, which redraws all of them.
+    button
+      .closest("[data-chart-card]")
+      ?.querySelector<HTMLElement>("[data-add-metric]")
+      ?.focus();
+    const label = getMetricLabel(metricKey, definitionMap, t);
+    setNotice({ text: `${chart.title}, ${label}: ${t("common.deleted_successfully")}` });
+    updateChart(chart.id, (current) => ({
+      ...current,
+      metrics: current.metrics.filter((item) => item !== metricKey),
     }));
   };
 
@@ -1429,12 +1464,36 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
     });
   };
   const customInputMax = toDateTimeLocalValue(new Date());
+  const statusText = !notice
+    ? ""
+    : (notice.text ??
+      (loading ? t("loading") : error ? "" : `${t("chart.dashboard")}: ${selectedView.label}`));
+  const describeDrag =
+    (key: "dragOver" | "dragEnd" | "dragCancel") =>
+    ({ active, over }: Pick<DragOverEvent, "active"> & Partial<DragOverEvent>) => {
+      const position = (id: unknown) => charts.findIndex((chart) => chart.id === id);
+      return t(`chart.${key}`, {
+        title: charts[position(active.id)]?.title,
+        position: position(over?.id ?? active.id) + 1,
+        total: charts.length,
+      });
+    };
 
   return (
     <Flex direction="column" align="center" gap="4" className="km-load-chart w-full max-w-screen">
+      <div role="status" aria-atomic="false" className="sr-only">
+        {statusText}
+      </div>
       <div className="w-full overflow-x-auto px-2">
         <div className="w-max mx-auto">
-          <SegmentedControl.Root value={selectedView.key} onValueChange={setViewKey}>
+          <SegmentedControl.Root
+            aria-label={t("uptimeHistory.range")}
+            value={selectedView.key}
+            onValueChange={(value) => {
+              setViewKey(value);
+              setNotice({});
+            }}
+          >
             {timeViews.map((view) => (
               <SegmentedControl.Item key={view.key} value={view.key} className="capitalize">
                 {view.label}
@@ -1445,7 +1504,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
       </div>
 
       {isCustomRange && (
-        <div className="w-full max-w-[1100px] px-2">
+        <div className="w-full max-w-[1100px] px-2" role="group" aria-label={t("chart.customRange")}>
           <div className="flex flex-col gap-3 border-y border-accent-5 py-3 sm:flex-row sm:flex-wrap sm:items-end">
             <div className="flex items-center gap-2 text-sm font-medium sm:self-center">
               <CalendarDays className="size-4 text-muted-foreground" />
@@ -1465,6 +1524,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                   setCustomRangeError(null);
                 }}
                 aria-label={t("chart.startTime")}
+                aria-invalid={customRangeError !== null}
               />
             </label>
             <span className="hidden pb-2 text-muted-foreground sm:block">-</span>
@@ -1482,6 +1542,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                   setCustomRangeError(null);
                 }}
                 aria-label={t("chart.endTime")}
+                aria-invalid={customRangeError !== null}
               />
             </label>
             <Select.Root
@@ -1509,7 +1570,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
             </Button>
           </div>
           {customRangeError && (
-            <div className="pt-2 text-sm text-red-500">{customRangeError}</div>
+            <div role="alert" className="pt-2 text-sm text-red-500">{customRangeError}</div>
           )}
         </div>
       )}
@@ -1524,14 +1585,24 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
             <div className="flex items-center gap-2 text-sm">
               <div className="flex items-center gap-1">
                 <span>{t("chart.samplingAlgorithm", "Sampling algorithm")}</span>
-                <Tips mode="popup" side="top">
+                <Tips
+                  mode="popup"
+                  side="top"
+                  ariaLabel={`${t("common.help")}: ${t("chart.samplingAlgorithm", "Sampling algorithm")}`}
+                >
                   <LocaleHint
                     className="block max-w-72"
                     text={t("chart.samplingAlgorithmTips")}
                   />
                 </Tips>
               </div>
-              <Select.Root value={aggregation} onValueChange={(value) => setAggregation(value as Aggregation)}>
+              <Select.Root
+                value={aggregation}
+                onValueChange={(value) => {
+                  setAggregation(value as Aggregation);
+                  setNotice({});
+                }}
+              >
                 <Select.Trigger aria-label={t("chart.samplingAlgorithm", "Sampling algorithm")} />
                 <Select.Content>
                   {AGGREGATIONS.map((item) => (
@@ -1542,13 +1613,15 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                 </Select.Content>
               </Select.Root>
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={ewmaEnabled} onCheckedChange={setEwmaEnabled} />
-              <span>EWMA</span>
-              <Tips mode="popup" side="top">
+            <div className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2">
+                <Switch checked={ewmaEnabled} onCheckedChange={setEwmaEnabled} />
+                <span>EWMA</span>
+              </label>
+              <Tips mode="popup" side="top" ariaLabel={`${t("common.help")}: EWMA`}>
                 <LocaleHint text={t("chart.cutPeak_tips")} />
               </Tips>
-            </label>
+            </div>
           </div>
           <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
             {!historyOnly && account?.logged_in && (
@@ -1590,6 +1663,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
             </Button>
             <Select.Root value="" onValueChange={addChart}>
               <Select.Trigger
+                ref={addChartRef}
                 placeholder={t("chart.addChart", "Add chart")}
                 aria-label={t("chart.addChart", "Add chart")}
               />
@@ -1610,12 +1684,22 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
           <Loading />
         </div>
       )}
-      {error && <div className="w-full text-center text-red-500">{error}</div>}
+      {error && <div role="alert" className="w-full text-center text-red-500">{error}</div>}
 
       <DndContext
         sensors={chartSensors}
         collisionDetection={closestCenter}
         onDragEnd={handleChartDragEnd}
+        accessibility={{
+          screenReaderInstructions: { draggable: t("chart.dragInstructions") },
+          announcements: {
+            // Followed at once by the first onDragOver, which says where the chart is.
+            onDragStart: () => undefined,
+            onDragOver: describeDrag("dragOver"),
+            onDragEnd: describeDrag("dragEnd"),
+            onDragCancel: describeDrag("dragCancel"),
+          },
+        }}
       >
         <SortableContext
           items={charts.map((chart) => chart.id)}
@@ -1643,16 +1727,24 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
             built.series.map((item) => item.dataKey),
           );
           const chartTicks = metricChartBoundaryTicks(chartRows);
-          const chartConfig = toChartConfig(built.series);
+          const visibleSeries = built.series.filter((item) => !isSeriesHidden(chart.id, item));
+          const chartConfig = toChartConfig(visibleSeries);
           const latestText = getLatestText(chartRows, built.series, t);
-          const allHidden = built.series.length > 0 && built.series.every((item) => isSeriesHidden(chart.id, item));
+          const allHidden = built.series.length > 0 && visibleSeries.length === 0;
+          // Every card has the same buttons, so their names say which chart they act on.
+          const named = (action: string) => `${action}: ${chart.title}`;
+          const removeLabel = named(t("common.delete", "Delete"));
+          const toggleAllLabel = named(allHidden ? t("chart.showAll") : t("chart.hideAll"));
+          const removeMetricLabel = (metricKey: string) =>
+            `${t("chart.removeMetric", "Remove metric")}: ${getMetricLabel(metricKey, definitionMap, t)}`;
 
           return (
             <SortableChartCard
               key={chart.id}
               chartId={chart.id}
               size={chart.size}
-              dragLabel={t("admin.nodeTable.dragToReorder")}
+              title={chart.title}
+              dragLabel={named(t("chart.move"))}
             >
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1667,6 +1759,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                 <div className="flex shrink-0 items-center gap-1">
                   <SegmentedControl.Root
                     size="1"
+                    aria-label={named(t("chart.size"))}
                     value={chart.size}
                     onValueChange={(value) => setChartSize(chart.id, value as ChartSize)}
                   >
@@ -1676,9 +1769,10 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                   </SegmentedControl.Root>
                   <button
                     type="button"
-                    title={t("common.delete", "Delete")}
-                    aria-label={t("common.delete", "Delete")}
-                    onClick={() => removeChart(chart.id)}
+                    title={removeLabel}
+                    aria-label={removeLabel}
+                    data-remove-chart
+                    onClick={(event) => removeChart(chart, event.currentTarget)}
                     className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent-4 hover:text-accent-12"
                   >
                     <Trash2 className="size-4" />
@@ -1690,8 +1784,8 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                 {built.series.length > 0 && (
                   <button
                     type="button"
-                    title={allHidden ? t("chart.showAll") : t("chart.hideAll")}
-                    aria-label={allHidden ? t("chart.showAll") : t("chart.hideAll")}
+                    title={toggleAllLabel}
+                    aria-label={toggleAllLabel}
                     onClick={() => toggleAllSeries(chart.id, built.series)}
                     className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent-4 hover:text-accent-12"
                   >
@@ -1726,6 +1820,7 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                         >
                           <button
                             type="button"
+                            aria-pressed={!hidden}
                             onClick={() => toggleSeries(chart.id, item)}
                             className="inline-flex min-w-0 items-center gap-1 px-2 py-1"
                           >
@@ -1749,9 +1844,9 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                           )}
                           <button
                             type="button"
-                            title={t("chart.removeMetric", "Remove metric")}
-                            aria-label={t("chart.removeMetric", "Remove metric")}
-                            onClick={() => removeMetric(chart.id, item.metricKey)}
+                            title={removeMetricLabel(item.metricKey)}
+                            aria-label={removeMetricLabel(item.metricKey)}
+                            onClick={(event) => removeMetric(chart, item.metricKey, event.currentTarget)}
                             className="self-stretch px-1.5 text-muted-foreground hover:bg-accent-4 hover:text-accent-12"
                           >
                             <X className="size-3" />
@@ -1771,19 +1866,20 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                         <span className="truncate">{getMetricLabel(metricKey, definitionMap, t)}</span>
                         <button
                           type="button"
-                          title={t("chart.removeMetric", "Remove metric")}
-                          aria-label={t("chart.removeMetric", "Remove metric")}
-                          onClick={() => removeMetric(chart.id, metricKey)}
+                          title={removeMetricLabel(metricKey)}
+                          aria-label={removeMetricLabel(metricKey)}
+                          onClick={(event) => removeMetric(chart, metricKey, event.currentTarget)}
                           className="rounded-sm text-muted-foreground hover:text-accent-12"
                         >
                           <X className="size-3" />
                         </button>
                       </span>
                     ))}
-                <Select.Root value="" onValueChange={(value) => addMetric(chart.id, value)}>
+                <Select.Root value="" onValueChange={(value) => addMetric(chart, value)}>
                   <Select.Trigger
                     placeholder="+"
-                    aria-label={t("chart.addMetric", "Add metric")}
+                    aria-label={named(t("chart.addMetric", "Add metric"))}
+                    data-add-metric
                     className="h-7 w-8"
                   />
                   <Select.Content>
@@ -1804,10 +1900,15 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
 
               {chartRows.length === 0 || built.series.length === 0 ? (
                 <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">
-                  {t("common.none")}
+                  {t("dashboard.noData")}
                 </div>
               ) : (
-                <ChartContainer config={chartConfig} className="min-h-[220px] w-full">
+                <>
+                <ChartContainer
+                  config={chartConfig}
+                  className="min-h-[220px] w-full"
+                  aria-label={chart.title}
+                >
                   <LineChart
                     data={chartRows}
                     accessibilityLayer
@@ -1875,6 +1976,16 @@ const LoadChart = ({ data = [], historyOnly = false, onRealtimeActiveChange }: L
                     ))}
                   </LineChart>
                 </ChartContainer>
+                <ChartSummary
+                  title={chart.title}
+                  rows={chartRows}
+                  series={visibleSeries.map((item) => ({
+                    key: item.dataKey,
+                    label: item.label,
+                    format: (value) => formatValue(value, item.kind, t),
+                  }))}
+                />
+                </>
               )}
             </SortableChartCard>
           );

@@ -97,14 +97,15 @@ export const AccountLoginDialog = ({ trigger, autoOpen = false, showSettings = t
         return null;
       }
       return (
-        <a href="/admin/dashboard" target="_blank">
-          <IconButton
-            title={t("settings.title", "Settings")}
-            aria-label={t("settings.title", "Settings")}
-          >
+        <IconButton
+          asChild
+          title={t("settings.title", "Settings")}
+          aria-label={t("settings.title", "Settings")}
+        >
+          <a href="/admin/dashboard" target="_blank">
             <TablerSettings></TablerSettings>
-          </IconButton>
-        </a>
+          </a>
+        </IconButton>
       );
     }
 

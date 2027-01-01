@@ -305,6 +305,10 @@
     "days_one": "{{count}} 天",
     "days_other": "{{count}} 天",
     "downsampleAlgorithm": "降采样",
+    "dragCancel": "{{title}}：已取消移动",
+    "dragEnd": "{{title}} 已放到第 {{position}} 位，共 {{total}} 个",
+    "dragInstructions": "按空格键拿起图表，用方向键移动，再按空格键放下，按 Esc 键取消。",
+    "dragOver": "{{title}}：第 {{position}} 位，共 {{total}} 个",
     "endTime": "结束时间",
     "exportBucketsHelp": "导出聚合桶而非原始采样；时间范围两端不完整的桶会被排除。",
     "exportCsv": "导出 CSV",
@@ -324,6 +328,7 @@
     "interval": "检测间隔",
     "invalidTimeRange": "开始时间必须早于结束时间",
     "jitter": "抖动",
+    "keyboardHint": "用左右方向键读取数值。",
     "latest": "最新",
     "loss_tips": "丢包率计算算法并不准确，谨慎参考。波动：延迟的拖尾波动，数值越高，波动越大，计算方法：(P99 - P50) / max(min(P50, 50), 10)。",
     "max": "最大值",
@@ -333,8 +338,10 @@
     "minutes": "{{count}} 分钟",
     "minutes_one": "{{count}} 分钟",
     "minutes_other": "{{count}} 分钟",
+    "move": "移动",
     "network_up": "上传",
     "nodeUnavailable": "无法加载此节点。",
+    "plotted": "{{title}}，图中数值",
     "probeAttempts": "成功次数 / 总次数",
     "process": "进程数",
     "query": "查询",
@@ -359,6 +366,7 @@
     "samplingAlgorithmTips": "<b>降采样说明</b><br/>查询历史时间范围时，后端会按照请求的时间间隔把数据点归入对齐后的固定时间桶，再用当前选择的算法为每个时间桶计算一个值。<br/><br/>平均值/最小值/最大值/第一个值/最后一个值/标准差和百分位都会在每个时间桶内部计算。空时间桶会保持为空，所以图表上的断点仍然表示该时间段没有数据。",
     "saveGlobalTemplate": "保存为全局模板",
     "showAll": "显示全部",
+    "size": "尺寸",
     "startTime": "开始时间",
     "swap_used": "虚拟内存",
     "tcp_connections": "TCP",
@@ -590,7 +598,6 @@
     "topMem": "平均内存占用百分比排行",
     "topTraffic": "流量消耗 Top 5",
     "traffic24h": "最近24小时流量",
-    "trafficChartAria": "最近24小时流量图，显示上传/下载速率与累计流量",
     "trafficUnknown": "{{nodes}} 台服务器在该时间窗内无可用流量数据",
     "unstableLatency": "延迟最不稳定",
     "uploadRate": "上传速率",
@@ -2131,7 +2138,9 @@
     "windows": "Windows"
   },
   "view": {
-    "mode": "显示模式"
+    "grid": "卡片",
+    "mode": "显示模式",
+    "table": "表格"
   },
   "warn_https": "当前连接不是 HTTPS！您的敏感数据存在严重风险。请立即采取措施确保连接安全！复制操作可能无法使用！",
   "warn_websocket": "RPC2 请求失败，请检查网络连接或服务器状态！"

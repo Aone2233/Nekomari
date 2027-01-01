@@ -6,12 +6,9 @@ interactive element is reachable but nameless.
 
 Why this exists
 ---------------
-`docs/OPEN-WORK.md` records "no screen-reader pass over the node-detail chart or
-the dashboard — `chart-a11y.spec.py` is keyboard-only". That gap is real and
-this does not close it: a real assistive-technology session needs a person. What
-it closes is the part that *can* be automated and that a screen reader would
-trip over first — a button or link with no name at all, which announces as
-"button" and nothing else.
+A button or link with no name at all announces as "button" and nothing else. It is
+what a screen reader trips over first, and it can be checked on any page without
+knowing what the page is for.
 
 Scope and honesty
 -----------------
@@ -25,7 +22,9 @@ This is an **accessible-name audit**, not a screen-reader pass:
     announces the right thing. Those need a human with a screen reader.
 
 Recording that distinction matters: "a11y checked in CI" would be a claim this
-cannot support, and the OPEN-WORK entry stays open for the human pass.
+cannot support. `panel-a11y.spec.py` checks names, focus and announcements against
+what Orca was heard to say, but only on the node charts and the two dashboards; the
+other pages audited here have had no such pass.
 
 Usage:
     python script/accessible-names.spec.py [base_url]
@@ -43,7 +42,7 @@ BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:25774").rstrip("
 USER = os.environ.get("PANEL_USER", "admin")
 PASSWORD = os.environ.get("PANEL_PASSWORD", "E2e-verify1")
 
-DEFAULT_ROUTES = "/admin/dashboard,/admin/servers,/admin/account,/admin/about"
+DEFAULT_ROUTES = "/,/admin/dashboard,/admin/servers,/admin/account,/admin/about"
 ROUTES = [r.strip() for r in os.environ.get("A11Y_ROUTES", DEFAULT_ROUTES).split(",") if r.strip()]
 
 # Kept in page context: it has to run against the rendered DOM.

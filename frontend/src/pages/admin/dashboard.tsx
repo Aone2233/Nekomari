@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -31,6 +31,7 @@ import { useRPC2Call } from "@/contexts/RPC2Context";
 import { useAccount, effectiveRole } from "@/contexts/AccountContext";
 import { RequireRole } from "@/components/admin/RequireRole";
 import { formatBytes } from "@/utils/unitHelper";
+import { ChartSummary } from "@/components/ChartSummary";
 import Loading from "@/components/loading";
 import Tips from "@/components/ui/tips";
 import {
@@ -242,6 +243,9 @@ const DashboardContent = () => {
 
   const [latest, setLatest] = useState<Record<string, any> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // The first load says nothing: the page is still being read then.
+  const [refreshAsked, setRefreshAsked] = useState(false);
+  const expiringTitleRef = useRef<HTMLHeadingElement>(null);
   const [dbInfo, setDbInfo] = useState<{
     main: number | null;
     monitoring: number | null;
@@ -439,7 +443,7 @@ const DashboardContent = () => {
     [metricsRes, nodeNameMap, memTotalMap],
   );
 
-  const handleRenew = async (node: NodeBasicInfo) => {
+  const handleRenew = async (node: NodeBasicInfo, button: HTMLElement) => {
     const expiry = computeRenewalDate(
       new Date(node.expired_at),
       node.billing_cycle,
@@ -464,6 +468,8 @@ const DashboardContent = () => {
             date: formatTime(expiry),
           }),
         );
+        // The row goes away with the button; keep the focus in the card.
+        if (button === document.activeElement) expiringTitleRef.current?.focus();
         setRenewedUuids((prev) => new Set(prev).add(node.uuid));
       } else {
         toast.error(t("dashboard.renewFailed", "Renewal failed"));
@@ -593,21 +599,18 @@ const DashboardContent = () => {
   ) => (
     <Flex direction="column" gap="2" className="flex-1 min-w-[min(14rem,100%)]">
       <Flex justify="between" align="center" gap="2">
-        <Text size="2" weight="bold">
-          {title}
+        <Text asChild size="2" weight="bold">
+          <h3>{title}</h3>
         </Text>
-        <RankListPopover
-          title={title}
-          ariaLabel={t("common.details", "Details")}
-        >
+        <RankListPopover title={title}>
           {items.length === 0 ? (
             <Text size="2" color="gray">
               {t("dashboard.noData", "No data")}
             </Text>
           ) : (
-            <Flex direction="column" gap="2">
+            <Flex role="list" direction="column" gap="2">
               {items.map((item, index) => (
-                <Flex key={item.key} justify="between" align="center" gap="2">
+                <Flex role="listitem" key={item.key} justify="between" align="center" gap="2">
                   <Text size="2" className="truncate" title={item.label}>
                     <Text size="2" color="gray">
                       {index + 1}.
@@ -620,7 +623,7 @@ const DashboardContent = () => {
                       uuid={item.entityId}
                       metricKeys={PING_METRIC_KEYS}
                       tags={item.tags}
-                      ariaLabel={t("dashboard.viewChart", "View 24h chart")}
+                      name={`${item.label}, ${title}`}
                     />
                   </Flex>
                 </Flex>
@@ -634,9 +637,9 @@ const DashboardContent = () => {
           {t("dashboard.noData", "No data")}
         </Text>
       ) : (
-        <Flex direction="column" gap="2">
+        <Flex role="list" direction="column" gap="2">
           {items.slice(0, 3).map((item, index) => (
-            <Flex key={item.key} justify="between" align="center" gap="2">
+            <Flex role="listitem" key={item.key} justify="between" align="center" gap="2">
               <Text size="2" className="truncate" title={item.label}>
                 <Text size="2" color="gray">
                   {index + 1}.
@@ -649,7 +652,7 @@ const DashboardContent = () => {
                   uuid={item.entityId}
                   metricKeys={PING_METRIC_KEYS}
                   tags={item.tags}
-                  ariaLabel={t("dashboard.viewChart", "View 24h chart")}
+                  name={`${item.label}, ${title}`}
                 />
               </Flex>
             </Flex>
@@ -675,14 +678,17 @@ const DashboardContent = () => {
   );
 
   if (isLoading) return <Loading text="" />;
-  if (error) return <div>{error}</div>;
+  if (error) return <div role="alert">{error}</div>;
 
   return (
     <Flex direction="column" gap="4" p="4" className="km-page-admin-dashboard">
+      <div role="status" aria-atomic="false" className="sr-only">
+        {!refreshAsked ? "" : refreshing ? t("loading") : t("common.done")}
+      </div>
       <Flex justify="between" align="center" wrap="wrap" gap="2">
         <Flex direction="column" gap="1">
-          <Text size="5" weight="bold">
-            {t("dashboard.title", "Dashboard")}
+          <Text asChild size="5" weight="bold">
+            <h1>{t("dashboard.title", "Dashboard")}</h1>
           </Text>
           <Text size="2" color="gray">
             {t(
@@ -694,8 +700,14 @@ const DashboardContent = () => {
         <Button
           size="1"
           variant="soft"
-          disabled={refreshing}
-          onClick={() => void fetchAll()}
+          // Not `disabled`: that would take the focus from whoever just pressed it.
+          aria-disabled={refreshing}
+          className={refreshing ? "opacity-60" : undefined}
+          onClick={() => {
+            if (refreshing) return;
+            setRefreshAsked(true);
+            void fetchAll();
+          }}
         >
           <RefreshCw size={14} />
           {t("common.refresh", "Refresh")}
@@ -717,8 +729,8 @@ const DashboardContent = () => {
               )}
             />
             <Flex direction="column" gap="2" style={{ minWidth: 0 }}>
-              <Text size="4" weight="bold" className="truncate">
-                {healthDesc[health.level]}
+              <Text asChild size="4" weight="bold" className="truncate">
+                <h2>{healthDesc[health.level]}</h2>
               </Text>
               <Flex direction="column" gap="1">
                 <Text size="2" color="gray">
@@ -774,8 +786,8 @@ const DashboardContent = () => {
           <Flex direction="column" gap="3">
             <Flex gap="2" align="center" style={{ color: "var(--gray-10)" }}>
               <Database size={18} />
-              <Text size="2" color="gray">
-                {t("dashboard.dbUsage", "Database usage")}
+              <Text asChild size="2" color="gray">
+                <h2>{t("dashboard.dbUsage", "Database usage")}</h2>
               </Text>
             </Flex>
             <Flex direction="column" gap="2">
@@ -814,8 +826,10 @@ const DashboardContent = () => {
           <Flex direction="column" gap="3">
             <Flex gap="2" align="center" style={{ color: "var(--amber-11)" }}>
               <CalendarClock size={18} />
-              <Text size="3" weight="bold">
-                {t("dashboard.expiringSoon", "Expiring soon")}
+              <Text asChild size="3" weight="bold">
+                <h2 ref={expiringTitleRef} tabIndex={-1}>
+                  {t("dashboard.expiringSoon", "Expiring soon")}
+                </h2>
               </Text>
             </Flex>
             {expiringNodes.length === 0 ? (
@@ -823,11 +837,16 @@ const DashboardContent = () => {
                 {t("dashboard.noExpiring", "No servers expiring soon")}
               </Text>
             ) : (
-              <Flex direction="column" gap="3">
+              <Flex role="list" direction="column" gap="3">
                 {expiringNodes.map((node) => {
                   const daysLeft = daysUntilExpiry(node.expired_at, now);
+                  const renewText =
+                    renewingUuid === node.uuid
+                      ? t("dashboard.renewing", "Renewing...")
+                      : t("dashboard.renewed", "I've renewed");
                   return (
                     <Flex
+                      role="listitem"
                       key={node.uuid}
                       justify="between"
                       align="center"
@@ -862,17 +881,16 @@ const DashboardContent = () => {
                         <Button
                           size="1"
                           variant="soft"
-                          aria-label={t("dashboard.renewed", "I've renewed")}
-                          disabled={
-                            renewingUuid === node.uuid ||
-                            !node.billing_cycle ||
-                            node.billing_cycle <= 0
-                          }
-                          onClick={() => handleRenew(node)}
+                          aria-label={`${renewText}: ${node.name}`}
+                          disabled={!node.billing_cycle || node.billing_cycle <= 0}
+                          aria-disabled={renewingUuid === node.uuid || undefined}
+                          onClick={(event) => {
+                            if (renewingUuid !== node.uuid) {
+                              void handleRenew(node, event.currentTarget);
+                            }
+                          }}
                         >
-                          {renewingUuid === node.uuid
-                            ? t("dashboard.renewing", "Renewing...")
-                            : t("dashboard.renewed", "I've renewed")}
+                          {renewText}
                         </Button>
                       </RequireRole>
                     </Flex>
@@ -888,8 +906,8 @@ const DashboardContent = () => {
         <Card className="flex-1 min-w-[320px]">
           <Flex direction="column" gap="3">
             <Flex justify="between" align="center" wrap="wrap" gap="2">
-              <Text size="3" weight="bold">
-                {t("dashboard.traffic24h", "Last 24h traffic")}
+              <Text asChild size="3" weight="bold">
+                <h2>{t("dashboard.traffic24h", "Last 24h traffic")}</h2>
               </Text>
               <Flex gap="4" align="center" wrap="wrap">
                 <Flex gap="1" align="center">
@@ -956,14 +974,12 @@ const DashboardContent = () => {
                 </Text>
               </Flex>
             ) : (
+              <>
               <ChartContainer
                 config={chartConfig}
                 className="km-dashboard-chart h-[180px] w-full"
                 style={{ aspectRatio: "auto" }}
-                aria-label={t(
-                  "dashboard.trafficChartAria",
-                  "Last 24h traffic chart, showing upload and download rate and cumulative traffic",
-                )}
+                aria-label={t("dashboard.traffic24h", "Last 24h traffic")}
               >
                 <AreaChart
                   data={traffic.points}
@@ -1032,11 +1048,9 @@ const DashboardContent = () => {
                     cursor={false}
                     content={
                       <ChartTooltipContent
-                        labelFormatter={(_value: any, payload: TooltipPayload) => {
-                          const point = payload?.[0]?.payload;
-                          return point?.time
-                            ? formatTime(point.time)
-                            : "";
+                        labelFormatter={(value: any, payload: TooltipPayload) => {
+                          const time = payload?.[0]?.payload?.time ?? value;
+                          return time ? formatTime(time) : "";
                         }}
                         formatter={(value: any, name: any) =>
                           name === "upRate" || name === "downRate"
@@ -1090,22 +1104,32 @@ const DashboardContent = () => {
                   />
                 </AreaChart>
               </ChartContainer>
+              <ChartSummary
+                title={t("dashboard.traffic24h", "Last 24h traffic")}
+                rows={traffic.points}
+                series={(["upRate", "downRate", "upCum", "downCum"] as const).map((key) => ({
+                  key,
+                  label: chartConfig[key].label,
+                  format: key.endsWith("Rate") ? formatSpeed : formatBytes,
+                }))}
+              />
+              </>
             )}
             {traffic && traffic.nodeTotals.length > 0 && (
               <>
                 <Separator size="4" />
                 <Flex direction="column" gap="3">
                   <Flex justify="between" align="center" gap="2">
-                    <Text size="3" weight="bold">
-                      {t("dashboard.topTraffic", "Top traffic servers")}
+                    <Text asChild size="3" weight="bold">
+                      <h3>{t("dashboard.topTraffic", "Top traffic servers")}</h3>
                     </Text>
                     <RankListPopover
                       title={t("dashboard.topTraffic", "Top traffic servers")}
-                      ariaLabel={t("common.details", "Details")}
                     >
-                      <Flex direction="column" gap="2">
+                      <Flex role="list" direction="column" gap="2">
                         {traffic.nodeTotals.map((node, index) => (
                           <Flex
+                            role="listitem"
                             key={node.uuid}
                             justify="between"
                             align="center"
@@ -1140,10 +1164,7 @@ const DashboardContent = () => {
                               <MiniChartButton
                                 uuid={node.uuid}
                                 metricKeys={NET_METRIC_KEYS}
-                                ariaLabel={t(
-                                  "dashboard.viewChart",
-                                  "View 24h chart",
-                                )}
+                                name={`${nodeNameMap.get(node.uuid) ?? node.uuid.slice(0, 8)}, ${t("dashboard.topTraffic", "Top traffic servers")}`}
                               />
                             </Flex>
                           </Flex>
@@ -1151,9 +1172,9 @@ const DashboardContent = () => {
                       </Flex>
                     </RankListPopover>
                   </Flex>
-                  <Flex direction="column" gap="3">
+                  <Flex role="list" direction="column" gap="3">
                     {traffic.nodeTotals.slice(0, 5).map((node, index) => (
-                      <Flex key={node.uuid} direction="column" gap="1">
+                      <Flex role="listitem" key={node.uuid} direction="column" gap="1">
                         <Flex justify="between" align="center" gap="2">
                           <Text size="2" className="truncate">
                             <Text size="2" color="gray">
@@ -1183,10 +1204,7 @@ const DashboardContent = () => {
                             <MiniChartButton
                               uuid={node.uuid}
                               metricKeys={NET_METRIC_KEYS}
-                              ariaLabel={t(
-                                "dashboard.viewChart",
-                                "View 24h chart",
-                              )}
+                              name={`${nodeNameMap.get(node.uuid) ?? node.uuid.slice(0, 8)}, ${t("dashboard.topTraffic", "Top traffic servers")}`}
                             />
                           </Flex>
                         </Flex>
@@ -1263,8 +1281,8 @@ const DashboardContent = () => {
         <Flex direction="column" gap="3" className="@container">
           <Flex gap="2" align="center" style={{ color: "var(--gray-10)" }}>
             <Gauge size={18} />
-            <Text size="3" weight="bold">
-              {t("nodeCard.ping", "Ping")}
+            <Text asChild size="3" weight="bold">
+              <h2>{t("nodeCard.ping", "Ping")}</h2>
             </Text>
           </Flex>
           <div className={highestAttemptLossItems.length > 0
@@ -1389,17 +1407,14 @@ const TopRankCard = ({
       >
         <Flex gap="2" align="center">
           {icon}
-          <Text size="3" weight="bold">
-            {title}
+          <Text asChild size="3" weight="bold">
+            <h2>{title}</h2>
           </Text>
         </Flex>
-        <RankListPopover
-          title={title}
-          ariaLabel={t("common.details", "Details")}
-        >
-          <Flex direction="column" gap="2">
+        <RankListPopover title={title}>
+          <Flex role="list" direction="column" gap="2">
             {items.map((item, index) => (
-              <Flex key={item.uuid} justify="between" align="center" gap="2">
+              <Flex role="listitem" key={item.uuid} justify="between" align="center" gap="2">
                 <Text size="2" className="truncate" title={item.name}>
                   <Text size="2" color="gray">
                     {index + 1}.
@@ -1413,7 +1428,7 @@ const TopRankCard = ({
                   <MiniChartButton
                     uuid={item.uuid}
                     metricKeys={metricKeys}
-                    ariaLabel={t("dashboard.viewChart", "View 24h chart")}
+                    name={`${item.name}, ${title}`}
                   />
                 </Flex>
               </Flex>
@@ -1431,13 +1446,13 @@ const TopRankCard = ({
           {t("dashboard.noData", "No data")}
         </Text>
       ) : (
-        <Flex direction="column" gap="3">
+        <Flex role="list" direction="column" gap="3">
           {items.slice(0, 4).map((item, index) => {
             const percent = Math.min(Math.max(item.value, 0), 100);
             const barColor =
               percent >= 80 ? "red" : percent >= 60 ? "orange" : "green";
             return (
-              <Flex key={item.uuid} direction="column" gap="1">
+              <Flex role="listitem" key={item.uuid} direction="column" gap="1">
                 <Flex justify="between" align="center" gap="2">
                   <Text size="2" className="truncate" title={item.name}>
                     <Text size="2" color="gray">
@@ -1452,7 +1467,7 @@ const TopRankCard = ({
                     <MiniChartButton
                       uuid={item.uuid}
                       metricKeys={metricKeys}
-                      ariaLabel={t("dashboard.viewChart", "View 24h chart")}
+                      name={`${item.name}, ${title}`}
                     />
                   </Flex>
                 </Flex>
@@ -1501,10 +1516,13 @@ export const MiniMetricChart = ({
   uuid,
   metricKeys,
   tags,
+  name,
 }: {
   uuid: string;
   metricKeys: string[];
   tags?: MetricTags;
+  /** Whose values these are and which; names the chart. */
+  name: string;
 }) => {
   const { t } = useTranslation();
   const { call } = useRPC2Call();
@@ -1608,17 +1626,32 @@ export const MiniMetricChart = ({
               ? t("dashboard.downloadRate", "Download rate")
               : key === "cpu.usage"
                 ? t("dashboard.avgCpu", "Average CPU")
-                : key === PING_LATENCY_METRIC
-                  ? t("nodeCard.ping", "Ping")
-                  : key,
+                : key === "memory.used"
+                  ? t("nodeCard.ram", "RAM")
+                  : key === PING_LATENCY_METRIC
+                    ? t("nodeCard.ping", "Ping")
+                    : key,
         color: metricSeriesColor(index),
       };
     }
     return config;
   }, [chartData.keys, t]);
 
+  const chartSeries = chartData.keys.map((key) => ({
+    key,
+    label: String(chartConfig[key]?.label ?? key),
+    format: (value: number) => formatMetricValue(key, value),
+  }));
+
   return (
     <Flex direction="column" gap="2" style={{ width: 400 }}>
+      <div role="status" aria-atomic="false" className="sr-only">
+        {loading || error
+          ? ""
+          : chartData.rows.length === 0
+            ? t("dashboard.noData", "No data")
+            : chartSeries.map((series) => series.label).join(", ")}
+      </div>
       <Text size="2" weight="bold">
         {t("chart.recentDay", "Last 1 day")}
       </Text>
@@ -1628,7 +1661,7 @@ export const MiniMetricChart = ({
         </Flex>
       ) : error ? (
         <Flex align="center" justify="center" style={{ height: 180 }}>
-          <Text size="2" color="red">
+          <Text size="2" color="red" role="alert">
             {error}
           </Text>
         </Flex>
@@ -1639,10 +1672,12 @@ export const MiniMetricChart = ({
           </Text>
         </Flex>
       ) : (
+        <>
         <ChartContainer
           config={chartConfig}
           className="km-dashboard-chart h-[180px] w-full"
           style={{ aspectRatio: "auto" }}
+          aria-label={name}
         >
           <LineChart
             data={chartData.rows}
@@ -1672,11 +1707,9 @@ export const MiniMetricChart = ({
               cursor={false}
               content={
                 <ChartTooltipContent
-                  labelFormatter={(_value: any, payload: TooltipPayload) => {
-                    const point = payload?.[0]?.payload;
-                    return point?.time
-                      ? formatTime(Number(point.time))
-                      : "";
+                  labelFormatter={(value: any, payload: TooltipPayload) => {
+                    const time = payload?.[0]?.payload?.time ?? value;
+                    return time ? formatTime(Number(time)) : "";
                   }}
                   formatter={(value: any, name: any) =>
                     formatMetricValue(String(name), Number(value))
@@ -1699,6 +1732,8 @@ export const MiniMetricChart = ({
             ))}
           </LineChart>
         </ChartContainer>
+        <ChartSummary title={name} rows={chartData.rows} series={chartSeries} />
+        </>
       )}
     </Flex>
   );
@@ -1706,61 +1741,67 @@ export const MiniMetricChart = ({
 
 const RankListPopover = ({
   title,
-  ariaLabel,
   children,
 }: {
   title: string;
-  ariaLabel?: string;
   children: React.ReactNode;
-}) => (
-  <Popover.Root>
-    <Popover.Trigger>
-      <IconButton size="1" variant="ghost" color="gray" aria-label={ariaLabel}>
-        <List size={14} />
-      </IconButton>
-    </Popover.Trigger>
-    <Popover.Content style={{ width: 340 }}>
-      <Flex direction="column" gap="2">
-        <Text size="2" weight="bold">
-          {title}
-        </Text>
-        <div
-          className="overflow-y-auto pr-1"
-          style={{ maxHeight: 320 }}
+}) => {
+  const { t } = useTranslation();
+  return (
+    <Popover.Root>
+      <Popover.Trigger>
+        <IconButton
+          size="1"
+          variant="ghost"
+          color="gray"
+          aria-label={`${t("common.details", "Details")}: ${title}`}
         >
-          {children}
-        </div>
-      </Flex>
-    </Popover.Content>
-  </Popover.Root>
-);
+          <List size={14} />
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Content style={{ width: 340 }} aria-label={title}>
+        <Flex direction="column" gap="2">
+          <Text size="2" weight="bold">
+            {title}
+          </Text>
+          <div
+            className="overflow-y-auto pr-1"
+            style={{ maxHeight: 320 }}
+          >
+            {children}
+          </div>
+        </Flex>
+      </Popover.Content>
+    </Popover.Root>
+  );
+};
 
 const MiniChartButton = ({
   uuid,
   metricKeys,
   tags,
-  ariaLabel,
+  name,
 }: {
   uuid: string;
   metricKeys: string[];
   tags?: MetricTags;
-  ariaLabel?: string;
-}) => (
-  <Popover.Root>
-    <Popover.Trigger>
-      <IconButton
-        size="1"
-        variant="ghost"
-        color="gray"
-        aria-label={ariaLabel}
-      >
-        <ChartNoAxesCombined size={14} />
-      </IconButton>
-    </Popover.Trigger>
-    <Popover.Content style={{ width: 440 }}>
-      <MiniMetricChart uuid={uuid} metricKeys={metricKeys} tags={tags} />
-    </Popover.Content>
-  </Popover.Root>
-);
+  /** Whose chart it opens: a page has up to twenty of these buttons. */
+  name: string;
+}) => {
+  const { t } = useTranslation();
+  const label = `${t("dashboard.viewChart", "View 24h chart")}: ${name}`;
+  return (
+    <Popover.Root>
+      <Popover.Trigger>
+        <IconButton size="1" variant="ghost" color="gray" aria-label={label}>
+          <ChartNoAxesCombined size={14} />
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Content style={{ width: 440 }} aria-label={label}>
+        <MiniMetricChart uuid={uuid} metricKeys={metricKeys} tags={tags} name={name} />
+      </Popover.Content>
+    </Popover.Root>
+  );
+};
 
 export default Dashboard;

@@ -23,6 +23,7 @@ import { DetailsGrid } from "./DetailsGrid";
 import MiniPingChart from "./MiniPingChart";
 import { getOSImage } from "@/utils";
 import { usePublicInfo } from "@/contexts/PublicInfoContext";
+import { cn } from "@/lib/utils";
 import { UNKNOWN_LIVE_RECORD, compareNullable, usagePercent } from "@/utils/liveData";
 
 interface NodeTableProps {
@@ -49,6 +50,25 @@ interface SortState {
   field: SortField | null;
   order: SortOrder;
 }
+
+const COLUMNS: ReadonlyArray<{
+  field: SortField;
+  label: string;
+  className?: string;
+  centered?: boolean;
+}> = [
+  { field: "name", label: "nodeCard.name", className: "w-[200px] min-w-[150px]" },
+  { field: "os", label: "nodeCard.os" },
+  { field: "status", label: "common.status", className: "max-w-[128px]" },
+  { field: "cpu", label: "admin.nodeDetail.cpu" },
+  { field: "ram", label: "nodeCard.ram" },
+  { field: "disk", label: "nodeCard.disk" },
+  { field: "price", label: "admin.nodeTable.price" },
+  { field: "networkUp", label: "nodeCard.networkUploadSpeed", centered: true },
+  { field: "networkDown", label: "nodeCard.networkDownloadSpeed", centered: true },
+  { field: "totalUp", label: "nodeCard.totalUpload", centered: true },
+  { field: "totalDown", label: "nodeCard.totalDownload", centered: true },
+];
 
 const NodeTable: React.FC<NodeTableProps> = ({ nodes, liveData, onlineSet }) => {
   const [t] = useTranslation();
@@ -185,120 +205,40 @@ const NodeTable: React.FC<NodeTableProps> = ({ nodes, liveData, onlineSet }) => 
 
   return (
     <div className="km-node-table mx-4 overflow-x-auto rounded-xl node-table-container">
-      <Table>
+      <Table aria-label={t("common.serverList")}>
         <TableHeader className="km-node-table-header">
           <TableRow>
-            <TableHead className="w-[24px]"></TableHead>
-            <TableHead
-              className="w-[200px] min-w-[150px] cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("name")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("nodeCard.name")}
-                {getSortIcon("name")}
-              </Flex>
+            <TableHead className="w-[24px]">
+              <span className="sr-only">{t("common.details")}</span>
             </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("os")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("nodeCard.os")}
-                {getSortIcon("os")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="max-w-[128px] cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("status")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("common.status")}
-                {getSortIcon("status")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("cpu")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("admin.nodeDetail.cpu")}
-                {getSortIcon("cpu")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("ram")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("nodeCard.ram")}
-                {getSortIcon("ram")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("disk")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("nodeCard.disk")}
-                {getSortIcon("disk")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none"
-              onClick={handleSort("price")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1">
-                {t("admin.nodeTable.price")}
-                {getSortIcon("price")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none text-center min-w-[80px]"
-              onClick={handleSort("networkUp")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1" justify="center">
-                {t("nodeCard.networkUploadSpeed")}
-                {getSortIcon("networkUp")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none text-center min-w-[80px]"
-              onClick={handleSort("networkDown")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1" justify="center">
-                {t("nodeCard.networkDownloadSpeed")}
-                {getSortIcon("networkDown")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none text-center min-w-[80px]"
-              onClick={handleSort("totalUp")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1" justify="center">
-                {t("nodeCard.totalUpload")}
-                {getSortIcon("totalUp")}
-              </Flex>
-            </TableHead>
-            <TableHead
-              className="cursor-pointer hover:bg-accent-2 select-none text-center min-w-[80px]"
-              onClick={handleSort("totalDown")}
-              title={t("nodeCard.sortTooltip")}
-            >
-              <Flex align="center" gap="1" justify="center">
-                {t("nodeCard.totalDownload")}
-                {getSortIcon("totalDown")}
-              </Flex>
-            </TableHead>
+            {COLUMNS.map(({ field, label, className, centered }) => (
+              <TableHead
+                key={field}
+                className={cn(
+                  "cursor-pointer hover:bg-accent-2 select-none",
+                  centered && "text-center min-w-[80px]",
+                  className,
+                )}
+                onClick={handleSort(field)}
+                title={t("nodeCard.sortTooltip")}
+                aria-sort={
+                  sortState.field !== field
+                    ? undefined
+                    : sortState.order === "asc"
+                      ? "ascending"
+                      : "descending"
+                }
+              >
+                {/* For the keyboard: its click is the header's click. */}
+                <button
+                  type="button"
+                  className={cn("flex w-full items-center gap-1", centered && "justify-center")}
+                >
+                  {t(label)}
+                  {getSortIcon(field)}
+                </button>
+              </TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -324,35 +264,36 @@ const NodeTable: React.FC<NodeTableProps> = ({ nodes, liveData, onlineSet }) => 
                         className={`expand-button ${
                           isExpanded ? "expanded" : ""
                         }`}
-                        aria-label="Expand row"
+                        aria-label={`${t("common.details")}: ${node.name}`}
+                        aria-expanded={isExpanded}
                       >
                         <ChevronRight size={16} />
                       </IconButton>
                     </div>
                   </TableCell>
-                  <TableCell className="node-name-cell">
+                  <TableCell role="rowheader" className="node-name-cell">
                     <Flex align="center" gap="1">
                       <Flag flag={node.region} />
-                      <Link
-                        to={`/instance/${node.uuid}`}
-                        className="hover:underline"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Flex direction="column" gap="0">
-                          <label className="max-w-[150px] font-bold text-lg truncate">
-                            {node.name}
+                      {/* The uptime is under the link and not in it: it changes with every
+                          report, and a focused link whose name changes is read out again. */}
+                      <Flex direction="column" gap="0" className="relative">
+                        <Link
+                          to={`/instance/${node.uuid}`}
+                          className="max-w-[150px] truncate text-lg font-bold hover:underline after:absolute after:inset-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {node.name}
+                        </Link>
+                        {isOnline ? (
+                          <label className="-mt-1 text-muted-foreground text-xs">
+                            {formatUptime(nodeData.uptime, t)}
                           </label>
-                          {isOnline ? (
-                            <label className="-mt-1 text-muted-foreground text-xs">
-                              {formatUptime(nodeData.uptime, t)}
-                            </label>
-                          ) : (
-                            <label className="-mt-1 text-muted-foreground">
-                              -
-                            </label>
-                          )}
-                        </Flex>
-                      </Link>
+                        ) : (
+                          <label className="-mt-1 text-muted-foreground">
+                            -
+                          </label>
+                        )}
+                      </Flex>
                     </Flex>
                   </TableCell>
 
@@ -383,7 +324,13 @@ const NodeTable: React.FC<NodeTableProps> = ({ nodes, liveData, onlineSet }) => 
                         </Badge>
                       </div>
                       {nodeData.message && (
-                        <Tips color="#CE282E">{nodeData.message}</Tips>
+                        <Tips
+                          color="#CE282E"
+                          ariaLabel={`${t("dashboard.health.warning")}: ${nodeData.message}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {nodeData.message}
+                        </Tips>
                       )}
                     </Flex>
                   </TableCell>

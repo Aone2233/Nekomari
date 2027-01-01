@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card, Switch } from "@radix-ui/themes";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { useTranslation } from "react-i18next";
+import { ChartSummary } from "@/components/ChartSummary";
 import { LocaleHint } from "@/components/LocaleHint";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
@@ -231,13 +232,10 @@ const MiniPingChart = ({
     [built.rows, built.series, ewmaEnabled],
   );
 
-  const chartConfig = useMemo(() => {
-    const config: ChartConfig = {};
-    for (const item of built.series) {
-      config[item.dataKey] = { label: item.name, color: item.color };
-    }
-    return config;
-  }, [built.series]);
+  const visibleSeries = built.series.filter((item) => !hiddenLines[item.dataKey]);
+  const chartConfig: ChartConfig = Object.fromEntries(
+    visibleSeries.map((item) => [item.dataKey, { label: item.name, color: item.color }]),
+  );
   const chartTicks = useMemo(
     () => metricChartBoundaryTicks(chartData),
     [chartData],
@@ -256,19 +254,29 @@ const MiniPingChart = ({
       style={{ width, height }}
       className="km-mini-ping-chart flex min-h-0 flex-col gap-2 overflow-hidden"
     >
+      <div role="status" aria-atomic="false" className="sr-only">
+        {loading || error
+          ? ""
+          : chartData.length === 0
+            ? t("dashboard.noData")
+            : built.series.map((item) => item.name).join(", ")}
+      </div>
       {loading && (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Loading />
         </div>
       )}
       {!loading && error && (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-red-500">
+        <div
+          role="alert"
+          className="flex min-h-0 flex-1 items-center justify-center text-red-500"
+        >
           {error}
         </div>
       )}
       {!loading && !error && chartData.length === 0 && (
         <div className="flex min-h-0 flex-1 items-center justify-center text-muted-foreground">
-          {t("common.none")}
+          {t("dashboard.noData")}
         </div>
       )}
       {!loading && !error && chartData.length > 0 && (
@@ -299,6 +307,7 @@ const MiniPingChart = ({
                 >
                   <button
                     type="button"
+                    aria-pressed={!hidden}
                     onClick={() => toggleLine(item.dataKey)}
                     className="inline-flex min-w-0 items-center gap-1 px-2 py-1"
                   >
@@ -339,6 +348,7 @@ const MiniPingChart = ({
           <ChartContainer
             config={chartConfig}
             className="km-mini-ping-chart-canvas min-h-0 h-10/12 w-full flex-1"
+            aria-label={t("ping.title")}
           >
             <LineChart
               data={chartData}
@@ -394,6 +404,15 @@ const MiniPingChart = ({
               ))}
             </LineChart>
           </ChartContainer>
+          <ChartSummary
+            title={t("ping.title")}
+            rows={chartData}
+            series={visibleSeries.map((item) => ({
+              key: item.dataKey,
+              label: item.name,
+              format: (value) => `${Math.round(value)} ms`,
+            }))}
+          />
 
           <div className="flex shrink-0 items-center gap-2">
             <Switch
@@ -403,7 +422,7 @@ const MiniPingChart = ({
               aria-label="EWMA"
             />
             <span className="text-sm font-medium">EWMA</span>
-            <Tips mode="auto" side="top">
+            <Tips mode="auto" side="top" ariaLabel={`${t("common.help")}: EWMA`}>
               <LocaleHint text={t("chart.cutPeak_tips")} />
             </Tips>
           </div>

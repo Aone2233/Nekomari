@@ -179,8 +179,9 @@ export default function PanelHistory() {
                   ticks={metric === "theme_cache_disk" ? [0, 1, 2, 3, 4, 5] : [0, 1]}
                   tickFormatter={(value: number) => formatValue(value)} />
               ) : <YAxis width={1} mirror tick={{ dx: 8 }} tickFormatter={(value: number) => formatValue(value)} />}
-              <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(_value: unknown, payload: TooltipPayload) => {
-                const time = payload?.[0]?.payload?.time;
+              <ChartTooltip cursor={false} content={<ChartTooltipContent labelFormatter={(value: unknown, payload: TooltipPayload) => {
+                // A gap has no payload, only its place on the axis.
+                const time = payload?.[0]?.payload?.time ?? value;
                 return typeof time === "number" ? formatTime(time) : "";
               }} formatter={(value: unknown) => typeof value === "number" ? formatValue(value) : "-"} />} />
               <Line dataKey="value" stroke="var(--accent-9)" strokeWidth={2} strokeOpacity={themeMetric ? 0 : 1}

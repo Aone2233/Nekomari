@@ -71,8 +71,8 @@ python script/generated-keys.browser.spec.py
 
 | Spec | Fixture mounts | Covers |
 |---|---|---|
-| `accessible-names.spec.py` | real panel, four signed-in routes | every **visible** interactive element has a name from aria-label/labelledby/text/`<label>`/title. Reachability is "in the accessibility tree", not "has a box" — a zero-height control still announces. It is an accessible-name audit, not a screen-reader pass |
-| `chart-a11y.spec.py` | `components/ui/chart` | keyboard focus name/outline/tooltip, the live region updating on a keyboard tooltip, theme-resolved series and legend colors, a decorative legend icon, series labels naming the chart, and an animated series update reaching new data |
+| `accessible-names.spec.py` | real panel, five signed-in routes | every **visible** interactive element has a name from aria-label/labelledby/text/`<label>`/title. Reachability is "in the accessibility tree", not "has a box" — a zero-height control still announces. It is an accessible-name audit, not a screen-reader pass |
+| `chart-a11y.spec.py` | `components/ui/chart` | the plot in Chromium's accessibility tree: a slider named after the chart and its series, with a hint and a range; the text of a point after each arrow key, also for a gap; no text without the focus, and the point that was left on return; nothing said for the pointer or for refreshed data; focus outline and tooltip, theme-resolved series and legend colors, a decorative legend icon, and an animated series update reaching new data |
 | `compiler-static.browser.spec.py` | `components/PriceTags` | free-to-paid mount reads the clock; missing/invalid expiry stays neutral, renewal and minute ticks update urgency on desktop-light/mobile-dark |
 | `admin-clock.browser.spec.py` | `pages/admin/sessions`, `pages/admin/dashboard` | time-dependent labels sharing one live clock without refetching, expiry boundaries and renewed exclusion, and a mounted dashboard moving its expiry window and urgency |
 | `file-manager.browser.spec.py` | `pages/terminal/FileManagerPanel`, `pages/terminal/FileEditorDialog` | rename/delete refreshing the real directory, ctrl-deselect keeping only the remaining file selected, a stale directory response not replacing a newer node, a delayed read updating its own tab, and a post-reconnect refresh ignoring a prior connection's response; where the focus goes after a dialog that came from a menu, or whose opener is gone by then, why a dialog of the editor stays open, and a list that is announced only once it is there |
@@ -280,6 +280,59 @@ Firefox takes the text cursor along when a button is focused. The first version 
 dialog that gave a button its focus back passed in Chromium, and in Firefox nobody
 could read it with caret browsing (F7) any more, because every arrow key ended at the
 button. One test now makes `focus()` do in Chromium what it does in Firefox.
+
+## Charts and dashboards with a screen reader
+
+The panel-smoke CI job starts the built panel with three synthetic nodes, two of which report every half
+second, and checks what it offers to a screen reader:
+
+```sh
+python -W error::ResourceWarning frontend/script/panel-a11y.spec.py --panel-binary ./nekomari
+```
+
+The spec reads the accessibility tree that Chromium computes, presses real keys and records every text that
+enters a live region. It covers the home page as cards and as a table, a node's page, the same charts in the
+admin area, and the admin dashboard:
+
+- every page has its landmarks and headings, every control and Tab stop a name, and controls that do different
+  things have different names
+- a plot is a slider: it says its name and a hint, and after each arrow key the next point. A gap says "No
+  data". New reports change nothing until the next key
+- a table after each chart has the latest, lowest, highest and average value of the lines that are shown
+- a new range or a wrong one, a search, a deletion, a moved chart, a refresh, an opened chart and a new page
+  are announced, in this order and with nothing in between. Reports are not
+- the focus stays close when a chart, metric or server is removed, and returns when a box is closed
+
+Arguments after the binary go to `unittest`; `-k test_home` runs one part. The tests called `stored` need a
+range of 24 hours, which has no data in a new panel for about a minute, so they come last.
+
+The expectations are what Orca was found to read well. The spec does not run a screen reader, so it cannot
+tell how one words all this.
+
+### Native chart and dashboard check
+
+Run a panel with a node that reports, open it in a desktop Chromium with Orca running, and use the keyboard:
+
+| Action | Orca says |
+|---|---|
+| Shift+Tab to the plot of a chart on a node's page | "CPU: CPU, Load Chart", the time and values of a point, and "Read the values with the left and right arrow keys." |
+| Right | the next point and no more: "12/30/2026, 08:36:32 PM UTC, CPU 36.43%, Load 0.91" |
+| No key for 8 seconds, with a report every half second | nothing |
+| Select another range | "Loading", "Charts: 10 Minutes" |
+| Space on "Move: CPU", Right, Space | "CPU: position 1 of 5", "CPU: position 2 of 5", "CPU dropped at position 2 of 5" |
+| Space on "Delete: CPU" | "Chart CPU: Deleted", and the focus is on "Delete: Memory" |
+| Open a node, then another from the list beside its charts | the name of each |
+| Select a group on the home page; sort the table by name | "Found 2 server out of 3"; "Node Name. sorted ascending" |
+| Space on "I've renewed" on the dashboard | "Renewed. New expiry: …", and the focus is on the heading "Expiring soon" |
+
+Start with the plot in browse mode, which is how Orca arrives on a page. From a combobox it comes in focus
+mode, and then the arrow keys reach roles that they otherwise do not. Orca also remembers the role an element
+had when it first read the page, so reload after changing one.
+
+On 2026-12-30 this check used Debian 13.8, Chromium 156, Orca 48.1 via AT-SPI2 2.56.2 and Speech Dispatcher's
+`sd_dummy` module on an isolated X11 desktop, with key events from `xdotool`. Known-good texts were spoken
+before and after each run. It read Orca's log, in English. Nobody listened to it, and no other screen reader
+and no touch screen was used.
 
 ## Nullable expiry in the embedded Panel
 

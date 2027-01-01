@@ -54,8 +54,11 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
   // 键盘快捷键支持
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // 按 "/" 键聚焦搜索框
-      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // 按 "/" 键聚焦搜索框；正在输入时 "/" 只是一个字符（例如登录框里的密码）
+      const typing =
+        e.target instanceof Element &&
+        e.target.closest("input, textarea, select, [contenteditable]");
+      if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         searchRef.current?.focus();
       }
@@ -107,6 +110,15 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
     });
   }, [nodes, searchTerm, onlineSet, selectedGroup]);
 
+  const searching = searchTerm.trim() !== "";
+  const resultText = t("search.results", {
+    count: filteredNodes.length,
+    total:
+      searching && selectedGroup !== "all"
+        ? nodes.filter((n) => n.group === selectedGroup).length
+        : nodes.length,
+  });
+
   return (
     <div className="km-node-display w-full">
       {/* 控制栏 */}
@@ -127,6 +139,7 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
           <TextField.Root
             ref={searchRef}
             placeholder={t("search.placeholder")}
+            aria-label={t("search.placeholder")}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="search-box flex-1 pr-8 min-w-32"
@@ -157,9 +170,12 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
           <label className="whitespace-nowrap text-md text-muted-foreground">
             {t("view.mode")}
           </label>
-          <Flex gap="1">
+          <Flex gap="1" role="group" aria-label={t("view.mode")}>
             <IconButton
               variant={viewMode === "grid" ? "solid" : "soft"}
+              title={t("view.grid")}
+              aria-label={t("view.grid")}
+              aria-pressed={viewMode === "grid"}
               onClick={() => setViewMode("grid")}
               className="transition-colors view-switch-button"
             >
@@ -167,6 +183,9 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
             </IconButton>
             <IconButton
               variant={viewMode === "table" ? "solid" : "soft"}
+              title={t("view.table")}
+              aria-label={t("view.table")}
+              aria-pressed={viewMode === "table"}
               onClick={() => setViewMode("table")}
               className="transition-colors view-switch-button"
             >
@@ -186,6 +205,7 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
             {t("common.group")}
           </label>
           <SegmentedControl.Root
+            aria-label={t("common.group")}
             value={selectedGroup}
             onValueChange={setSelectedGroup}
             size="1"
@@ -201,17 +221,16 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
           </SegmentedControl.Root>
         </Flex>
       )}
+      {/* How many servers a search or a group leaves. Kept apart from the visible line, whose
+          online count changes by itself: that would be read out again and again. */}
+      <div role="status" aria-atomic="false" className="sr-only">
+        {searching || selectedGroup !== "all" ? resultText : ""}
+      </div>
       {/* 搜索结果统计 */}
       <Flex justify="between" align="center" className="km-node-summary mx-4 mb-2">
-        {searchTerm.trim() ? (
-          <Text size="2" color="gray">
-            {t("search.results", {
-              count: filteredNodes.length,
-              total:
-                selectedGroup === "all"
-                  ? nodes.length
-                  : nodes.filter((n) => n.group === selectedGroup).length,
-            })}
+        {searching ? (
+          <Text size="2" color="gray" aria-hidden="true">
+            {resultText}
           </Text>
         ) : (
           <Text size="2" color="gray">
@@ -240,11 +259,9 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
           className="py-16 mx-4"
         >
           <Text size="4" color="gray" className="mb-2">
-            {searchTerm.trim()
-              ? t("search.no_results")
-              : t("nodes.empty")}
+            {searching ? t("search.no_results") : t("nodes.empty")}
           </Text>
-          {searchTerm.trim() && (
+          {searching && (
             <Text size="2" color="gray">
               {t("search.try_different")}
             </Text>
@@ -260,7 +277,7 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({ nodes, liveData }) => {
             />
           ) : (
             <Suspense
-              fallback={<div style={{ padding: 16 }}>Loading table…</div>}
+              fallback={<div style={{ padding: 16 }}>{t("loading")}</div>}
             >
               <NodeTable
                 nodes={filteredNodes}

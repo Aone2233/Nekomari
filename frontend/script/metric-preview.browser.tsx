@@ -45,8 +45,8 @@ createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={i18n}>
     <Theme>
       <RPC2Context.Provider value={rpc}>
-        <div id="filled"><MiniMetricChart uuid="filled" metricKeys={keys} /></div>
-        <div id="empty"><MiniMetricChart uuid="empty" metricKeys={keys} /></div>
+        <div id="filled"><MiniMetricChart uuid="filled" metricKeys={keys} name="Filled" /></div>
+        <div id="empty"><MiniMetricChart uuid="empty" metricKeys={keys} name="Empty" /></div>
       </RPC2Context.Provider>
       <div id="icons"><Flag flag="🇸🇬" /><Flag flag="🌐" /><img alt="" src={getOSImage("Debian")} /></div>
       <div id="catalogs">{hints.map((text, i) => <LocaleHint text={text} key={i} />)}</div>
@@ -58,10 +58,10 @@ createRoot(document.getElementById("root")!).render(
 function verify() {
   const paths = [...document.querySelectorAll("#filled path.recharts-line-curve")];
   const images = [...document.querySelectorAll<HTMLImageElement>("#icons img")];
-  const titles = document.querySelector("#filled svg title")?.textContent;
+  const name = document.querySelector("#filled [role=slider]")?.getAttribute("aria-label");
   const checks = {
     requests: calls.sort().join() === "empty,filled",
-    directions: titles === "Download rate, Upload rate",
+    directions: name === "Filled: Download rate, Upload rate",
     gaps: paths.length === 2 && paths.every(p => p.getAttribute("d")?.match(/M/g)?.length === 2),
     noData: document.querySelector("#empty")?.textContent?.includes("No data") === true,
     icons: images.length === 3 && images.every(img => img.naturalWidth && img.getAttribute("src")?.startsWith(import.meta.env.BASE_URL + "assets/")),

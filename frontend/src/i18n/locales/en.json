@@ -200,8 +200,14 @@
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
     "downsampleAlgorithm": "Downsample",
+    "dragCancel": "{{title}}: move cancelled",
+    "dragEnd": "{{title}} dropped at position {{position}} of {{total}}",
+    "dragInstructions": "Press Space to pick up the chart, the arrow keys to move it, and Space again to drop it. Escape cancels.",
+    "dragOver": "{{title}}: position {{position}} of {{total}}",
     "endTime": "End time",
     "historyExport": "Charts & export",
+    "keyboardHint": "Read the values with the left and right arrow keys.",
+    "move": "Move",
     "nodeUnavailable": "This node could not be loaded.",
     "exportCsv": "Export CSV",
     "exportRecordsCsv": "Export history buckets CSV",
@@ -224,6 +230,7 @@
     "cycleFailureRate": "Failed rounds",
     "attemptFailureRate": "Failed attempts",
     "meanCycleLoss": "Mean loss per round",
+    "plotted": "{{title}}, plotted values",
     "probeAttempts": "Successful / total probes",
     "jitter": "Jitter",
     "max": "Maximum",
@@ -252,6 +259,7 @@
       "p99": "99th percentile",
       "stddev": "StdDev"
     },
+    "size": "Size",
     "uptimeHistoryNote": "Last sample in each historical bucket; missing data is unknown. A drop is not proof of a reboot. Available since this feature was enabled.",
     "samplingAlgorithm": "Sampling algorithm",
     "samplingAlgorithmTips": "<b>Downsampling</b><br/>For historical ranges, the backend groups points into fixed time buckets aligned to the query interval, then calculates one value per bucket with the selected algorithm.<br/><br/>Average/Min/Max/First/Last/StdDev and percentile options all run on the values inside each bucket. Empty buckets stay empty, so gaps in the chart still mean missing data.",
@@ -485,7 +493,6 @@
     "renewSuccess": "Renewed. New expiry: {{date}}",
     "renewFailed": "Renewal failed",
     "renewNotSupported": "No billing cycle",
-    "trafficChartAria": "Last 24h traffic chart, showing upload and download rate and cumulative traffic",
     "onlineRateAria": "{{percent}}% of servers online",
     "offlineListAria": "Offline servers",
     "traffic24h": "Last 24h traffic",
@@ -1865,7 +1872,9 @@
     "windows": "Windows"
   },
   "view": {
-    "mode": "View Mode"
+    "grid": "Cards",
+    "mode": "View Mode",
+    "table": "Table"
   },
   "warn_https": "The current connection is not HTTPS! Your sensitive data is at serious risk. Take immediate action to secure the connection! Copy may not available!",
   "warn_websocket": "RPC2 request failed, please check the network connection or server status!",

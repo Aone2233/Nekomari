@@ -200,8 +200,14 @@
     "days_one": "{{count}} Hari",
     "days_other": "{{count}} Hari",
     "downsampleAlgorithm": "Downsample",
+    "dragCancel": "{{title}}: pemindahan dibatalkan",
+    "dragEnd": "{{title}} diletakkan di posisi {{position}} dari {{total}}",
+    "dragInstructions": "Tekan Spasi untuk mengangkat grafik, tombol panah untuk memindahkannya, dan Spasi lagi untuk meletakkannya. Escape membatalkan.",
+    "dragOver": "{{title}}: posisi {{position}} dari {{total}}",
     "endTime": "Waktu selesai",
     "historyExport": "Grafik dan ekspor",
+    "keyboardHint": "Baca nilainya dengan tombol panah kiri dan kanan.",
+    "move": "Pindahkan",
     "nodeUnavailable": "Node ini tidak dapat dimuat.",
     "exportCsv": "Ekspor CSV",
     "exportRecordsCsv": "Ekspor CSV interval riwayat",
@@ -224,6 +230,7 @@
     "cycleFailureRate": "Putaran gagal",
     "attemptFailureRate": "Percobaan gagal",
     "meanCycleLoss": "Rata-rata kehilangan per putaran",
+    "plotted": "{{title}}, nilai pada grafik",
     "probeAttempts": "Berhasil / total percobaan",
     "jitter": "Jitter",
     "max": "Maksimum",
@@ -252,6 +259,7 @@
       "p99": "Persentil ke-99",
       "stddev": "StdDev"
     },
+    "size": "Ukuran",
     "uptimeHistoryNote": "Setiap interval riwayat menampilkan sampel terakhir; data yang hilang bukan nol dan penurunan bukan bukti reboot. Riwayat dimulai setelah fitur ini diaktifkan.",
     "samplingAlgorithm": "Algoritma sampling",
     "samplingAlgorithmTips": "<b>Downsampling</b><br/>Untuk rentang historis, backend mengelompokkan titik data ke bucket waktu tetap yang disejajarkan dengan interval query, lalu menghitung satu nilai per bucket dengan algoritma yang dipilih.<br/><br/>Rata-rata/Min/Maks/Pertama/Terakhir/StdDev dan opsi persentil dihitung dari nilai di dalam setiap bucket. Bucket kosong tetap kosong, sehingga celah pada grafik tetap berarti data hilang.",
@@ -446,7 +454,6 @@
     "topTraffic": "Top 5 konsumsi lalu lintas",
     "traffic24h": "Lalu lintas 24 jam terakhir",
     "trafficUnknown": "{{nodes}} server tidak memiliki lalu lintas terukur pada rentang ini",
-    "trafficChartAria": "Grafik lalu lintas 24 jam terakhir, menampilkan kecepatan unggah/unduh dan lalu lintas kumulatif",
     "unstableLatency": "Latensi paling tidak stabil",
     "uploadRate": "Kecepatan unggah",
     "uploadTotal": "Unggah kumulatif",
@@ -1865,7 +1872,9 @@
     "windows": "Windows"
   },
   "view": {
-    "mode": "Mode Tampilan"
+    "grid": "Kartu",
+    "mode": "Mode Tampilan",
+    "table": "Tabel"
   },
   "warn_https": "Koneksi saat ini bukan HTTPS! Data sensitif Anda berisiko. Amankan koneksi sekarang! Fitur salin mungkin tidak tersedia!",
   "warn_websocket": "Permintaan RPC2 gagal, periksa koneksi jaringan atau status server!",
